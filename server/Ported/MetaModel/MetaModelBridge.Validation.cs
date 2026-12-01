@@ -83,10 +83,10 @@ namespace XppVsCode.Server.MetaModel
                     {
                         object expected = ParseTypedMetadataToNode(req.ObjectType, req.TypedMetadataJson);
                         // With "$type" the request may set subtype properties that the proxy-based read omits;
-                        // compare against the object's full graph then.
+                        // compare against the object's full graph then. Form controls are subtypes also when named by Type.
                         string actualJson = readResult.TypedMetadataJson;
                         object actual = null;
-                        if (req.TypedMetadataJson.Contains("\"$type\""))
+                        if (req.TypedMetadataJson.Contains("\"$type\"") || string.Equals(req.ObjectType, "AxForm", StringComparison.OrdinalIgnoreCase))
                         {
                             object live = ReadViaMetadataProvider(req.ObjectType, req.ObjectName, out _);
                             string full = live != null ? BuildFullGraphJson(live) : null;

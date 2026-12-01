@@ -18,34 +18,26 @@ namespace XppVsCode.Server.MetaModel
         private const int MaxLayoutDepth = 12;
         private const int MaxLayoutNodes = 400;
 
-        private static readonly Dictionary<string, Type> FormControlClasses =
-            new Dictionary<string, Type>(StringComparer.OrdinalIgnoreCase)
+        // Control Type -> metadata class, read from the metadata assembly so every type with a class is supported
+        // (Custom = AxFormControl, e.g. a quick filter: Type Custom with FormControlExtension QuickFilterControl).
+        private static readonly Dictionary<string, Type> FormControlClasses = BuildFormControlClasses();
+
+        private static Dictionary<string, Type> BuildFormControlClasses()
+        {
+            var byType = new Dictionary<string, Type>(StringComparer.OrdinalIgnoreCase);
+            foreach (Type type in typeof(AxFormControl).Assembly.GetTypes())
             {
-                { "String", typeof(AxFormStringControl) },
-                { "Integer", typeof(AxFormIntegerControl) },
-                { "Int64", typeof(AxFormInt64Control) },
-                { "Real", typeof(AxFormRealControl) },
-                { "Date", typeof(AxFormDateControl) },
-                { "DateTime", typeof(AxFormDateTimeControl) },
-                { "Time", typeof(AxFormTimeControl) },
-                { "Guid", typeof(AxFormGuidControl) },
-                { "CheckBox", typeof(AxFormCheckBoxControl) },
-                { "ComboBox", typeof(AxFormComboBoxControl) },
-                { "RadioButton", typeof(AxFormRadioButtonControl) },
-                { "StaticText", typeof(AxFormStaticTextControl) },
-                { "ReferenceGroup", typeof(AxFormReferenceGroupControl) },
-                { "Group", typeof(AxFormGroupControl) },
-                { "Tab", typeof(AxFormTabControl) },
-                { "TabPage", typeof(AxFormTabPageControl) },
-                { "Grid", typeof(AxFormGridControl) },
-                { "ButtonGroup", typeof(AxFormButtonGroupControl) },
-                { "Button", typeof(AxFormButtonControl) },
-                { "CommandButton", typeof(AxFormCommandButtonControl) },
-                { "MenuFunctionButton", typeof(AxFormMenuFunctionButtonControl) },
-                { "MenuButton", typeof(AxFormMenuButtonControl) },
-                { "ActionPane", typeof(AxFormActionPaneControl) },
-                { "ActionPaneTab", typeof(AxFormActionPaneTabControl) }
-            };
+                if (type.IsAbstract || !typeof(AxFormControl).IsAssignableFrom(type) || type.GetConstructor(Type.EmptyTypes) == null) continue;
+                string controlType;
+                try { controlType = ((AxFormControl)Activator.CreateInstance(type)).Type.ToString(); }
+                catch { continue; }
+                // Several classes share a Type (AxFormControl/AxFormControlWithChildren): the base class is the plain one.
+                if (!byType.TryGetValue(controlType, out Type existing) || type.Name.Length < existing.Name.Length)
+                    byType[controlType] = type;
+            }
+            return byType.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+        }
 
         private sealed class FormControlNode
         {
@@ -590,6 +582,11 @@ namespace XppVsCode.Server.MetaModel
                     + string.Join(", ", FormControlClasses.Keys));
             else if (dto.Controls.Count > 0 && !IsContainerControl(Activator.CreateInstance(FormControlClasses[dto.ControlType])))
                 errors.Add(label + ": a " + dto.ControlType + " control cannot contain child controls.");
+            bool isCustom = string.Equals(dto.ControlType, "Custom", StringComparison.OrdinalIgnoreCase);
+            if (isCustom && string.IsNullOrWhiteSpace(dto.Extension))
+                errors.Add(label + ": a Custom control needs extension, the control extension class (e.g. QuickFilterControl).");
+            else if (!isCustom && (!string.IsNullOrWhiteSpace(dto.Extension) || dto.ExtensionProperties?.Count > 0))
+                errors.Add(label + ": extension and extensionProperties are only for controlType Custom.");
 
             foreach (var child in dto.Controls)
             {
@@ -673,6 +670,13 @@ namespace XppVsCode.Server.MetaModel
                     props[kv.Key] = kv.Value;
             ApplyProperties(control, props);
 
+            if (!string.IsNullOrWhiteSpace(dto.Extension))
+            {
+                var extension = new AxFormControlExtension { Name = dto.Extension };
+                foreach (var kv in dto.ExtensionProperties ?? new Dictionary<string, string>())
+                    extension.ExtensionProperties.Add(new AxFormControlExtensionProperty { Name = kv.Key, Type = CompilerBaseType.String, Value = kv.Value });
+                control.FormControlExtension = extension;
+            }
             if (control.GetType().GetProperty("Controls")?.GetValue(control) is KeyedObjectCollection<AxFormControl> children)
                 foreach (var child in dto.Controls)
                     children.Add(BuildFormControl(child));

@@ -175,6 +175,47 @@ namespace XppVsCode.Server.Tests
             Assert.Equal("AxFormStringControl", field.GetType().Name);
             Assert.Equal("Id", field.GetType().GetProperty("DataField").GetValue(field));
         }
+
+        [Fact]
+        public void FormControlsOfEveryTypeWithAClassAreApplied()
+        {
+            // Issue #18: a quick filter is Type Custom (class AxFormControl) with a FormControlExtension, sent without $type.
+            Type axFormType = Type.GetType("Microsoft.Dynamics.AX.Metadata.MetaModel.AxForm, Microsoft.Dynamics.AX.Metadata", throwOnError: true);
+            var form = Activator.CreateInstance(axFormType);
+            string json = @"{""Design"":{""Controls"":[
+                {""Type"":""Group"",""Name"":""Filter"",""Controls"":[{""Type"":""Custom"",""Name"":""QuickFilter"",""FormControlExtension"":{""Name"":""QuickFilterControl"",
+                    ""ExtensionProperties"":[{""Name"":""targetControlName"",""Type"":""String"",""Value"":""Grid""}]}}]},
+                {""Type"":""DropDialogButton"",""Name"":""Dialog""}
+            ]}}";
+            System.Reflection.MethodInfo apply = typeof(MetaModelBridge).GetMethod("ApplyTypedMetadataGraph", BindingFlags.NonPublic | BindingFlags.Static);
+            try { apply.Invoke(null, new object[] { form, "AxForm", json }); }
+            catch (TargetInvocationException ex) { throw ex.InnerException ?? ex; }
+
+            object design = axFormType.GetProperty("Design").GetValue(form);
+            var controls = ((IEnumerable)design.GetType().GetProperty("Controls").GetValue(design)).Cast<object>().ToList();
+            Assert.Equal("AxFormDropDialogButtonControl", controls[1].GetType().Name);
+            object quick = ((IEnumerable)controls[0].GetType().GetProperty("Controls").GetValue(controls[0])).Cast<object>().Single();
+            Assert.Equal("AxFormControl", quick.GetType().Name);
+            Assert.Equal("Custom", quick.GetType().GetProperty("Type").GetValue(quick).ToString());
+            object extension = quick.GetType().GetProperty("FormControlExtension").GetValue(quick);
+            Assert.Equal("QuickFilterControl", extension.GetType().GetProperty("Name").GetValue(extension));
+            object property = ((IEnumerable)extension.GetType().GetProperty("ExtensionProperties").GetValue(extension)).Cast<object>().Single();
+            Assert.Equal("Grid", property.GetType().GetProperty("Value").GetValue(property));
+        }
+
+        [Fact]
+        public void FormExtensionCustomControlGetsItsControlExtension()
+        {
+            var dto = new FormControlDto { Name = "QuickFilter", ControlType = "Custom", Extension = "QuickFilterControl",
+                ExtensionProperties = new Dictionary<string, string> { { "targetControlName", "Grid" } } };
+            object control = typeof(MetaModelBridge).GetMethod("BuildFormControl", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, new object[] { dto });
+            Assert.Equal("AxFormControl", control.GetType().Name);
+            object extension = control.GetType().GetProperty("FormControlExtension").GetValue(control);
+            Assert.Equal("QuickFilterControl", extension.GetType().GetProperty("Name").GetValue(extension));
+            object property = ((IEnumerable)extension.GetType().GetProperty("ExtensionProperties").GetValue(extension)).Cast<object>().Single();
+            Assert.Equal("targetControlName", property.GetType().GetProperty("Name").GetValue(property));
+            Assert.Equal("String", property.GetType().GetProperty("Type").GetValue(property).ToString());
+        }
     }
 
     public class WritePolicyTests

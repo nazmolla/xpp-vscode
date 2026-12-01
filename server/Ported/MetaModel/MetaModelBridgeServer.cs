@@ -1769,6 +1769,8 @@ namespace XppVsCode.Server.MetaModel
                     DataGroup = ExtractJsonString(obj, "dataGroup"),
                     Label = ExtractJsonString(obj, "label"),
                     Properties = ExtractJsonObject(obj, "properties"),
+                    Extension = ExtractJsonString(obj, "extension"),
+                    ExtensionProperties = ExtractJsonObject(obj, "extensionProperties"),
                     Controls = ParseFormControls(obj, "controls") ?? new System.Collections.Generic.List<FormControlDto>()
                 });
             }

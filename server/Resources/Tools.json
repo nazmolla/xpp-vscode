@@ -51,7 +51,7 @@
           },
           "typedMetadata": {
             "type": "object",
-            "description": "Full strongly-typed metadata graph for the target object type. Preferred for complete metadata writes across all object types."
+            "description": "Full strongly-typed metadata graph for the target object type. Preferred for complete metadata writes across all object types. AxForm: each control needs Type (e.g. Grid, Group, String) or $type (its class, e.g. AxFormGridControl); a quick filter is {\"Type\":\"Custom\", \"FormControlExtension\":{\"Name\":\"QuickFilterControl\", \"ExtensionProperties\":[...]}}."
           },
           "declaration": {
             "type": "string",
@@ -289,7 +289,7 @@
                 },
                 "controlType": {
                   "type": "string",
-                  "description": "String, Integer, Int64, Real, Date, DateTime, Time, Guid, CheckBox, ComboBox, RadioButton, StaticText, ReferenceGroup, Group, Tab, TabPage, Grid, ButtonGroup, Button, CommandButton, MenuFunctionButton, MenuButton, ActionPaneTab. Optional when dataField is set (inferred from the field type)."
+                  "description": "String, Integer, Int64, Real, Date, DateTime, Time, Guid, CheckBox, ComboBox, RadioButton, StaticText, ReferenceGroup, Group, Tab, TabPage, Grid, ButtonGroup, Button, CommandButton, MenuFunctionButton, MenuButton, DropDialogButton, ActionPaneTab, Custom, or any other form control type that has a metadata class. Custom needs extension (a quick filter is controlType Custom with extension QuickFilterControl). Optional when dataField is set (inferred from the field type)."
                 },
                 "parent": {
                   "type": "string",
@@ -326,6 +326,14 @@
                 "properties": {
                   "type": "object",
                   "description": "Extra control properties, e.g. {\"Visible\":\"No\", \"MenuItemName\":\"MyMenuItem\"}."
+                },
+                "extension": {
+                  "type": "string",
+                  "description": "controlType Custom only: the control extension class, e.g. QuickFilterControl."
+                },
+                "extensionProperties": {
+                  "type": "object",
+                  "description": "controlType Custom only: String properties of the control extension, e.g. {\"targetControlName\":\"Grid\", \"defaultColumnName\":\"Grid_Name\", \"placeholderText\":\"\"} for a quick filter."
                 },
                 "controls": {
                   "type": "array",
@@ -577,7 +585,7 @@
           },
           "typedMetadata": {
             "type": "object",
-            "description": "Full strongly-typed metadata graph for complete metadata updates across all object types."
+            "description": "Full strongly-typed metadata graph for complete metadata updates across all object types. AxForm: each control needs Type or $type, as in xpp_create_object. Design.Controls REPLACES the whole control tree: send every control the form keeps (read it first with xpp_read_object), or omit Design.Controls to keep the controls."
           },
           "declaration": {
             "type": "string",
@@ -863,7 +871,7 @@
             "items": {
               "type": "object"
             },
-            "description": "AxFormExtension only: controls to add — same shape as in xpp_create_object (name, controlType, parent, position end|begin|after, previousSibling, dataSource, dataField, dataGroup, label, properties, controls). Call xpp_get_form_layout first."
+            "description": "AxFormExtension only: controls to add — same shape as in xpp_create_object (name, controlType, parent, position end|begin|after, previousSibling, dataSource, dataField, dataGroup, label, properties, extension, extensionProperties, controls). Call xpp_get_form_layout first."
           },
           "controlModifications": {
             "type": "array",

@@ -394,7 +394,8 @@ namespace XppVsCode.Server.MetaModel
             Type concreteType = ResolveFormControlClass(Convert.ToString(GetNodeValue(node, "$type")));
             if (concreteType == null && (string.IsNullOrWhiteSpace(controlType) || !FormControlClasses.TryGetValue(controlType, out concreteType)))
                 throw new InvalidOperationException("Form control '" + Convert.ToString(GetNodeValue(node, "Name", "name"))
-                    + "' needs a supported Type (for example Grid, String, ComboBox, Group).");
+                    + "' needs a supported Type (for example Grid, String, ComboBox, Group; a quick filter or other extension control is "
+                    + "Type Custom with FormControlExtension {Name: QuickFilterControl, ...}). Supported: " + string.Join(", ", FormControlClasses.Keys) + ".");
 
             var control = (AxFormControl)Activator.CreateInstance(concreteType);
             var skipped = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Controls", "Type", "$type" };

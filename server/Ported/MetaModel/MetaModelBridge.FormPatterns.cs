@@ -176,7 +176,7 @@ namespace XppVsCode.Server.MetaModel
         {
             if (n.IsOneOf)
                 return "one of (" + string.Join(" | ", n.SubNodes.Select(s => DescribePatternNode(s, depth))) + ")";
-            var sb = new System.Text.StringBuilder(n.Type + (n.AllowMany ? "*" : ""));
+            var sb = new System.Text.StringBuilder(DescribePatternNodeType(n.Type) + (n.AllowMany ? "*" : ""));
             var style = n.RestrictedProperties?.FirstOrDefault(r => r.Op == PropertyViolation.Operator.Equals
                 && string.Equals(r.Name, "Style", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(r.ExpectedValue));
             if (style != null) sb.Append(" Style=" + style.ExpectedValue);
@@ -186,6 +186,16 @@ namespace XppVsCode.Server.MetaModel
             if (n.SubNodes != null && n.SubNodes.Count > 0)
                 sb.Append(depth < 2 ? " > [" + string.Join(", ", n.SubNodes.Select(s => DescribePatternNode(s, depth + 1))) + "]" : " > [...]");
             return sb.ToString();
+        }
+
+        private static readonly HashSet<string> FormControlTypeNames = new HashSet<string>(
+            Enum.GetNames(typeof(AxFormControl).GetProperty("Type").PropertyType), StringComparer.OrdinalIgnoreCase);
+
+        // Pattern nodes name extension controls by their extension class (e.g. QuickFilterControl), not by a control Type.
+        private static string DescribePatternNodeType(string type)
+        {
+            if (string.IsNullOrEmpty(type) || FormControlTypeNames.Contains(type)) return type;
+            return "Custom(extension " + type + ")";
         }
 
         private static IEnumerable<IPatternable> PatternedControls(EffectiveForm form)

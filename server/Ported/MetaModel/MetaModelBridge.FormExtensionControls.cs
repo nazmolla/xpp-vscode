@@ -178,7 +178,7 @@ namespace XppVsCode.Server.MetaModel
                 if (removing.Contains(dto.Name)) { errors.Add(label + ": it is inside a control being removed; move it out (parent/position) or drop the update."); continue; }
                 var control = (AxFormControl)effective.ByName[dto.Name].Control;
                 if (!string.IsNullOrWhiteSpace(dto.ControlType)
-                    && FormControlClasses.TryGetValue(dto.ControlType, out Type wanted) && wanted != control.GetType())
+                    && FormControlClasses.ContainsKey(dto.ControlType) && !string.Equals(control.Type.ToString(), dto.ControlType, StringComparison.OrdinalIgnoreCase))
                     errors.Add(label + ": the control type cannot be changed (" + control.Type + " -> " + dto.ControlType + "); remove it and add a new one.");
                 if (dto.Controls != null && dto.Controls.Count > 0)
                     errors.Add(label + ": to add child controls use controls with parent '" + dto.Name + "'.");

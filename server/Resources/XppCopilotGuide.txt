@@ -759,6 +759,10 @@ FORM EXTENSIONS — SURVEY FIRST, THEN PLACE EXPLICITLY (MANDATORY):
      Controls nested inside a new group/tab page are placed in list order — do not give them
      parent/position. Bound controls: set dataField (dataSource is inherited from the parent
      group when omitted); controlType is inferred from the field type when omitted.
+     Extension controls such as a quick filter are controlType Custom with extension=<class> and
+     its String extensionProperties, e.g. {"name":"MyQuickFilter","controlType":"Custom",
+     "extension":"QuickFilterControl","extensionProperties":{"targetControlName":"Grid"}}. The
+     pattern guidance in the survey shows them as Custom(extension QuickFilterControl).
   4. New fields must already exist on the table (or a table extension) before you bind them.
   5. The tools validate placement against the surveyed form BEFORE saving (nothing is written on
      error) and re-check where each control actually landed AFTER saving. Read the
