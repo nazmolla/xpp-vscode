@@ -2,6 +2,15 @@
 
 Release notes of F&O Studio for VS Code. They are generated from the "What's new" sections of [docs/FEATURES.md](https://github.com/nazmolla/xpp-vscode/blob/HEAD/docs/FEATURES.md); edit them there.
 
+## 0.18
+
+### 0.18.0
+
+**Forms from patterns (templates): the controls a pattern requires are created for you.**
+- **New Form from Pattern…** (Dynamics 365 view > Create, New Element > Form from pattern): pick a name, one of the 34 form patterns (Simple List, Simple List and Details, Details Master, Details Transaction, List Page, Table of Contents, Dialog, workspaces and more) and a table. Every control the pattern requires is created from Microsoft's pattern definitions, nested patterns included, such as the quick filter of a Simple List, already pointed at its grid. The property values the pattern requires are set too. Then you pick the fields or field groups for each grid, tab page or group. The new form passes the build's pattern check.
+- **Apply Form Pattern…** (right-click one of your forms, or the element designer's `…` menu) does the same on an existing form. It keeps the form's controls and adds only what is missing, and it shows the changes before saving. Run it with the form's own pattern to fix the controls the pattern check reports missing.
+- Copilot uses the same engine through the new tool `xpp_apply_form_pattern` (list the patterns, preview the controls and field slots, apply with field bindings). The F&O Developer agent creates new forms this way.
+
 ## 0.17
 
 ### 0.17.3
