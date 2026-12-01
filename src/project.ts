@@ -20,11 +20,56 @@ export interface XppProjectInfo {
     items: ProjectItem[];
 }
 
+const WorkspaceProjectKey = 'xpp.project';
+let workspaceState: vscode.Memento | undefined;
+let sessionProject: string | undefined;
+const projectChanged = new vscode.EventEmitter<void>();
+
+/** Fires when this window opens, switches, or closes its active D365FO project. */
+export const onDidChangeProject = projectChanged.event;
+
+/** Per-window file shared with this window's XppVsCode.Server processes so UI and MCP stay in sync without restarts. */
+export function projectStateFilePath(): string {
+    return path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'XppVsCode', 'projects', `window-${process.pid}.txt`);
+}
+
+async function syncProjectStateFile(projectFile?: string): Promise<void> {
+    const file = projectStateFilePath();
+    const active = projectFile !== undefined ? projectFile : (await findActiveProject() ?? '');
+    await fs.mkdir(path.dirname(file), { recursive: true }).catch(() => undefined);
+    const current = await fs.readFile(file, 'utf8').catch(() => undefined);
+    if (current !== active) {
+        await fs.writeFile(file, active, 'utf8').catch(() => undefined);
+    }
+}
+
+/** Initializes per-window project tracking and syncs the window's server state file. */
+export function initProjectSelection(context: vscode.ExtensionContext): void {
+    workspaceState = context.workspaceState;
+    void syncProjectStateFile();
+    context.subscriptions.push(
+        projectChanged,
+        vscode.workspace.onDidChangeConfiguration(e => {
+            if (e.affectsConfiguration('xpp.project')) {
+                void syncProjectStateFile().then(() => projectChanged.fire());
+            }
+        }),
+        { dispose: () => { void fs.unlink(projectStateFilePath()).catch(() => undefined); } },
+    );
+}
+
 /**
- * The project of this window: the xpp.project setting of the open workspace (written by Open Project into the
- * project's own workspace). User settings and a .rnrproj that happens to be in the folder don't select a project.
+ * The project of this window: the project opened in this workspace/window (workspaceState), else the xpp.project setting
+ * of a project .code-workspace. User settings and a .rnrproj that merely sits in the folder don't select a project.
  */
 export async function findActiveProject(): Promise<string | undefined> {
+    if (sessionProject !== undefined) {
+        return sessionProject || undefined;
+    }
+    const stored = workspaceState?.get<string>(WorkspaceProjectKey);
+    if (stored !== undefined) {
+        return stored || undefined;
+    }
     return vscode.workspace.getConfiguration('xpp').inspect<string>('project')?.workspaceValue || undefined;
 }
 
@@ -86,15 +131,83 @@ export class ProjectWorkspaces {
     }
 
     /**
-     * Opens the project's workspace. Replacing the workspace of this window restarts its extension host, which ends
-     * every chat and agent session in it, so a window that already has a folder or workspace keeps it and the project
-     * opens in a new window; only an empty window is reused.
+     * Loads the project in the current window when a folder or workspace is already open (preserving the open repo,
+     * editors and any running chat/agent session), or opens its project workspace in this window when the window is empty.
      */
     async open(file: string): Promise<void> {
         const workspaceFile = await this.prepare(file);
-        if (workspaceFile && vscode.workspace.workspaceFile?.fsPath.toLowerCase() !== workspaceFile.fsPath.toLowerCase()) {
-            const busy = !!vscode.workspace.workspaceFile || (vscode.workspace.workspaceFolders?.length ?? 0) > 0;
-            await vscode.commands.executeCommand('vscode.openFolder', workspaceFile, { forceNewWindow: busy });
+        if (!workspaceFile) {
+            return;
+        }
+        const hasWorkspace = !!vscode.workspace.workspaceFile || (vscode.workspace.workspaceFolders?.length ?? 0) > 0;
+        if (!hasWorkspace) {
+            await vscode.commands.executeCommand('vscode.openFolder', workspaceFile, { forceNewWindow: false });
+            return;
+        }
+        await this.useInWindow(file);
+        if (this.isGeneratedWorkspace()) {
+            await this.syncGeneratedWorkspaceInPlace(file);
+        }
+        void vscode.commands.executeCommand('xpp.project.focus').then(undefined, () => undefined);
+    }
+
+    /** Activates a project selected by the MCP agent in this window's UI without reloading or opening another window. */
+    async useFromAgent(file: string): Promise<void> {
+        const project = await readProject(file).catch(() => undefined);
+        if (!project) {
+            return;
+        }
+        await this.remember(project.file);
+        await this.useInWindow(project.file);
+    }
+
+    private async useInWindow(file: string): Promise<void> {
+        const before = await findActiveProject();
+        sessionProject = file;
+        await workspaceState?.update(WorkspaceProjectKey, file);
+        await syncProjectStateFile(file);
+        if ((before ?? '').toLowerCase() !== file.toLowerCase()) {
+            projectChanged.fire();
+        }
+    }
+
+    private isGeneratedWorkspace(): boolean {
+        const current = vscode.workspace.workspaceFile?.fsPath.toLowerCase();
+        if (!current) {
+            return false;
+        }
+        const generated = workspacesFolder().toLowerCase() + path.sep;
+        const legacy = this.legacyWorkspacesFolder().fsPath.toLowerCase() + path.sep;
+        return current.startsWith(generated) || current.startsWith(legacy);
+    }
+
+    /** Updates folders and xpp.project in-place when the current window is already an F&O Studio multi-root workspace. */
+    private async syncGeneratedWorkspaceInPlace(file: string): Promise<void> {
+        const project = await readProject(file);
+        if (!project) {
+            return;
+        }
+        await vscode.workspace.getConfiguration('xpp').update('project', project.file, vscode.ConfigurationTarget.Workspace);
+        const model = (await listModels()).find(m => m.name.toLowerCase() === (project.model ?? '').toLowerCase());
+        const csharp = (await solutionCsharpProjects(file).catch(() => ({ projects: [] as { file: string }[] }))).projects.map(p => path.dirname(p.file));
+        const wanted: { uri: vscode.Uri; name: string }[] = [{ uri: vscode.Uri.file(path.dirname(project.file)), name: `${project.name} (project)` }];
+        if (model?.folder) {
+            wanted.push({ uri: vscode.Uri.file(model.folder), name: `${project.model} (model)` });
+        }
+        for (const folder of csharp) {
+            if (!wanted.some(f => f.uri.fsPath.toLowerCase() === folder.toLowerCase())) {
+                wanted.push({ uri: vscode.Uri.file(folder), name: `${path.basename(folder)} (C#)` });
+            }
+        }
+        const current = vscode.workspace.workspaceFolders ?? [];
+        const added = current.filter(f => !f.name.endsWith(' (project)') && !f.name.endsWith(' (model)') && !f.name.endsWith(' (C#)')
+            && !wanted.some(w => w.uri.fsPath.toLowerCase() === f.uri.fsPath.toLowerCase()))
+            .map(f => ({ uri: f.uri, name: f.name }));
+        const next = [...wanted, ...added];
+        const unchanged = current.length === next.length && next.every((n, i) =>
+            current[i].uri.fsPath.toLowerCase() === n.uri.fsPath.toLowerCase() && current[i].name === n.name);
+        if (!unchanged) {
+            vscode.workspace.updateWorkspaceFolders(0, current.length, ...next);
         }
     }
 
@@ -161,11 +274,19 @@ export class ProjectWorkspaces {
         }
     }
 
-    /** Closes the project's workspace; the window keeps running without a project. */
+    /** Closes the active D365FO project; user-opened folders stay open, while a generated project workspace closes. */
     async close(): Promise<void> {
-        if (await findActiveProject()) {
-            await vscode.commands.executeCommand('workbench.action.closeFolder');
+        if (!await findActiveProject()) {
+            return;
         }
+        if (this.isGeneratedWorkspace()) {
+            await vscode.commands.executeCommand('workbench.action.closeFolder');
+            return;
+        }
+        sessionProject = '';
+        await workspaceState?.update(WorkspaceProjectKey, '');
+        await syncProjectStateFile('');
+        projectChanged.fire();
     }
 
     /** Earlier versions kept the project in the user settings, so every window opened it; it becomes a recent project. */
@@ -234,7 +355,10 @@ export class ProjectWorkspaces {
         }
         const project = await findActiveProject();
         if (project && await fs.stat(project).then(s => s.isFile(), () => false)) {
-            await this.open(project);
+            const workspaceFile = await this.prepare(project);
+            if (workspaceFile) {
+                await vscode.commands.executeCommand('vscode.openFolder', workspaceFile, { forceNewWindow: false });
+            }
         }
     }
 }

@@ -66,7 +66,7 @@ function check(name, ok, detail = '') {
     const t0 = Date.now();
     const rendered = await bridge('render_report', {
         reportName: report, designName: design, maxPages: 2, dpi: 100, sampleRows: 1, language: 'en-US',
-        pdfPath: path.join(outDir, `${report}.${design}.pdf`),
+        pdfPath: path.join(outDir, `${report}.${design}.pdf`), overwrite: true,
     });
     check('render_report', rendered.success && rendered.pages.length > 0,
         rendered.success ? `${rendered.pages.length} of ${rendered.totalPages} page(s) in ${Date.now() - t0} ms` : rendered.message);
@@ -166,6 +166,32 @@ function check(name, ok, detail = '') {
             check('a precision design shows no RDL text property', !pprops.properties.some(p => p.name === 'Text'));
         } finally {
             await bridge('delete_object', blank);
+        }
+
+        // Agent one-call auto-design flow: empty AxReport -> xpp_set_report_design(dataSource + fromAutoDesign + title) -> header, company & table.
+        const oneStep = { objectType: 'AxReport', objectName: 'XvsTestAutoFirstReport' };
+        await bridge('delete_object', oneStep);
+        await bridge('create_object', { ...oneStep, modelName: autoModel });
+        try {
+            const setMsg = await call('tools/call', {
+                name: 'xpp_set_report_design',
+                arguments: {
+                    reportName: oneStep.objectName,
+                    dataSource: 'AssetBalancesDP.AssetBalancesTmp',
+                    fromAutoDesign: 'AutoDesign',
+                    designName: 'Report',
+                    title: '@SYS7149',
+                },
+            });
+            const setText = setMsg.result?.content?.[0]?.text || '';
+            check('xpp_set_report_design binds dataset, creates AutoDesign and generates Report precision design',
+                !setMsg.result?.isError && /Created precision design XvsTestAutoFirstReport\.Report from auto design AutoDesign/.test(setText), setText.split('\n')[0]);
+            const getMsg = await call('tools/call', { name: 'xpp_get_report_design', arguments: { reportName: oneStep.objectName, includeRdl: true } });
+            const getText = getMsg.result?.content?.[0]?.text || '';
+            check('xpp_get_report_design without designName selects the precision design and shows PageHeader with company & title',
+                !getMsg.result?.isError && /\[PageHeader\].*Labels!@SYS7149/.test(getText) && /GetFullCompanyNameForUser/.test(getText), getText.split('\n').slice(0, 8).join(' | '));
+        } finally {
+            await bridge('delete_object', oneStep);
         }
     }
 

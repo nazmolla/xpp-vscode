@@ -2,7 +2,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { BuildResult, XppBuilder } from './build';
 import { DeployState } from './deployState';
-import { findActiveProject, readProject } from './project';
+import { findActiveProject, onDidChangeProject, readProject } from './project';
 
 /** The active D365FO project, its model and the last build result, in the status bar (click to build the project). */
 export class ProjectStatus implements vscode.Disposable {
@@ -18,6 +18,7 @@ export class ProjectStatus implements vscode.Disposable {
                 this.lastBuild = result;
                 void this.refresh();
             }),
+            onDidChangeProject(() => void this.refresh()),
             vscode.workspace.onDidChangeConfiguration(e => e.affectsConfiguration('xpp.project') ? void this.refresh() : undefined),
             vscode.workspace.onDidSaveTextDocument(doc => doc.fileName.toLowerCase().endsWith('.rnrproj') ? void this.refresh() : undefined),
             vscode.window.onDidChangeVisibleTextEditors(() => this.item.text.includes('No D365FO project') || !this.item.text ? void this.refresh() : undefined),

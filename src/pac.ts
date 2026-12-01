@@ -2,6 +2,7 @@ import { exec, execFile } from 'child_process';
 import { promises as fs } from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { DeployState } from './deployState';
 import { packageOf } from './build';
 import { prepareProjectReferences } from './dotnetReferences';
 import { convertPackagePdbs } from './portablePdb';
@@ -149,6 +150,125 @@ export class PacCommands {
         output.appendLine('Database synchronized.');
     }
 
+    /** Non-interactive deploy and/or database sync for the xpp_deploy agent tool (after user confirmation). */
+    async deployForAgent(input: DeployToolInput, deployState: DeployState, token?: vscode.CancellationToken): Promise<string> {
+        const started = Date.now();
+        const env = await readActiveEnvironment();
+        const sync: DbSync = normalizeDbSync(input.dbSync ?? 'Module') ?? 'Module';
+        const output = this.output();
+        const lines: string[] = [];
+        const logLine = (line: string) => { lines.push(line); output.appendLine(line); };
+
+        if (env.local) {
+            if (input.syncOnly || sync !== 'None') {
+                await this.syncLocalDatabase(env);
+                return 'Local AOS environment: packages run directly from disk after xpp_build; local database synchronized with SyncEngine.';
+            }
+            return 'Local AOS environment: packages run directly from disk once built with xpp_build (no cloud upload needed).';
+        }
+
+        const project = await readProject().catch(() => undefined);
+        const requested = (input.models ?? []).map(m => m.trim()).filter(Boolean);
+
+        if (input.syncOnly) {
+            const mode: 'Full' | 'Module' = sync === 'Full' ? 'Full' : 'Module';
+            let modules: string[] = [];
+            if (mode === 'Module') {
+                const rawNames = requested.length ? requested : (project?.model ? [project.model] : []);
+                if (!rawNames.length) {
+                    throw new Error('Pass models (or open a D365FO project) for Module database synchronization, or pass dbSync="Full".');
+                }
+                const resolved = new Set<string>();
+                for (const name of rawNames) {
+                    resolved.add(await packageOf(env.modelStoreFolder, name));
+                }
+                modules = [...resolved];
+            }
+            const target = selectedEnvironmentUrl() ?? 'the selected unified developer environment';
+            logLine(`Synchronizing database on ${target} (${mode}${modules.length ? `: ${modules.join(', ')}` : ''})…`);
+            await vscode.window.withProgress(
+                { location: vscode.ProgressLocation.Notification, title: `Synchronizing database (${mode})`, cancellable: true },
+                (progress, uiToken) => syncUdeDatabase(mode, modules, { line: logLine }, { report: message => progress.report({ message }) }, token ?? uiToken));
+            const elapsed = Math.round((Date.now() - started) / 1000);
+            const summary = `DATABASE SYNC SUCCEEDED (${mode}${modules.length ? `: ${modules.join(', ')}` : ''}) on ${target} in ${elapsed}s.`;
+            logLine(summary);
+            return summary;
+        }
+
+        const built = await builtPackages(env.modelStoreFolder);
+        if (!built.length) {
+            throw new Error(`Nothing to deploy: no package in ${env.modelStoreFolder} has been built yet. Run xpp_build first.`);
+        }
+
+        let packages: DeployPackage[];
+        if (requested.length) {
+            const wantedNames = new Set<string>();
+            for (const name of requested) {
+                wantedNames.add((await packageOf(env.modelStoreFolder, name)).toLowerCase());
+                wantedNames.add(name.toLowerCase());
+            }
+            packages = built.filter(p => wantedNames.has(p.name.toLowerCase()));
+            const missing = requested.filter(name => !packages.some(p => p.name.toLowerCase() === name.toLowerCase()));
+            if (!packages.length) {
+                throw new Error(`Requested model/package (${requested.join(', ')}) has not been built in ${env.modelStoreFolder}. Built packages: ${built.map(b => b.name).join(', ')}. Run xpp_build first.`);
+            }
+            // Check if any requested model resolved to an unbuilt package.
+            for (const name of missing) {
+                const pkgName = await packageOf(env.modelStoreFolder, name);
+                if (!packages.some(p => p.name.toLowerCase() === pkgName.toLowerCase())) {
+                    throw new Error(`Package '${pkgName}' (for model '${name}') has not been built yet. Run xpp_build on '${name}' first.`);
+                }
+            }
+        } else if (project?.model) {
+            const projectPackage = (await packageOf(env.modelStoreFolder, project.model)).toLowerCase();
+            packages = built.filter(p => p.name.toLowerCase() === projectPackage);
+            if (!packages.length) {
+                throw new Error(`Package '${projectPackage}' (for active project model '${project.model}') has not been built yet. Run xpp_build first.`);
+            }
+        } else if (built.length === 1) {
+            packages = built;
+        } else {
+            throw new Error(`Multiple built packages exist (${built.map(b => b.name).join(', ')}) and no D365FO project is active. Pass models=[...] to specify which to deploy.`);
+        }
+
+        const projectPackageName = project?.model ? (await packageOf(env.modelStoreFolder, project.model)).toLowerCase() : undefined;
+        const projectPackageFolder = project ? packages.find(p => p.name.toLowerCase() === projectPackageName)?.folder : undefined;
+        const target = selectedEnvironmentUrl() ?? 'the selected unified developer environment';
+        logLine(`Deploying ${packages.map(p => p.name).join(', ')} to ${target} (database sync: ${sync})…`);
+
+        await vscode.window.withProgress(
+            { location: vscode.ProgressLocation.Notification, title: `Deploying ${packages.map(p => p.name).join(', ')}`, cancellable: true },
+            async (progress, uiToken) => {
+                const effectiveToken = token ?? uiToken;
+                if (project && projectPackageFolder && !await prepareProjectReferences({
+                    projectFile: project.file,
+                    packageFolder: projectPackageFolder,
+                    platformBin: env.binDirectory,
+                    msbuildPath: vscode.workspace.getConfiguration('xpp').get<string>('build.msbuildPath') || undefined,
+                    log: logLine,
+                    token: effectiveToken,
+                })) {
+                    throw new Error('Deploy stopped: building or copying the C# projects and assemblies referenced by the X++ project failed.');
+                }
+                if (this.pdb2pdb) {
+                    for (const pkg of packages) {
+                        const converted = await convertPackagePdbs(this.pdb2pdb, path.join(pkg.folder, 'bin'));
+                        converted.failed.forEach(f => logLine(`Warning: ${path.basename(f.file)} was not converted to a portable PDB: ${f.error}`));
+                    }
+                }
+                await deployPackages(packages, sync, { line: logLine }, { report: message => progress.report({ message }) }, effectiveToken);
+            });
+
+        const deployedModels = await modelsOf(packages);
+        if (deployedModels.length) {
+            await deployState.deployed(deployedModels);
+        }
+        const elapsed = Math.round((Date.now() - started) / 1000);
+        const summary = `DEPLOY SUCCEEDED: deployed package(s) ${packages.map(p => p.name).join(', ')} (models: ${deployedModels.join(', ')}) to ${target} with database sync '${sync}' in ${elapsed}s.`;
+        logLine(summary);
+        return summary;
+    }
+
     private channel?: vscode.OutputChannel;
 
     private output(): vscode.OutputChannel {
@@ -249,4 +369,44 @@ async function modelsOf(packages: DeployPackage[]): Promise<string[]> {
         models.push(...(names.length ? names : [pkg.name]));
     }
     return models;
+}
+
+export interface DeployToolInput {
+    models?: string[];
+    dbSync?: 'Module' | 'None' | 'Full';
+    syncOnly?: boolean;
+}
+
+/** xpp_deploy: deploys locally built custom packages and/or synchronizes the database on the connected unified developer environment. */
+export function registerDeployTool(context: vscode.ExtensionContext, pac: PacCommands, deployState: DeployState): void {
+    context.subscriptions.push(vscode.lm.registerTool<DeployToolInput>('xpp_deploy', {
+        prepareInvocation: options => {
+            const target = selectedEnvironmentUrl() ?? 'the connected unified developer environment';
+            const sync = options.input.dbSync ?? 'Module';
+            const scope = options.input.models?.length ? options.input.models.join(', ') : 'the active project\'s model';
+            return options.input.syncOnly
+                ? {
+                    invocationMessage: `Synchronizing database (${sync}${options.input.models?.length ? ': ' + scope : ''}) on ${target}`,
+                    confirmationMessages: {
+                        title: 'Synchronize D365FO database on the environment',
+                        message: `Run ${sync} database synchronization${sync === 'Full' ? '' : ` for ${scope}`} on ${target}?`,
+                    },
+                }
+                : {
+                    invocationMessage: `Deploying ${scope} to ${target} (database sync: ${sync})`,
+                    confirmationMessages: {
+                        title: 'Deploy X++ package(s) to the environment',
+                        message: `Upload locally built package(s) for ${scope} to ${target} and run database sync '${sync}'?`,
+                    },
+                };
+        },
+        invoke: async (options, token) => {
+            try {
+                const summary = await pac.deployForAgent(options.input ?? {}, deployState, token);
+                return new vscode.LanguageModelToolResult([new vscode.LanguageModelTextPart(summary)]);
+            } catch (err) {
+                return new vscode.LanguageModelToolResult([new vscode.LanguageModelTextPart(`DEPLOY FAILED: ${(err as Error).message}`)]);
+            }
+        },
+    }));
 }

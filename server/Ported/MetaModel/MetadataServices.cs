@@ -149,7 +149,7 @@ namespace XppVsCode.Server.MetaModel
         /// <summary>Visual Studio's Create Precision Design: the auto design's generated RDL becomes a new precision design.</summary>
         string CreatePrecisionDesignJson(string reportName, string autoDesignName, string newDesignName);
         /// <summary>Visual Studio's drop of a dataset on an auto design: a Table or List data region with the dataset's fields (creates the auto design when missing).</summary>
-        string AddReportDataRegionJson(string reportName, string designName, string dataSetName, string layout);
+        string AddReportDataRegionJson(string reportName, string designName, string dataSetName, string layout, string title = null);
         /// <summary>The fields and parameters of a report data provider ("Class.Table"; a class alone lists its tables) or a query.</summary>
         string ReportDataSourceSchemaJson(string dataSourceType, string source);
         /// <summary>Visual Studio's Query property: sets the dataset's source and refreshes its fields and parameters and the report's parameters.</summary>

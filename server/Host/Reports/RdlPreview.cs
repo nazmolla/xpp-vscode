@@ -240,11 +240,14 @@ namespace XppVsCode.Server.Host.Reports
             {
                 double height = ToMm(Text(row, "Height"));
                 double x = x0 + rowHeaderWidth;
-                int column = 0;
+                int column = 0, skip = 0;
                 foreach (var cell in Children(Child(row, "TablixCells"), "TablixCell"))
                 {
                     var contents = Child(cell, "CellContents");
+                    // RDL follows a merged cell (ColSpan > 1) with ColSpan - 1 empty <TablixCell /> placeholders.
+                    if (skip > 0 && contents == null) { skip--; continue; }
                     int span = int.TryParse(Text(contents, "ColSpan"), out int s) && s > 1 ? s : 1;
+                    if (span > 1) skip = span - 1;
                     double width = widths.Skip(column).Take(span).Sum();
                     var item = contents?.Elements().FirstOrDefault(c => ItemTypes.Contains(c.Name.LocalName));
                     if (item != null)

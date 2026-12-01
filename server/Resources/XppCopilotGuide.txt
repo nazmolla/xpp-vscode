@@ -57,6 +57,8 @@ ownership rules, auto-add objects to the active D365FO project, and handle all o
                                   same compiler as Visual Studio, report BUILD SUCCEEDED/FAILED with
                                   every error and warning. Build after creating code and fix every
                                   error before reporting done.
+  xpp_deploy (xppDeploy)       — (VS Code tool) Deploy locally built custom packages and/or run
+                                  database sync (Module/None/Full) on the connected UDE via Dataverse.
   xpp_run_tests                — (VS Code tool) Run SysTest classes of the active project against
                                   the deployed environment and return pass/fail per test method.
   xpp_open_element             — (VS Code tool) Show an element to the user in the X++ code editor
@@ -1782,12 +1784,18 @@ Objects to create:
   Report name: PrefixReportName
   Dataset: PrefixReportNameDP (type: Report Data Provider)
   Parameters: auto-mapped from the data contract
-  Design: Auto Design (generated from the dataset; the New Report wizard makes one) or a
-  Precision Design: write its RDL with xpp_set_report_design, check it with
-  xpp_render_report (see PRECISION DESIGNS below). Quick start for a precision design:
-  build the auto design first (a table or list per dataset), then xpp_set_report_design
-  with fromAutoDesign generates the precision design from it (Visual Studio's Create
-  Precision Design); read it with xpp_get_report_design and adjust positions from there.
+  Design: ALWAYS start a new tabular/list report from an Auto Design rather than writing raw RDL
+  from scratch! Create an empty AxReport with xpp_create_object, then call xpp_set_report_design
+  with dataSource="PrefixReportNameDP.PrefixReportNameTmp" (binds the dataset and generates all
+  AX_* and contract parameters via Microsoft's schema analyzer), fromAutoDesign="AutoDesign",
+  designName="Report", and title="@File:Id". Microsoft's report generator builds the Auto Design
+  (ReportLayoutStyleTemplate + TableStyleTemplate) and converts it into the Precision Design
+  complete with the standard D365FO page header (report title, company name, Page X of Y, run
+  date/time), field captions and number/date formatting. Read the generated RDL with
+  xpp_get_report_design, adjust column widths, landscape page size or totals as needed with
+  xpp_set_report_design(rdl=...), and check it with xpp_render_report. Only hand-measured
+  preprinted stationery (cheques, forms — see PRECISION DESIGNS below) starts directly from
+  measured coordinates.
 
 --- 6. Menu Item ---
   Type: Output, Object: PrefixReportNameController, ObjectType: Class

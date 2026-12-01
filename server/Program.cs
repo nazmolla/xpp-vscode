@@ -33,19 +33,21 @@ namespace XppVsCode.Server
             };
 
             string project = ArgValue(args, "--project");
+            string projectState = ArgValue(args, "--project-state");
+            string[] workspaces = ArgValues(args, "--workspace");
             // Set by the extension for Copilot's MCP server only: its tool calls feed the Copilot Activity view.
             ActivityLog.Enabled = Array.Exists(args, a => a.Equals("--activity-log", StringComparison.OrdinalIgnoreCase));
             Log.Write("xpp-vscode server " + Version + " | config " + config.ConfigurationFilePath + " | project " + (project ?? "none"));
-            Run(config, project, Array.Exists(args, a => a.Equals("--allow-data", StringComparison.OrdinalIgnoreCase)), ArgValue(args, "--rules"));
+            Run(config, project, projectState, workspaces, Array.Exists(args, a => a.Equals("--allow-data", StringComparison.OrdinalIgnoreCase)), ArgValue(args, "--rules"));
             return 0;
         }
 
         // Kept separate so D365FO types are only resolved after AssemblyResolve is registered.
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void Run(DynamicsMetadataConfig config, string projectFile, bool allowData, string rulesFile)
+        private static void Run(DynamicsMetadataConfig config, string projectFile, string projectStateFile, string[] workspaceFolders, bool allowData, string rulesFile)
         {
             var labels = new LabelStore(config);
-            var bridge = new MetaModelBridge(new MetadataHost(config), labels, projectFile);
+            var bridge = new MetaModelBridge(new MetadataHost(config), labels, projectFile, projectStateFile, workspaceFolders);
             var services = new BridgeServices
             {
                 Objects = bridge,
@@ -76,6 +78,15 @@ namespace XppVsCode.Server
         {
             int i = Array.FindIndex(args, a => a.Equals(name, StringComparison.OrdinalIgnoreCase));
             return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
+        }
+
+        private static string[] ArgValues(string[] args, string name)
+        {
+            var values = new System.Collections.Generic.List<string>();
+            for (int i = 0; i + 1 < args.Length; i++)
+                if (args[i].Equals(name, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(args[i + 1]))
+                    values.Add(args[i + 1]);
+            return values.ToArray();
         }
     }
 }

@@ -66,7 +66,11 @@ namespace XppVsCode.Server.Tools
 
             string designName = Str(a, "designName");
             if (string.IsNullOrEmpty(designName))
-                designName = ((ArrayList)info["designs"]).Cast<Dictionary<string, object>>().Select(d => (string)d["name"]).FirstOrDefault();
+            {
+                var designs = ((ArrayList)info["designs"]).Cast<Dictionary<string, object>>().ToList();
+                designName = designs.FirstOrDefault(d => "precision".Equals(d["kind"] as string, StringComparison.Ordinal))?["name"] as string
+                    ?? designs.Select(d => (string)d["name"]).FirstOrDefault();
+            }
             var design = Call("get_report_design", new { reportName = Str(a, "reportName"), designName });
             if (!Ok(design)) return JsonHelpers.BuildToolResult(id, sb + "\n" + Message(design));
             AppendLayout(sb, design);
@@ -120,14 +124,76 @@ namespace XppVsCode.Server.Tools
                 sb.AppendLine(Message(copy)).AppendLine("Add it to the project with xpp_add_to_project, and route to it: print management (PrintMgmtDocType.getDefaultReportFormatDelegate, PrintMgmtReportFormatPopulator.addDocuments) or the controller (parmReportName).");
                 if (string.IsNullOrEmpty(Str(a, "rdl")) && string.IsNullOrEmpty(Str(a, "fromAutoDesign"))) return JsonHelpers.BuildToolResult(id, sb.ToString());
             }
+            string reportName = Str(a, "reportName");
+            string dataSource = Str(a, "dataSource");
+            if (!string.IsNullOrWhiteSpace(dataSource))
+            {
+                string dsType = Str(a, "dataSourceType");
+                if (string.IsNullOrWhiteSpace(dsType))
+                    dsType = dataSource.Contains(".") ? "ReportDataProvider" : "Query";
+                var info = Call("report_info", new { reportName });
+                if (!Ok(info)) return JsonHelpers.BuildToolResult(id, sb + Message(info), isError: true);
+                var sets = ((ArrayList)info["dataSets"]).Cast<Dictionary<string, object>>().ToList();
+                string dataSetName = Str(a, "dataSet");
+                if (string.IsNullOrWhiteSpace(dataSetName))
+                    dataSetName = sets.Count == 1 ? (string)sets[0]["name"] : (dataSource.Split('.').Last() + "DS");
+                if (!sets.Any(d => string.Equals(d["name"] as string, dataSetName, StringComparison.OrdinalIgnoreCase)))
+                {
+                    var added = Call("add_element_node", new { objectType = "AxReport", objectName = reportName, path = new[] { "DataSets" }, typeName = "AxReportDataSet", name = dataSetName });
+                    if (!Ok(added)) return JsonHelpers.BuildToolResult(id, sb + Message(added), isError: true);
+                }
+                string[] fields = a.TryGetValue("fields", out object fl) && fl is ArrayList list ? list.Cast<object>().Select(x => Convert.ToString(x, CultureInfo.InvariantCulture)).ToArray() : null;
+                var bound = Call("set_report_dataset_query", new { objectType = "AxReport", objectName = reportName, dataSet = dataSetName, dataSourceType = dsType, source = dataSource, fields });
+                if (!Ok(bound)) return JsonHelpers.BuildToolResult(id, sb + Message(bound), isError: true);
+                sb.AppendLine(Message(bound));
+                if (string.IsNullOrEmpty(Str(a, "rdl")) && string.IsNullOrEmpty(Str(a, "fromAutoDesign")))
+                    return JsonHelpers.BuildToolResult(id, sb.ToString());
+            }
             string fromAuto = Str(a, "fromAutoDesign");
             if (!string.IsNullOrWhiteSpace(fromAuto))
             {
-                var generated = Call("create_precision_design", new { objectType = "AxReport", objectName = Str(a, "reportName"), designName = fromAuto, newDesignName = Str(a, "designName") });
+                var info = Call("report_info", new { reportName });
+                if (!Ok(info)) return JsonHelpers.BuildToolResult(id, sb + Message(info), isError: true);
+                var designs = ((ArrayList)info["designs"]).Cast<Dictionary<string, object>>().ToList();
+                var autoDesign = designs.FirstOrDefault(d => string.Equals(d["name"] as string, fromAuto, StringComparison.OrdinalIgnoreCase));
+                int regions = autoDesign != null && autoDesign.TryGetValue("regions", out object r) ? Convert.ToInt32(r, CultureInfo.InvariantCulture) : 0;
+                if (autoDesign == null || regions == 0)
+                {
+                    var sets = ((ArrayList)info["dataSets"]).Cast<Dictionary<string, object>>().ToList();
+                    if (sets.Count == 0)
+                        return JsonHelpers.BuildToolResult(id, sb + "Report '" + reportName + "' has no datasets yet: pass dataSource (e.g. 'MyDP.MyTmp' or an AOT query name) to bind its dataset and parameters first.", isError: true);
+                    string wantedSet = Str(a, "dataSet");
+                    var targetSets = !string.IsNullOrWhiteSpace(wantedSet)
+                        ? sets.Where(s => string.Equals(s["name"] as string, wantedSet, StringComparison.OrdinalIgnoreCase)).ToList()
+                        : sets;
+                    if (targetSets.Count == 0) targetSets = sets;
+                    foreach (var ds in targetSets)
+                    {
+                        var addedRegion = Call("add_report_data_region", new
+                        {
+                            objectType = "AxReport",
+                            objectName = reportName,
+                            designName = fromAuto,
+                            dataSet = (string)ds["name"],
+                            layout = Str(a, "layout") ?? "Table",
+                            title = Str(a, "title"),
+                        });
+                        if (!Ok(addedRegion)) return JsonHelpers.BuildToolResult(id, sb + Message(addedRegion), isError: true);
+                        sb.AppendLine(Message(addedRegion));
+                    }
+                }
+                string targetDesign = Str(a, "designName");
+                if (string.IsNullOrWhiteSpace(targetDesign))
+                {
+                    targetDesign = !string.Equals(fromAuto, "Report", StringComparison.OrdinalIgnoreCase)
+                        && !designs.Any(d => string.Equals(d["name"] as string, "Report", StringComparison.OrdinalIgnoreCase))
+                        ? "Report" : fromAuto + "Precision";
+                }
+                var generated = Call("create_precision_design", new { objectType = "AxReport", objectName = reportName, designName = fromAuto, newDesignName = targetDesign });
                 if (!Ok(generated)) return JsonHelpers.BuildToolResult(id, sb + Message(generated), isError: true);
                 sb.AppendLine(Message(generated))
-                  .Append("Next: xpp_get_report_design on ").Append(generated.TryGetValue("design", out object d) ? d : Str(a, "designName"))
-                  .Append(" to read the generated layout, adjust it with xpp_set_report_design, and check it with xpp_render_report.");
+                  .Append("Next: xpp_get_report_design on ").Append(generated.TryGetValue("design", out object d) ? d : targetDesign)
+                  .Append(" to read the generated layout (with the D365FO page header, company name, page numbers, timestamp and styled table), adjust column widths or totals with xpp_set_report_design, and check it with xpp_render_report.");
                 return JsonHelpers.BuildToolResult(id, sb.ToString());
             }
             if (string.IsNullOrEmpty(Str(a, "rdl")) || string.IsNullOrEmpty(Str(a, "designName")))

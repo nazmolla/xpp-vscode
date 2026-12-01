@@ -1,4 +1,4 @@
-import { promises as fs } from 'fs';
+import { promises as fs, watch as fsWatch } from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
@@ -20,9 +20,9 @@ import { registerGoTo, registerOpenElementTool } from './goTo';
 import { registerHistory } from './history';
 import { registerMcpProvider } from './mcpProvider';
 import { openObject, XppDocumentSelector, XppNavigation } from './navigation';
-import { PacCommands } from './pac';
+import { PacCommands, registerDeployTool } from './pac';
 import { pdb2pdbPath } from './portablePdb';
-import { createProject, findActiveProject, ProjectTreeProvider, ProjectWorkspaces, readProject } from './project';
+import { createProject, findActiveProject, initProjectSelection, onDidChangeProject, projectStateFilePath, ProjectTreeProvider, ProjectWorkspaces, readProject } from './project';
 import { XppServerClient } from './serverClient';
 import { ServerStatus } from './serverStatus';
 import { ProjectStatus } from './projectStatus';
@@ -70,6 +70,7 @@ export function activate(context: vscode.ExtensionContext): void {
     const log = vscode.window.createOutputChannel('X++');
     const buildOutput = vscode.window.createOutputChannel('X++ Build');
     initEnvironmentSelection(context);
+    initProjectSelection(context);
     // Configurations written by earlier versions lacked members Visual Studio requires; it then could not list or load them.
     void repairGeneratedConfigurations(path.join(dynamics365Folder(), 'XPPConfig')).then(repaired => repaired.forEach((added, name) =>
         log.appendLine(`Completed configuration ${name} for Visual Studio (added ${added.join(', ')}).`)), () => undefined);
@@ -120,10 +121,9 @@ export function activate(context: vscode.ExtensionContext): void {
                 projectTree.refresh();
             }
         }),
+        onDidChangeProject(() => projectTree.refresh()),
         vscode.workspace.onDidChangeConfiguration(e => {
             if (e.affectsConfiguration('xpp.project')) {
-                server.restart();
-                languageServer.restart();
                 projectTree.refresh();
             }
         }),
@@ -281,7 +281,7 @@ export function activate(context: vscode.ExtensionContext): void {
     registerUpgradeReadiness(command, server, results);
     registerIntegration(command, server);
     registerTelemetryQueries(command);
-    const activity = new ActivityView();
+    const activity = new ActivityView(productivity.refreshTrees);
     context.subscriptions.push(activity, vscode.window.registerTreeDataProvider('xpp.activity', activity));
     command('xpp.activity.showChanges', (entry: Parameters<typeof showChanges>[0]) => showChanges(entry));
     command('xpp.activity.clear', () => activity.clear());
@@ -433,6 +433,7 @@ export function activate(context: vscode.ExtensionContext): void {
         return runBuild(`Building project ${project.name}…`, project.model, project.items);
     });
     registerTests(context, server, deployState);
+    registerDeployTool(context, pac, deployState);
     command('xpp.bestPractice', async () => {
         const project = await readProject();
         if (!project?.model) {
@@ -480,9 +481,9 @@ function countUsage(context: vscode.ExtensionContext, id: string): void {
     }
 }
 
-/** The MCP server writes the project an agent selected (xpp_select_project); the user decides whether the window opens it. */
+/** The MCP server writes the project an agent selected (xpp_select_project) to this window's state file; load it in the UI immediately. */
 function followAgentProjectSelection(context: vscode.ExtensionContext, projects: ProjectWorkspaces): void {
-    const stateFile = path.join(process.env.LOCALAPPDATA ?? os.homedir(), 'XppVsCode', 'activeProject.txt');
+    const stateFile = projectStateFilePath();
     let lastWrite = 0;
     const written = async () => (await fs.stat(stateFile).catch(() => undefined))?.mtimeMs ?? 0;
     const check = async () => {
@@ -493,18 +494,25 @@ function followAgentProjectSelection(context: vscode.ExtensionContext, projects:
         lastWrite = mtime;
         const selected = (await fs.readFile(stateFile, 'utf8').catch(() => '')).trim();
         if (selected && (await findActiveProject() ?? '').toLowerCase() !== selected.toLowerCase()) {
-            // Opening the project uses a new window (see ProjectWorkspaces.open); still ask, the agent may just be browsing.
-            const choice = await vscode.window.showInformationMessage(`The agent selected project ${path.basename(selected, '.rnrproj')}.`, 'Open Project in New Window');
-            if (choice) {
-                await projects.open(selected);
-            }
+            await projects.useFromAgent(selected);
         }
     };
-    // Only selections written after startup count; a file left by an earlier session must not override the user's project.
-    void written().then(initial => {
+    void written().then(async initial => {
         lastWrite = initial;
-        const timer = setInterval(() => void check(), 3000);
-        context.subscriptions.push({ dispose: () => clearInterval(timer) });
+        await fs.mkdir(path.dirname(stateFile), { recursive: true }).catch(() => undefined);
+        let fsWatcher: ReturnType<typeof fsWatch> | undefined;
+        try {
+            fsWatcher = fsWatch(path.dirname(stateFile), (_ev, name) => {
+                if (!name || name.toString().toLowerCase() === path.basename(stateFile).toLowerCase()) {
+                    void check();
+                }
+            });
+            fsWatcher.on('error', () => { fsWatcher?.close(); fsWatcher = undefined; });
+        } catch {
+            fsWatcher = undefined;
+        }
+        const timer = setInterval(() => void check(), 1000);
+        context.subscriptions.push({ dispose: () => { clearInterval(timer); fsWatcher?.close(); } });
     });
 }
 

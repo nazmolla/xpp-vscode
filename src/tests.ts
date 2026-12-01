@@ -72,7 +72,7 @@ export function registerTests(context: vscode.ExtensionContext, server: XppServe
                 const result = await runTests(server, options.input, line => { lines.push(line); output.appendLine(line); }, token);
                 output.appendLine(result.summary);
                 const stale = await deployState.staleMessage();
-                const summary = stale ? `WARNING: ${stale} The tests ran against the deployed code; deploy (Dynamics 365 > Deploy) and run them again to test the latest build.\n${result.summary}` : result.summary;
+                const summary = stale ? `WARNING: ${stale} The tests ran against the deployed code; deploy with xpp_deploy and run them again to test the latest build.\n${result.summary}` : result.summary;
                 return new vscode.LanguageModelToolResult([new vscode.LanguageModelTextPart(summary)]);
             } catch (err) {
                 const message = `TEST RUN FAILED: ${(err as Error).message}\n${lines.slice(-5).join('\n')}`;

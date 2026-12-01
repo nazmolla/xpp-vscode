@@ -4,6 +4,14 @@ Release notes of F&O Studio for VS Code. They are generated from the "What's new
 
 ## 0.18
 
+### 0.18.3
+
+**Agent UDE deploy & database sync; projects open in the current workspace; reports start from auto designs.**
+- **Copilot can deploy and sync on unified developer environments (`xppDeploy` / `xpp_deploy`).** After building locally with `xpp_build`, an agent can upload your built custom package(s) (with C# references and portable PDBs) to the connected UDE and run `Module`, `Full` or `None` database synchronization — or standalone database sync (`syncOnly=true`) — right from Chat, after your confirmation, before running `xppRunTests` or verifying in the live app.
+- Opening or creating a D365FO project now loads it directly in the current VS Code window instead of opening a second VS Code instance, keeping your open repository, editors and running chat sessions intact. Closing a project clears the active D365FO project without closing your folder.
+- Copilot and the VS Code UI stay in sync on the active project: when an agent selects a project with `xpp_select_project`, the D365FO Project view and status bar load it immediately, and switching or closing a project in the UI updates the running MCP server on the next call without a restart. `xpp_select_project` also discovers `.rnrproj` files inside the open workspace folders.
+- New tabular and list SSRS reports start from an auto design: `xpp_set_report_design` accepts `dataSource` (populating dataset fields, captions and all `AX_*` and contract parameters with Microsoft's schema analyzer) and builds the auto design (`ReportLayoutStyleTemplate`, report header, company name, page numbers, run timestamp and table/list) before generating the precision design with `fromAutoDesign`. The Report Designer offers **Generate from dataset (with header & company)…** when a report has datasets and no design yet, renders D365FO header and formatted field expressions cleanly instead of `«Expr»`, aligns merged `ColSpan` rows accurately, and saves RDL 2016 number/date formats on `TextRun`.
+
 ### 0.18.2
 
 **Opening a project no longer breaks Copilot or ends its session.**

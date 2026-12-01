@@ -1,10 +1,11 @@
 param(
     [string]$Project = 'C:\Users\Mohamed Nazmi\source\repos\XvsDemo\XvsDemo.rnrproj',
+    [string]$Config = '',
     [int]$TimeoutSeconds = 300
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$cfg = (Get-ItemProperty 'HKCU:\Software\Microsoft\Dynamics\AX7\Development\Configurations').CurrentMetadataConfig
+$cfg = if ($Config) { $Config } else { (Get-ItemProperty 'HKCU:\Software\Microsoft\Dynamics\AX7\Development\Configurations').CurrentMetadataConfig }
 
 # Read-only calls only: [name, arguments, text expected in the result]
 $calls = @(

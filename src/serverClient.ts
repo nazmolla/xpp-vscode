@@ -2,6 +2,7 @@ import { ChildProcessWithoutNullStreams, spawn } from 'child_process';
 import * as vscode from 'vscode';
 import { BridgeAction, BridgeResult } from './bridgeContract';
 import { readActiveEnvironment } from './environment';
+import { projectStateFilePath } from './project';
 
 interface Pending {
     resolve: (value: unknown) => void;
@@ -116,7 +117,7 @@ export class XppServerClient implements vscode.Disposable {
 
     private async launch(): Promise<void> {
         const env = await readActiveEnvironment();
-        const args = ['--config', env.configFile, '--allow-data'];
+        const args = ['--config', env.configFile, '--allow-data', '--project-state', projectStateFilePath()];
         const project = await this.projectFile();
         if (project) {
             args.push('--project', project);

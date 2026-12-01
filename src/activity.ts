@@ -31,7 +31,7 @@ export class ActivityView implements vscode.TreeDataProvider<Activity>, vscode.D
     private entries: Activity[] = [];
     private seen = 0;
 
-    constructor() {
+    constructor(private readonly onRefresh?: () => void) {
         void this.load(true);
         watchFile(ActivityFile, { interval: 2000 }, () => void this.load(false));
     }
@@ -49,6 +49,9 @@ export class ActivityView implements vscode.TreeDataProvider<Activity>, vscode.D
         this.seen = all.length;
         this.entries = all.slice(-MaxShown).reverse();
         this.changed.fire();
+        if (fresh.some(e => e.ok && (e.write || /^xpp_(select_project|add_to_project|remove_from_project|set_report_design|create_label)$/.test(e.tool)))) {
+            this.onRefresh?.();
+        }
         for (const entry of fresh.filter(e => e.write && e.ok)) {
             void this.announce(entry);
         }

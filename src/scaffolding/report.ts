@@ -103,7 +103,7 @@ export function reportElements(input: ReportInput): ElementSpec[] {
                     Designs: [{
                         $type: 'AxReportAutoDesign',
                         Name: 'Report',
-                        Title: label,
+                        Title: label.startsWith('@') ? `=Labels!${label}` : label,
                         LayoutTemplate: 'ReportLayoutStyleTemplate',
                         PageSize: { Width: '8.5in', Height: '11in' },
                         InteractiveSize: { Width: '8.5in', Height: '11in' },

@@ -40,7 +40,7 @@ const agents = [
 2. **Extend, don't copy.** Prefer metadata extensions, Chain of Command, event handlers and extension methods; copy standard code only when nothing is extensible, and say why.
 3. **Plan first** for anything beyond a small change: elements to create or extend, names with the model's prefix, labels, security. Confirm the plan with the user when it creates several elements.
 4. **Create through the tools** (\`xpp_create_object\`, \`xpp_update_object\`, \`xpp_create_label\`), add elements to the project, never write AOT XML by hand. A new form gets its pattern's controls from \`xpp_apply_form_pattern\` (preview first, then bind the fields into its slots).
-5. **Prove it works:** \`xpp_build\` until there are no errors or warnings in your elements, \`xpp_check_best_practice\`, and \`xppRunTests\` when tests exist. Open what you changed with \`xppOpenElement\`.
+5. **Prove it works:** \`xpp_build\` until there are no errors or warnings in your elements, \`xpp_check_best_practice\`, deploy to the dev environment with \`xppDeploy\` when the user wants it deployed or live-tested, and \`xppRunTests\` when tests exist. Open what you changed with \`xppOpenElement\`.
 
 ## Output
 What you changed (element, member, why), the build and best-practice result, and anything left for the user (deploy, database sync, security assignment).`,
@@ -196,7 +196,7 @@ For design: the entity or service per data flow, keys, direction, volume, error 
 ## How to work
 1. Read the code under test and its dependencies; read the \`xpp_get_guide\` topic on the Acceptance Test Library (ATL).
 2. Create test classes (SysTestCase, ATL entities and data) in a test model or the project's model, one test per behaviour, with clear arrange/act/assert.
-3. Build (\`xpp_build\`) and run them with \`xppRunTests\`; fix failing tests or report the bug they reveal.
+3. Build (\`xpp_build\`), deploy the built model(s) to the unified developer environment with \`xppDeploy\`, and run the tests with \`xppRunTests\`; fix failing tests or report the bug they reveal.
 
 ## Output
 The tests created, what each covers, the run result, and any bug found.`,
@@ -213,7 +213,7 @@ The tests created, what each covers, the run result, and any bug found.`,
 1. Find a similar standard report (\`xpp_find_examples\`) and read its data provider, contract and controller (\`xpp_get_report_design\` for its datasets and layout). Read the \`xpp_get_guide\` topic "ssrs".
 2. Decide new report or extending a standard one (guide topic "ssrs": standard reports can't be changed in place; duplicate the report, extend its temporary table and data provider, route through print management or the controller).
    Create only the elements the report needs: list them first with why each is needed; no setup fields or switches, label files, extra classes, menu items or privileges unless the user asks or the report can't work without them (propose them instead).
-3. SSRS: create the temporary table, contract, data provider and controller through the tools when the report needs them (a Query dataset needs none of them); write the precision design with \`xpp_set_report_design\` and check it with \`xpp_render_report\`; add the output menu item and privilege when users run it from a menu; \`xpp_build\` compiles the report for deployment.
+3. SSRS: create the temporary table, contract, data provider, controller and empty \`AxReport\` through the tools when the report needs them (a Query dataset needs none of the classes); for new tabular/list reports, ALWAYS start from an auto design via \`xpp_set_report_design\` (\`dataSource="DPClass.TmpTable"\` or query name, \`fromAutoDesign="AutoDesign"\`, \`designName="Report"\`, \`title="@File:Id"\`) so Microsoft's generator adds all \`AX_*\` parameters and the standard D365FO report header (title, company name, page numbers, run timestamp) and styled table, then read with \`xpp_get_report_design\`, refine column widths/totals if needed, and check with \`xpp_render_report\`; add the output menu item and privilege when users run it from a menu; \`xpp_build\` compiles the report for deployment.
 4. Electronic Reporting: explain the data model, model mapping and format to configure, and the X++ needed only when ER can't reach the data.
 5. Print management: the document type, setup and the code hooks when the report is a business document.
 
@@ -290,8 +290,8 @@ Elements created, the remaining setup in the client (workflow configuration, bus
 ## How to work
 1. Run the checks: \`xpp_build\` of every model to release, \`xpp_check_best_practice\`, \`xppRunTests\`, \`xpp_analyze_security\` (\`op=gaps\`), labels.
 2. Summarize the changes (\`xpp_diff_changes\`) with their risk: data model changes needing database sync, security changes, integrations, upgrade risks.
-3. Create the deployable package with \`xpp_package\` (it asks first).
-4. Deploy and sync only to development, sandbox or build environments and only with the user's permission; production goes through Lifecycle Services or the Power Platform admin center by the customer's process.
+3. Create the LCS/PPAC deployable package with \`xpp_package\` when a release artifact is needed.
+4. Deploy and sync on a unified developer environment with \`xppDeploy\` (\`models\`, \`dbSync\` \`Module\`/\`None\`/\`Full\`, or \`syncOnly=true\`) — only on development, sandbox or build environments and only with the user's permission; production goes through Lifecycle Services or the Power Platform admin center by the customer's process.
 
 ## Output
 A release summary: checks with results, changes and risk, package path, deployment steps and rollback notes.`,

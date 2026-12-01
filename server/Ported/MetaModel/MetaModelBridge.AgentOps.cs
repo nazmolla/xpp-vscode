@@ -318,14 +318,18 @@ namespace XppVsCode.Server.MetaModel
 
         public string ListProjectsJson(string searchFolder)
         {
+            string activeProject = CurrentProjectFile();
             var roots = new List<string>();
             if (!string.IsNullOrWhiteSpace(searchFolder)) roots.Add(searchFolder);
-            if (!string.IsNullOrEmpty(_projectFile)) roots.Add(Path.GetDirectoryName(Path.GetDirectoryName(_projectFile)));
+            if (_workspaceFolders != null) roots.AddRange(_workspaceFolders);
+            if (!string.IsNullOrEmpty(activeProject)) roots.Add(Path.GetDirectoryName(Path.GetDirectoryName(activeProject)));
             roots.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "source", "repos"));
 
             var found = new SortedDictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
             foreach (string root in roots.Where(r => !string.IsNullOrEmpty(r) && Directory.Exists(r)).Distinct(StringComparer.OrdinalIgnoreCase))
-                foreach (string file in FindProjectFiles(root, 3))
+            {
+                int depth = _workspaceFolders != null && _workspaceFolders.Any(w => string.Equals(w, root, StringComparison.OrdinalIgnoreCase)) ? 4 : 3;
+                foreach (string file in FindProjectFiles(root, depth))
                 {
                     if (found.ContainsKey(file)) continue;
                     var project = new XppProject(file, MetaService);
@@ -334,9 +338,10 @@ namespace XppVsCode.Server.MetaModel
                         ["name"] = project.Caption,
                         ["projectFile"] = file,
                         ["model"] = project.ModelName ?? "",
-                        ["active"] = string.Equals(file, _projectFile, StringComparison.OrdinalIgnoreCase),
+                        ["active"] = string.Equals(file, activeProject, StringComparison.OrdinalIgnoreCase),
                     };
                 }
+            }
 
             var text = new StringBuilder();
             text.AppendLine(found.Count + " D365FO project(s) found:");
@@ -375,6 +380,16 @@ namespace XppVsCode.Server.MetaModel
 
             _projectFile = project.FullName;
             InvalidateCaches();
+            if (!string.IsNullOrEmpty(_projectStateFile))
+            {
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(_projectStateFile));
+                    File.WriteAllText(_projectStateFile, _projectFile, Encoding.UTF8);
+                    _lastProjectStateWrite = File.GetLastWriteTimeUtc(_projectStateFile);
+                }
+                catch (Exception ex) { LogIgnored("Saving the window's active project", ex); }
+            }
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(ActiveProjectStateFile));

@@ -20,7 +20,7 @@ interface ReportInfo {
     name: string;
     model: string;
     isCustom: boolean;
-    designs: { name: string; kind: string }[];
+    designs: { name: string; kind: string; regions?: number }[];
     dataSets?: { name: string; fields: { name: string }[] }[];
 }
 
@@ -83,10 +83,11 @@ export function registerReportDesigner(context: vscode.ExtensionContext, command
         }
         let design = typeof designArg === 'string' ? designArg : target.design;
         if (!design) {
-            // Several designs: pick one, as Visual Studio lists them under Designs.
+            // Several designs: pick one, with precision designs first so Enter opens an existing layout.
             const info = await server.bridge<ReportInfo>('report_info', { reportName: report });
             if (info.success && info.designs.length > 1) {
-                const picked = await vscode.window.showQuickPick(info.designs.map(d => ({
+                const ordered = [...info.designs].sort((a, b) => (a.kind === 'precision' ? 0 : 1) - (b.kind === 'precision' ? 0 : 1));
+                const picked = await vscode.window.showQuickPick(ordered.map(d => ({
                     label: d.name, description: d.kind === 'precision' ? 'precision design' : 'auto design: creates a precision design from it', design: d,
                 })), { title: `${info.name}: open which design?` });
                 if (!picked) {
@@ -174,25 +175,49 @@ export async function pickDataSetQuery(server: XppServerClient, report: string, 
 }
 
 /** Visual Studio's Create Precision Design: Microsoft's generator turns the auto design into RDL, saved as a new precision design. */
-async function createPrecisionDesign(context: vscode.ExtensionContext, server: XppServerClient, report: string, autoDesign: string): Promise<boolean> {
+async function createPrecisionDesign(context: vscode.ExtensionContext, server: XppServerClient, report: string, autoDesign: string, openInNewPanel = true): Promise<string | undefined> {
+    const info = await server.bridge<ReportInfo>('report_info', { reportName: report });
+    if (info.success) {
+        const auto = info.designs.find(d => d.name.toLowerCase() === autoDesign.toLowerCase());
+        if ((!auto || (auto.regions ?? 0) === 0) && info.dataSets?.length) {
+            const layout = await vscode.window.showQuickPick([
+                { label: 'Table', description: 'one row per record, a column per field (with D365FO report header & company)' },
+                { label: 'List', description: 'fields side by side, a block per record (with D365FO report header & company)' },
+            ], { title: `${info.name}.${autoDesign}: layout of the auto design` });
+            if (!layout) {
+                return undefined;
+            }
+            for (const ds of info.dataSets) {
+                const added = await server.bridge('add_report_data_region', { objectType: 'AxReport', objectName: report, designName: autoDesign, dataSet: ds.name, layout: layout.label });
+                if (!added.success) {
+                    throw new Error(added.message);
+                }
+            }
+        }
+    }
+    const taken = new Set((info.designs ?? []).map(d => d.name.toLowerCase()));
+    const defaultName = !taken.has('report') && autoDesign.toLowerCase() !== 'report' ? 'Report' : `${autoDesign}Precision`;
     const name = await vscode.window.showInputBox({
         title: `${report}.${autoDesign}: create a precision design`,
         prompt: 'Name of the new precision design. The auto design stays as it is.',
-        value: `${autoDesign}Precision`,
-        validateInput: v => DesignNamePattern.test(v) ? undefined : 'Use letters, digits and underscores.',
+        value: defaultName,
+        validateInput: v => !DesignNamePattern.test(v) ? 'Use letters, digits and underscores.' : taken.has(v.toLowerCase()) ? `${v} already exists.` : undefined,
     });
     if (!name) {
-        return false;
+        return undefined;
     }
     const result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Generating ${report}.${name} from ${autoDesign}…` },
-        () => server.bridge('create_precision_design', { objectType: 'AxReport', objectName: report, designName: autoDesign, newDesignName: name }));
+        () => server.bridge<{ success: boolean; message?: string; design?: string }>('create_precision_design', { objectType: 'AxReport', objectName: report, designName: autoDesign, newDesignName: name }));
     if (!result.success) {
         throw new Error(result.message);
     }
+    const created = result.design ?? name;
     ElementDesigner.refreshElement('AxReport', report);
     vscode.window.setStatusBarMessage(result.message ?? '', 8000);
-    await ReportDesignerPanel.open(context, server, report, result.design ?? name);
-    return true;
+    if (openInNewPanel) {
+        await ReportDesignerPanel.open(context, server, report, created);
+    }
+    return created;
 }
 
 /** Visual Studio's drop of a dataset on an auto design: a table or list with the dataset's fields; on Designs it creates the auto design. */
@@ -343,7 +368,16 @@ class ReportDesignerPanel {
                 if (this.isReadOnlyReport) {
                     vscode.window.showInformationMessage(`${this.state.report} belongs to a model you can't change: duplicate it into your model first.`);
                 } else {
-                    await createPrecisionDesign(this.context, this.server, this.state.report, message.design);
+                    const created = await createPrecisionDesign(this.context, this.server, this.state.report, message.design, !!this.state.design);
+                    if (created && !this.state.design) {
+                        this.setState({ report: this.state.report, design: created });
+                        await this.load();
+                    }
+                }
+                break;
+            case 'generateFromDataSet':
+                if (!this.isReadOnlyReport) {
+                    await this.generateFromDataSet();
                 }
                 break;
             case 'preview':
@@ -435,6 +469,51 @@ class ReportDesignerPanel {
         this.setState({ report: this.state.report, design: name });
         ElementDesigner.refreshElement('AxReport', this.state.report);
         await this.load();
+    }
+
+    /** Starts from an auto design (standard D365FO header, company name, page numbers, timestamp & table/list) and generates a precision design. */
+    private async generateFromDataSet(): Promise<void> {
+        const info = await this.server.bridge<ReportInfo>('report_info', { reportName: this.state.report });
+        if (!info.success) {
+            throw new Error(info.message);
+        }
+        if (!info.dataSets?.length) {
+            vscode.window.showWarningMessage(`${info.name} has no datasets yet: add one under Data Sets in the element designer first.`);
+            return;
+        }
+        const taken = new Set(info.designs.map(d => d.name.toLowerCase()));
+        let autoName = 'AutoDesign';
+        for (let i = 1; taken.has(autoName.toLowerCase()); i++) {
+            autoName = `AutoDesign${i}`;
+        }
+        const title = await vscode.window.showInputBox({
+            title: `${info.name}: report title (optional)`,
+            prompt: 'Label (e.g. @MyLabels:MyReportTitle) shown in the generated D365FO page header alongside company name and page numbers.',
+            placeHolder: '@MyLabels:MyReportTitle',
+        });
+        if (title === undefined) {
+            return;
+        }
+        const layout = await vscode.window.showQuickPick([
+            { label: 'Table', description: 'one row per record, a column per field' },
+            { label: 'List', description: 'fields side by side, a block per record' },
+        ], { title: `${info.name}: layout of the auto design` });
+        if (!layout) {
+            return;
+        }
+        for (const ds of info.dataSets) {
+            const added = await this.server.bridge('add_report_data_region', {
+                objectType: 'AxReport', objectName: info.name, designName: autoName, dataSet: ds.name, layout: layout.label, title: title || undefined,
+            });
+            if (!added.success) {
+                throw new Error(added.message);
+            }
+        }
+        const created = await createPrecisionDesign(this.context, this.server, info.name, autoName, false);
+        if (created) {
+            this.setState({ report: info.name, design: created });
+            await this.load();
+        }
     }
 
     private async preview(message: { rdl: string; data?: object; sampleRows?: number; language?: string; company?: string; maxPages?: number; dpi?: number; firstPage?: number }): Promise<void> {

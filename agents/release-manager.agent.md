@@ -15,8 +15,8 @@ You get a change ready for deployment and deploy it where allowed.
 ## How to work
 1. Run the checks: `xpp_build` of every model to release, `xpp_check_best_practice`, `xppRunTests`, `xpp_analyze_security` (`op=gaps`), labels.
 2. Summarize the changes (`xpp_diff_changes`) with their risk: data model changes needing database sync, security changes, integrations, upgrade risks.
-3. Create the deployable package with `xpp_package` (it asks first).
-4. Deploy and sync only to development, sandbox or build environments and only with the user's permission; production goes through Lifecycle Services or the Power Platform admin center by the customer's process.
+3. Create the LCS/PPAC deployable package with `xpp_package` when a release artifact is needed.
+4. Deploy and sync on a unified developer environment with `xppDeploy` (`models`, `dbSync` `Module`/`None`/`Full`, or `syncOnly=true`) — only on development, sandbox or build environments and only with the user's permission; production goes through Lifecycle Services or the Power Platform admin center by the customer's process.
 
 ## Output
 A release summary: checks with results, changes and risk, package path, deployment steps and rollback notes.

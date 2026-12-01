@@ -200,7 +200,7 @@ namespace XppVsCode.Server.MetaModel
                 : _reports.CreatePrecisionDesignJson(Str(b, "objectName"), Str(b, "designName"), Str(b, "newDesignName")));
             a.Add("add_report_data_region", WriteKind.Edit, b => !string.Equals(Str(b, "objectType"), "AxReport", StringComparison.Ordinal)
                 ? SerializeResult(new MetaModelResult { Success = false, Message = "add_report_data_region needs objectType AxReport and objectName (the report)." })
-                : _reports.AddReportDataRegionJson(Str(b, "objectName"), Str(b, "designName"), Str(b, "dataSet"), Str(b, "layout")));
+                : _reports.AddReportDataRegionJson(Str(b, "objectName"), Str(b, "designName"), Str(b, "dataSet"), Str(b, "layout"), Str(b, "title")));
             a.Add("report_datasource_schema", b => _reports.ReportDataSourceSchemaJson(Str(b, "dataSourceType"), Str(b, "source")));
             a.Add("set_report_dataset_query", WriteKind.Edit, b => !string.Equals(Str(b, "objectType"), "AxReport", StringComparison.Ordinal)
                 ? SerializeResult(new MetaModelResult { Success = false, Message = "set_report_dataset_query needs objectType AxReport and objectName (the report)." })

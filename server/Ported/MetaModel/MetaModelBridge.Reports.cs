@@ -33,8 +33,13 @@ namespace XppVsCode.Server.MetaModel
             return report;
         }
 
-        private static AxReportDesign FindDesign(AxReport report, string designName) =>
-            report.Designs.Cast<AxReportDesign>().FirstOrDefault(d => string.IsNullOrEmpty(designName) || string.Equals(d.Name, designName, StringComparison.OrdinalIgnoreCase));
+        private static AxReportDesign FindDesign(AxReport report, string designName)
+        {
+            var designs = report.Designs.Cast<AxReportDesign>().ToList();
+            if (!string.IsNullOrEmpty(designName))
+                return designs.FirstOrDefault(d => string.Equals(d.Name, designName, StringComparison.OrdinalIgnoreCase));
+            return (AxReportDesign)designs.OfType<AxReportPrecisionDesign>().FirstOrDefault() ?? designs.FirstOrDefault();
+        }
 
         private static List<ReportDataSetInfo> DataSetInfos(AxReport report) => report.DataSets.Cast<AxReportDataSet>().Select(ds => new ReportDataSetInfo
         {
@@ -75,6 +80,7 @@ namespace XppVsCode.Server.MetaModel
                 {
                     ["name"] = d.Name,
                     ["kind"] = d is AxReportPrecisionDesign ? "precision" : d is AxReportAutoDesign ? "auto" : d.GetType().Name,
+                    ["regions"] = d is AxReportAutoDesign auto ? auto.DataRegions.Count : 0,
                 }).ToList(),
                 ["dataSets"] = DataSetInfos(report).Select(d => new Dictionary<string, object>
                 {
@@ -117,8 +123,8 @@ namespace XppVsCode.Server.MetaModel
             result["page"] = PageJson(RdlPreview.Page(doc));
             result["items"] = RdlPreview.ItemMap(doc).Select(ItemJson).ToList();
             result["warnings"] = RdlPreview.Check(doc);
-            // For the designer: the label texts the design uses, the fonts D365FO offers (and which are on this machine), embedded images.
-            result["labels"] = System.Text.RegularExpressions.Regex.Matches(precision.Text ?? "", @"Labels!(@[A-Za-z]\w*(?::\w+)?)")
+            // For the designer: the label texts the design uses (both =Labels!@Id and plain @Id values), the fonts D365FO offers, embedded images.
+            result["labels"] = System.Text.RegularExpressions.Regex.Matches(precision.Text ?? "", @"(?:Labels!|<Value>\s*)(@[A-Za-z]\w*(?::\w+)?)(?=\b|\s*</Value>)")
                 .Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value).Distinct(StringComparer.OrdinalIgnoreCase)
                 .Take(2000).ToDictionary(id => id, id => (object)(LabelTextIn(id, "en-US") ?? id));
             var installed = RdlPreview.InstalledFonts();
@@ -239,7 +245,7 @@ namespace XppVsCode.Server.MetaModel
             return json.Serialize(result);
         }
 
-        public string AddReportDataRegionJson(string reportName, string designName, string dataSetName, string layout)
+        public string AddReportDataRegionJson(string reportName, string designName, string dataSetName, string layout, string title = null)
         {
             var json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
             bool list = string.Equals(layout, "List", StringComparison.OrdinalIgnoreCase);
@@ -248,6 +254,7 @@ namespace XppVsCode.Server.MetaModel
             string name = string.IsNullOrWhiteSpace(designName) ? "Report" : designName.Trim();
             if (!DesignNamePattern.IsMatch(name))
                 return json.Serialize(Failure("'" + name + "' is not a valid design name (letters, digits and underscores)."));
+
             var report = ReadEditableElement("AxReport", reportName, out string model, out string error) as AxReport;
             if (report == null) return json.Serialize(Failure(error ?? "Report '" + reportName + "' not found."));
             var dataSet = report.DataSets.Cast<AxReportDataSet>().FirstOrDefault(d => string.Equals(d.Name, dataSetName, StringComparison.OrdinalIgnoreCase));
@@ -256,12 +263,16 @@ namespace XppVsCode.Server.MetaModel
 
             var design = report.Designs.Cast<AxReportDesign>().FirstOrDefault(d => string.Equals(d.Name, name, StringComparison.OrdinalIgnoreCase));
             bool created = false;
+            string normalizedTitle = !string.IsNullOrWhiteSpace(title) ? title.Trim() : (report.Title ?? "");
+            if (normalizedTitle.StartsWith("@", StringComparison.Ordinal))
+                normalizedTitle = "=Labels!" + normalizedTitle;
             if (design == null)
             {
-                // As the New Report wizard and Visual Studio's template: Letter, half-inch margins, the standard layout template.
+                // As the New Report wizard and Visual Studio's template: Letter, half-inch margins, the standard layout template (header + company + page numbers).
                 design = new AxReportAutoDesign
                 {
                     Name = name,
+                    Title = normalizedTitle,
                     LayoutTemplate = "ReportLayoutStyleTemplate",
                     PageSize = new AxReportSize { Width = "8.5in", Height = "11in" },
                     InteractiveSize = new AxReportSize { Width = "8.5in", Height = "11in" },
@@ -272,6 +283,8 @@ namespace XppVsCode.Server.MetaModel
             }
             if (!(design is AxReportAutoDesign auto))
                 return json.Serialize(Failure("Design '" + design.Name + "' is a precision design: lay it out in the Report Designer."));
+            if (!string.IsNullOrWhiteSpace(title))
+                auto.Title = normalizedTitle;
 
             string regionName = UniqueName(auto.DataRegions.Cast<AxReportDataRegion>().Select(r => r.Name), list ? "List1" : "Table1");
             var fields = dataSet.Fields.Cast<AxReportDataSetField>().Where(f => !f.DisableAutoCreateInDataRegion).ToList();
@@ -284,7 +297,7 @@ namespace XppVsCode.Server.MetaModel
             }
             else
             {
-                var region = new AxReportTable { Name = regionName, DataSet = dataSet.Name, StyleTemplate = "TableStyleTemplate", Data = new AxReportTableData { Name = "Data" } };
+                var region = new AxReportTable { Name = regionName, DataSet = dataSet.Name, StyleTemplate = "TableStyleTemplate", RepeatHeaderOnEachPage = true, Data = new AxReportTableData { Name = "Data" } };
                 foreach (var f in fields)
                     region.Data.DetailData.Add(new AxReportTableDetailData { Name = f.Name, Expression = "=Fields!" + f.Name + ".Value" });
                 auto.DataRegions.Add(region);

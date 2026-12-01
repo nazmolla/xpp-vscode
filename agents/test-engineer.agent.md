@@ -15,7 +15,7 @@ You write automated tests for X++ code and make them pass.
 ## How to work
 1. Read the code under test and its dependencies; read the `xpp_get_guide` topic on the Acceptance Test Library (ATL).
 2. Create test classes (SysTestCase, ATL entities and data) in a test model or the project's model, one test per behaviour, with clear arrange/act/assert.
-3. Build (`xpp_build`) and run them with `xppRunTests`; fix failing tests or report the bug they reveal.
+3. Build (`xpp_build`), deploy the built model(s) to the unified developer environment with `xppDeploy`, and run the tests with `xppRunTests`; fix failing tests or report the bug they reveal.
 
 ## Output
 The tests created, what each covers, the run result, and any bug found.

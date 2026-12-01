@@ -8,8 +8,9 @@ const path = require('path');
 const argv = process.argv.slice(2);
 const modelArg = argv.indexOf('--model');
 const model = modelArg >= 0 ? argv[modelArg + 1] : 'testcust';
-const reg = execSync('reg query "HKCU\\Software\\Microsoft\\Dynamics\\AX7\\Development\\Configurations" /v CurrentMetadataConfig', { encoding: 'utf8' });
-const config = /CurrentMetadataConfig\s+REG_SZ\s+(.+)/.exec(reg)?.[1]?.trim();
+const configArg = argv.indexOf('--config');
+const reg = configArg >= 0 ? '' : execSync('reg query "HKCU\\Software\\Microsoft\\Dynamics\\AX7\\Development\\Configurations" /v CurrentMetadataConfig', { encoding: 'utf8' });
+const config = configArg >= 0 ? argv[configArg + 1] : /CurrentMetadataConfig\s+REG_SZ\s+(.+)/.exec(reg)?.[1]?.trim();
 if (!config) { console.log('No active D365FO configuration.'); process.exit(2); }
 
 const child = spawn(path.resolve(__dirname, '..', 'server', 'bin', 'XppVsCode.Server.exe'), ['--config', config], { windowsHide: true });

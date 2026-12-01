@@ -46,6 +46,9 @@ TOOLS
     properties/fields/relations. Runs automatically after every create/update; call it when in doubt.
   - xpp_build: build the model (or only the active project's objects) with the Visual Studio compiler;
     reports BUILD SUCCEEDED/FAILED with every error and warning.
+  - xpp_deploy (xppDeploy): (VS Code tool) deploy locally built custom packages and/or synchronize the
+    database on the connected unified developer environment (UDE) via Dataverse (prompts for confirmation;
+    build with xpp_build first). Use before xpp_run_tests or live UDE testing!
   - xpp_run_tests: (VS Code tool) run the active project's SysTest classes against the deployed
     environment; pass/fail per test method.
   - xpp_open_element: (VS Code tool) show an element to the user in the X++ code editor or designer,
@@ -339,9 +342,11 @@ EDITING EXISTING OBJECTS (custom objects):
   FULL implementations only.
 
 SSRS designs: xpp_get_report_design reads a design (items with positions in mm, RDL), xpp_set_report_design
-writes a precision design (RDL; duplicateOf copies a standard report into your model), xpp_render_report
-renders it with Microsoft's report engine, xpp_measure_image / xpp_compare_layout measure scanned forms and
-compare them with the rendered page. xpp_build compiles reports (reportsc).
+builds or writes a design (for new reports: ALWAYS start from an auto design with dataSource + fromAutoDesign +
+title so Microsoft's generator populates all AX_* parameters and generates the D365FO page header with company
+name, report title, page numbers and timestamp, then refine the generated RDL; duplicateOf copies a standard
+report into your model), xpp_render_report renders it with Microsoft's report engine, xpp_measure_image /
+xpp_compare_layout measure scanned forms and compare them with the rendered page. xpp_build compiles reports (reportsc).
 
 FINISH - close everything the tools can close:
   - Every new duty is in a role. Map job-title role names with xpp_analyze_security op=placement and
@@ -604,8 +609,12 @@ RDP (Report Data Provider) pattern. Choose:
   temp table, fill fields by CoC on the DP (or a processReport post-handler; Inserting events only fire for
   row-by-row inserts), restore the copy's dataset, and route it (PrintMgmtDocType.getDefaultReportFormatDelegate
   + PrintMgmtReportFormatPopulator.addDocuments, or the controller). Details: xpp_get_guide("ssrs").
-  After creating: write the precision design with xpp_set_report_design and check it with xpp_render_report,
-  then list remaining steps (build, deploy, security, menu, print management setup).
+  After creating: for a new tabular/list report, ALWAYS start from an auto design via xpp_set_report_design
+  (pass dataSource='DPClass.TmpTable' or the AOT query name, fromAutoDesign='AutoDesign', designName='Report',
+  title='@File:Id') instead of writing RDL from scratch — Microsoft's generator adds all AX_* parameters, the
+  standard D365FO report header (title, company name, page numbers, run timestamp) and styled table; then read
+  the generated RDL with xpp_get_report_design, adjust widths/totals if needed, check with xpp_render_report,
+  and list remaining steps (build, deploy, security, menu, print management setup).
 
 == FULL GUIDE (ON DEMAND) ==
 

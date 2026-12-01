@@ -138,17 +138,40 @@
     }
 
     // ── text shown for a textbox ──
+    function labelOf(id) {
+        if (!id) return '';
+        if (S.labels[id] !== undefined) return S.labels[id];
+        const lower = id.toLowerCase();
+        const key = Object.keys(S.labels).find(k => k.toLowerCase() === lower);
+        return key ? S.labels[key] : id;
+    }
     function shown(value) {
         if (value === null || value === undefined) return '';
-        if (!value.startsWith('=')) return value;
-        let m;
-        if ((m = /^=\s*(?:First\s*\(|Sum\s*\(|Last\s*\()?\s*Fields!(\w+)\.Value/i.exec(value))) return '«' + m[1] + '»';
-        if ((m = /^=\s*(ucase|lcase)?\s*\(?\s*Labels!(@[A-Za-z]\w*(?::\w+)?)\s*\)?\s*$/i.exec(value))) {
-            const t = S.labels[m[2]] || m[2];
-            return m[1] && m[1].toLowerCase() === 'ucase' ? t.toUpperCase() : t;
+        if (!value.startsWith('=')) {
+            return /^@[A-Za-z]\w*(?::\w+)?$/.test(value.trim()) ? labelOf(value.trim()) : value;
         }
+        let m;
+        if ((m = /^=\s*(Sum|Avg|Count|Min|Max)\s*\(\s*Fields!(\w+)\.Value(?:\s*,\s*"[^"]*")?\s*\)\s*$/i.exec(value)))
+            return `${m[1]}(«${m[2]}»)`;
+        if ((m = /^=\s*(?:First\s*\(|Last\s*\()?\s*Fields!(\w+)\.Value/i.exec(value))) return '«' + m[1] + '»';
+        if ((m = /^=\s*(ucase|lcase)?\s*\(?\s*Labels!(@[A-Za-z]\w*(?::\w+)?)\s*\)?\s*$/i.exec(value))) {
+            const t = labelOf(m[2]);
+            return m[1] && m[1].toLowerCase() === 'ucase' ? t.toUpperCase() : m[1] && m[1].toLowerCase() === 'lcase' ? t.toLowerCase() : t;
+        }
+        if ((m = /^=\s*Labels!(@[A-Za-z]\w*(?::\w+)?)\s*[+&]\s*"([^"]*)"\s*[+&]\s*Parameters!(\w+)\.(Value|Label)\s*$/i.exec(value)))
+            return `${labelOf(m[1])}${m[2]}[@${m[3]}]`;
         if ((m = /^=\s*Parameters!(\w+)\.(Value|Label)\s*$/i.exec(value))) return '[@' + m[1] + ']';
         if ((m = /^=\s*Globals!(\w+)\s*$/i.exec(value))) return '[&' + m[1] + ']';
+        if (/GetFullCompanyName|CurrentUserCompany|GetUserCompany/i.test(value)) return '[Company name]';
+        if (/Globals!(?:Overall)?PageNumber/i.test(value) && /Globals!(?:Overall)?TotalPages/i.test(value)) {
+            const lbl = /Labels!(@[A-Za-z]\w*(?::\w+)?)/i.exec(value);
+            if (lbl) return labelOf(lbl[1]).replace(/\{0\}|%1/g, '1').replace(/\{1\}|%2/g, '1');
+            return 'Page 1 of 1';
+        }
+        if (/ConvertUtcToAxUserTimeZone/i.test(value) && /UtcNow|ExecutionTime|AosUtcNow/i.test(value)) return '[&ExecutionTime]';
+        const fields = Array.from(value.matchAll(/Fields!(\w+)\.Value/gi)).map(x => x[1]);
+        if (fields.length === 1 && /ToDisplayString|DisplayAmountWithDecimals|ConvertUtcToAxUserTimeZone|GetEnumLabelFromValue|PostDataMethodEvaluation/i.test(value))
+            return '«' + fields[0] + '»';
         if ((m = /^=\s*"((?:[^"]|"")*)"\s*$/.exec(value))) return m[1].replace(/""/g, '"');
         return '«Expr»';
     }
@@ -555,10 +578,13 @@
         let y = colHeader;
         rows.forEach((row, r) => {
             const height = toMm(txt(row, 'Height'));
-            let x = rowHeader, column = 0;
+            let x = rowHeader, column = 0, skip = 0;
             kids(kid(row, 'TablixCells'), 'TablixCell').forEach(cell => {
                 const contents = kid(cell, 'CellContents');
+                // RDL follows a merged cell (ColSpan > 1) with ColSpan - 1 empty <TablixCell /> placeholders.
+                if (skip > 0 && !contents) { skip--; return; }
                 const span = Math.max(1, +txt(contents, 'ColSpan') || 1);
+                if (span > 1) skip = span - 1;
                 const width = widths.slice(column, column + span).reduce((a, b) => a + b, 0);
                 const item = contents && Array.from(contents.children).find(isItem);
                 if (item) {
@@ -1030,12 +1056,15 @@
             memberList.insertBefore(build('TablixMember'), members[index] || null);
             kids(kid(body, 'TablixRows'), 'TablixRow').forEach(row => {
                 const cells = kids(kid(row, 'TablixCells'), 'TablixCell');
-                let col = 0, placed = false;
+                let col = 0, skip = 0, placed = false;
                 for (const cell of cells) {
-                    const span = Math.max(1, +txt(kid(cell, 'CellContents'), 'ColSpan') || 1);
+                    const contents = kid(cell, 'CellContents');
+                    if (skip > 0 && !contents) { skip--; continue; }
+                    const span = Math.max(1, +txt(contents, 'ColSpan') || 1);
+                    if (span > 1) skip = span - 1;
                     if (col < index && index < col + span) {
                         // A merged cell across the new column takes it in.
-                        setTxt(kid(cell, 'CellContents'), 'ColSpan', span + 1);
+                        setTxt(contents, 'ColSpan', span + 1);
                         kid(row, 'TablixCells').insertBefore(build('TablixCell'), cell.nextSibling);
                         placed = true; break;
                     }
@@ -1061,10 +1090,12 @@
             kids(kid(body, 'TablixColumns'), 'TablixColumn')[at].remove();
             members[at].remove();
             kids(kid(body, 'TablixRows'), 'TablixRow').forEach(row => {
-                let col = 0;
+                let col = 0, skip = 0;
                 for (const cell of kids(kid(row, 'TablixCells'), 'TablixCell')) {
                     const contents = kid(cell, 'CellContents');
+                    if (skip > 0 && !contents) { skip--; continue; }
                     const span = Math.max(1, +txt(contents, 'ColSpan') || 1);
+                    if (span > 1) skip = span - 1;
                     if (at >= col && at < col + span) {
                         if (span > 1) { setTxt(contents, 'ColSpan', span - 1 > 1 ? span - 1 : null); const next = cell.nextElementSibling; if (next && !kid(next, 'CellContents')) next.remove(); }
                         else cell.remove();
@@ -1214,10 +1245,13 @@
         g.appendChild(field('Can grow', check(txt(tb, 'CanGrow') === 'true', v => edit(() => setTxt(tb, 'CanGrow', v ? 'true' : 'false'))),
             'Grows to fit its text and pushes items below it down. Off for fixed positions on preprinted forms.'));
         g.appendChild(field('Can shrink', check(txt(tb, 'CanShrink') === 'true', v => edit(() => setTxt(tb, 'CanShrink', v ? 'true' : 'false')))));
-        const fmt = txt(kid(tb, 'Style'), 'Format') || '';
-        g.appendChild(field('Format', textInput(fmt, v => edit(() => setTxt(ensure(tb, 'Style'), 'Format', v))), '.NET format: N2, d, dd/MM/yyyy, #,0.00 …'));
-        g = group('Font');
         const run = styleOf(tb, true);
+        const fmt = txt(run, 'Format') || txt(kid(tb, 'Style'), 'Format') || '';
+        g.appendChild(field('Format', textInput(fmt, v => edit(() => {
+            setTxt(styleOf(tb, true), 'Format', v);
+            if (kid(tb, 'Style')) setTxt(kid(tb, 'Style'), 'Format', '');
+        })), '.NET format: N2, d, dd/MM/yyyy, #,0.00 …'));
+        g = group('Font');
         const fontInput = textInput(txt(run, 'FontFamily') || txt(kid(tb, 'Style'), 'FontFamily') || 'Arial', v => edit(() => setTxt(styleOf(tb, true), 'FontFamily', v)), { list: 'fonts' });
         g.appendChild(field('Family', fontInput, 'Fonts available to D365FO reports (✓ installed on this machine)'));
         g.appendChild(field('Size (pt)', textInput((txt(run, 'FontSize') || '10pt').replace(/pt$/, ''), v => edit(() => setTxt(styleOf(tb, true), 'FontSize', /^\d+(\.\d+)?$/.test(v) ? v + 'pt' : v)))));
@@ -1559,17 +1593,28 @@
         const box = el('div', 'empty');
         box.appendChild(el('h2', '', S.info.name));
         const autos = S.info.designs.filter(d => d.kind !== 'precision');
+        const hasDataSets = (S.info.dataSets || []).length > 0;
         box.appendChild(el('p', '', autos.length
-            ? `Its design${autos.length > 1 ? 's' : ''} (${autos.map(d => d.name).join(', ')}) ${autos.length > 1 ? 'are auto designs' : 'is an auto design'}: the layout is generated from the dataset. For a precise layout (preprinted forms, cheques, invoices), create a precision design from it, as Visual Studio does, or start a blank one.`
-            : 'The report has no design yet.'));
+            ? `Its design${autos.length > 1 ? 's' : ''} (${autos.map(d => d.name).join(', ')}) ${autos.length > 1 ? 'are auto designs' : 'is an auto design'}: generate a precision design from it (recommended — includes the standard D365FO report header, company name, page numbers and table), or start a blank page for preprinted stationery.`
+            : hasDataSets
+                ? 'Start from an auto design (recommended — generates the standard D365FO report header, company name, page numbers, timestamp and dataset table), or create a blank page for preprinted stationery.'
+                : 'The report has no datasets or designs yet. Add a dataset in Report properties first to generate a standard D365FO layout, or start a blank page.'));
         if (!S.readOnly) {
-            autos.forEach(d => box.appendChild(button('wand', `Create a precision design from ${d.name}`,
+            autos.forEach(d => box.appendChild(button('wand', `Create a precision design from ${d.name} (includes D365FO header & company)`,
                 () => vscode.postMessage({ type: 'convertDesign', design: d.name }), { text: `Create precision design from ${d.name}…` })));
+            if (!autos.length && hasDataSets) {
+                box.appendChild(button('wand', 'Create an auto design from the dataset and generate a precision design with header & company',
+                    () => vscode.postMessage({ type: 'generateFromDataSet' }), { text: 'Generate from dataset (with header & company)…' }));
+            }
+            if (!hasDataSets) {
+                box.appendChild(button('list-tree', 'Open Report properties to add a dataset', () => vscode.postMessage({ type: 'properties' }), { text: 'Open Report properties…' }));
+            }
+            const taken = new Set(S.info.designs.map(d => d.name.toLowerCase()));
             const input = el('input');
-            input.value = 'Report';
-            input.setAttribute('aria-label', 'Design name');
+            input.value = taken.has('report') ? 'PrecisionDesign' : 'Report';
+            input.setAttribute('aria-label', 'Blank design name');
             box.appendChild(input);
-            box.appendChild(button('add', 'Create a blank precision design', () => {
+            box.appendChild(button('add', 'Create a blank precision design (empty page for preprinted forms)', () => {
                 if (!/^[A-Za-z_]\w*$/.test(input.value)) { vscode.postMessage({ type: 'error', message: 'Use letters, digits and underscores.' }); return; }
                 vscode.postMessage({ type: 'createDesign', name: input.value });
             }, { text: 'Create blank precision design' }));

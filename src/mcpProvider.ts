@@ -2,7 +2,7 @@ import { createHash } from 'crypto';
 import { promises as fs } from 'fs';
 import * as vscode from 'vscode';
 import { configurationSignature, onDidChangeEnvironment, readActiveEnvironment } from './environment';
-import { findActiveProject } from './project';
+import { findActiveProject, projectStateFilePath } from './project';
 
 const ServerVersion = '0.1.0';
 const RulesFile = '.xpp/agent-rules.md';
@@ -25,11 +25,10 @@ export function registerMcpProvider(context: vscode.ExtensionContext, log: vscod
     context.subscriptions.push(changed, rulesWatcher,
         rulesWatcher.onDidCreate(() => changed.fire()), rulesWatcher.onDidChange(() => changed.fire()), rulesWatcher.onDidDelete(() => changed.fire()));
 
-    context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(e => {
-        if (e.affectsConfiguration('xpp.project')) {
-            changed.fire();
-        }
-    }), onDidChangeEnvironment(() => changed.fire()));
+    context.subscriptions.push(
+        vscode.workspace.onDidChangeWorkspaceFolders(() => changed.fire()),
+        onDidChangeEnvironment(() => changed.fire()),
+    );
 
     context.subscriptions.push(vscode.lm.registerMcpServerDefinitionProvider('xpp.mcp', {
         onDidChangeMcpServerDefinitions: changed.event,
@@ -37,18 +36,23 @@ export function registerMcpProvider(context: vscode.ExtensionContext, log: vscod
             try {
                 const env = await readActiveEnvironment();
                 const exe = context.asAbsolutePath('server/bin/XppVsCode.Server.exe');
-                const args = ['--config', env.configFile, '--activity-log'];
+                const stateFile = projectStateFilePath();
+                const args = ['--config', env.configFile, '--activity-log', '--project-state', stateFile];
                 const project = await findActiveProject();
                 if (project) {
                     args.push('--project', project);
+                }
+                const folders = (vscode.workspace.workspaceFolders ?? []).filter(f => f.uri.scheme === 'file').map(f => f.uri.fsPath);
+                for (const folder of folders) {
+                    args.push('--workspace', folder);
                 }
                 const rules = await teamRulesFile();
                 if (rules) {
                     args.push('--rules', rules.file);
                 }
                 log.appendLine(`X++ MCP server: config ${env.configFile}, project ${project ?? 'none'}${rules ? `, team rules ${rules.file}` : ''}`);
-                // A different version makes VS Code restart the running server with the new arguments.
-                const version = `${ServerVersion}+${createHash('sha1').update(`${configurationSignature(env)}|${project ?? ''}|${rules?.stamp ?? ''}`).digest('hex').slice(0, 8)}`;
+                // Project switches sync live through --project-state without restarting the running MCP server.
+                const version = `${ServerVersion}+${createHash('sha1').update(`${configurationSignature(env)}|${folders.join('|')}|${rules?.stamp ?? ''}`).digest('hex').slice(0, 8)}`;
                 return [new vscode.McpStdioServerDefinition('F&O Studio', exe, args, {}, version)];
             } catch (err) {
                 log.appendLine(`MCP server not started: ${(err as Error).message}`);

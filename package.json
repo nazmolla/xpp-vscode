@@ -2,7 +2,7 @@
   "name": "xpp-vscode",
   "displayName": "F&O Studio for VS Code",
   "description": "Dynamics 365 Finance & Operations X++ development without Visual Studio: Application Explorer, designers, X++ code intelligence, build, deploy, debugging, data, performance and trace analysis, and Copilot agent tools on the real metadata API.",
-  "version": "0.18.2",
+  "version": "0.18.3",
   "publisher": "MNazmi",
   "icon": "media/icon.png",
   "galleryBanner": {
@@ -96,7 +96,7 @@
         "toolReferenceName": "xppRunTests",
         "canBeReferencedInPrompt": true,
         "icon": "$(beaker)",
-        "modelDescription": "Runs X++ unit tests (SysTestCase classes) on the connected unified developer environment's cloud runtime, the same way Visual Studio's Test Explorer does, and returns pass/fail per test with assertion messages and infolog. Tests run against the code DEPLOYED to the environment: build with xpp_build and deploy the package (Dynamics 365 > Deploy) first, otherwise the old code is tested. Without classes it runs every test class of the active project. Test classes extend SysTestCase; test methods are public and start with 'test' or carry [SysTestMethod]. Write tests that create their own data and assert with this.assertEquals/assertTrue.",
+        "modelDescription": "Runs X++ unit tests (SysTestCase classes) on the connected unified developer environment's cloud runtime, the same way Visual Studio's Test Explorer does, and returns pass/fail per test with assertion messages and infolog. Tests run against the code DEPLOYED to the environment: build with xpp_build and deploy with xpp_deploy (xppDeploy) first, otherwise the old code is tested. Without classes it runs every test class of the active project. Test classes extend SysTestCase; test methods are public and start with 'test' or carry [SysTestMethod]. Write tests that create their own data and assert with this.assertEquals/assertTrue.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -117,6 +117,39 @@
             "timeoutMinutes": {
               "type": "number",
               "description": "How long to wait for results. Default 30."
+            }
+          }
+        }
+      },
+      {
+        "name": "xpp_deploy",
+        "displayName": "Deploy X++ packages & sync DB",
+        "toolReferenceName": "xppDeploy",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(cloud-upload)",
+        "modelDescription": "Deploys locally built custom D365FO package(s) and/or synchronizes the database on the connected unified developer environment (UDE) through Dataverse, the same way Visual Studio deploys (uploads the built package zip with portable PDBs and polls the deployment/sync job until completion). Build with xpp_build first! Always prompts the user for confirmation before uploading or syncing. Pass models (one or more custom model or package names, e.g. ['MyModel', 'MyModelTests']) or omit to deploy the active project's model; dbSync defaults to 'Module' ('None' when no tables/views/entities changed, 'Full' for a full DB sync); pass syncOnly=true to run database synchronization without uploading packages.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "models": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Custom model or package names to deploy or sync (e.g. ['MyModel', 'MyModelTests']). Omit to use the active project's model."
+            },
+            "dbSync": {
+              "type": "string",
+              "enum": [
+                "Module",
+                "None",
+                "Full"
+              ],
+              "description": "Database synchronization mode: 'Module' (default, syncs the deployed packages' tables/views/entities), 'None' (code/report-only change), or 'Full'."
+            },
+            "syncOnly": {
+              "type": "boolean",
+              "description": "When true, skips uploading packages and runs database synchronization ('Module' or 'Full') on the environment."
             }
           }
         }
@@ -522,7 +555,7 @@
       {
         "view": "xpp.project",
         "when": "!xpp.hasProject",
-        "contents": "No D365FO project open. Opening a project opens its workspace: the project folder and its model folder. The Application Explorer and agent tools also work without one.\n[Open D365FO Project](command:xpp.selectProject)\n[Open Recent D365FO Project](command:xpp.openRecentProject)\n[Create D365FO Project](command:xpp.createProject)"
+        "contents": "No D365FO project open. Opening or creating a project loads it in this workspace (or opens its project workspace when the window has no folder open). The Application Explorer and agent tools also work without one.\n[Open D365FO Project](command:xpp.selectProject)\n[Open Recent D365FO Project](command:xpp.openRecentProject)\n[Create D365FO Project](command:xpp.createProject)"
       },
       {
         "view": "xpp.results",

@@ -1920,7 +1920,7 @@
     },
     {
       "name": "xpp_select_project",
-      "description": "Lists the D365FO projects (.rnrproj) that can be opened, or makes one the active project for all tools (new objects are added to it, scope=project builds use it). Without projectFile it lists candidates (the active one is marked '*') from searchFolder, the current project's repos folder and %USERPROFILE%\\source\\repos. The VS Code project view follows the selection.",
+      "description": "Lists the D365FO projects (.rnrproj) that can be opened, or makes one the active project for all tools and loads it in the current VS Code workspace view (new objects are added to it, scope=project builds use it). Without projectFile it lists candidates (the active one is marked '*') from searchFolder, the open VS Code workspace folders, the current project's repos folder and %USERPROFILE%\\source\\repos.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1964,7 +1964,7 @@
     },
     {
       "name": "xpp_package",
-      "description": "Creates a deployable package (.zip) of custom models with the same script Visual Studio's Create Deployment Package runs, from their last build (run xpp_build first). Returns the package path. Only call it when the user asked for a package; it does not deploy anything.",
+      "description": "Creates a deployable package (.zip) of custom models with the same script Visual Studio's Create Deployment Package runs, from their last build (run xpp_build first). Returns the package path. Only call it when the user asked for a LCS/PPAC deployable .zip artifact; to deploy or sync on the connected unified developer environment, call xpp_deploy (xppDeploy) instead.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2154,7 +2154,7 @@
     },
     {
       "name": "xpp_set_report_design",
-      "description": "Saves the RDL of a precision design (AxReportPrecisionDesign.Text) of a report in your model, through the metadata API, as Visual Studio's report designer does; creates the design when it doesn't exist. Images embedded in the RDL become the report's embedded images. Keep the RDL namespace of the design you read; positions and sizes take units (mm, cm, in, pt). Returns layout warnings. To change a standard report's layout (standard reports can't be changed in place), pass duplicateOf (the standard report) and modelName to copy it into your model under reportName first, with or without rdl. Build (xpp_build) compiles the report for deployment.",
+      "description": "Builds or saves the design of an SSRS report (AxReport) in your model through the metadata API. PREFERRED FOR NEW REPORTS: start from an auto design instead of hand-writing RDL from scratch — pass dataSource ('DPClass.TmpTable' or an AOT query name) to bind the dataset and generate all AX_* and contract report parameters automatically, and pass fromAutoDesign (e.g. 'AutoDesign', with designName='Report' and title='@File:Id') so Microsoft's report generator creates the auto design with ReportLayoutStyleTemplate and converts it into a precision design complete with the standard D365FO page header (report title, company name, page numbers, run timestamp) and styled table; then read it with xpp_get_report_design and adjust widths or totals with rdl. Pass rdl directly only when updating an existing precision design or laying out preprinted stationery (cheques, forms). To change a standard report's layout, pass duplicateOf and modelName to copy it into your model first. Build (xpp_build) compiles the report for deployment.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2164,7 +2164,7 @@
           },
           "designName": {
             "type": "string",
-            "description": "The precision design to save or create."
+            "description": "The precision design to save or create (e.g. 'Report')."
           },
           "rdl": {
             "type": "string",
@@ -2178,9 +2178,45 @@
             "type": "string",
             "description": "Your model for the copy; required with duplicateOf."
           },
+          "dataSource": {
+            "type": "string",
+            "description": "Optional: bind a dataset on the report and populate its fields and all report parameters (AX_* + contract/query) using Microsoft's schema analyzer, e.g. 'MyReportDP.MyReportTmp' for a ReportDataProvider or an AOT query name for Query."
+          },
+          "dataSourceType": {
+            "type": "string",
+            "enum": [
+              "ReportDataProvider",
+              "Query",
+              "EnumProvider"
+            ],
+            "description": "Data source kind for dataSource. Defaults to ReportDataProvider when dataSource contains '.', else Query."
+          },
+          "dataSet": {
+            "type": "string",
+            "description": "Optional dataset name for dataSource or fromAutoDesign."
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional subset of field names/aliases for dataSource (omit for all fields)."
+          },
           "fromAutoDesign": {
             "type": "string",
-            "description": "Instead of rdl: create designName as a precision design from this auto design of the report, with Microsoft's report generator (Visual Studio's Create Precision Design). The auto design stays; start from it for a quick layout, then read and adjust the result."
+            "description": "Recommended for new tabular/list reports instead of hand-writing rdl: generates designName as a precision design from this auto design using Microsoft's report generator (creates the auto design with ReportLayoutStyleTemplate, report header, company name, page numbers, run timestamp and dataset table/list automatically when it doesn't exist yet). The auto design stays; read and refine the generated RDL afterwards."
+          },
+          "layout": {
+            "type": "string",
+            "enum": [
+              "Table",
+              "List"
+            ],
+            "description": "With fromAutoDesign when creating the auto design's data region: Table (default) or List."
+          },
+          "title": {
+            "type": "string",
+            "description": "With fromAutoDesign when creating the auto design: report title label (e.g. '@MyLabels:MyReportTitle') shown in the generated page header."
           }
         },
         "required": [

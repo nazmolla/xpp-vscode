@@ -24,12 +24,44 @@ namespace XppVsCode.Server.MetaModel
         private readonly MetadataHost _host;
         private readonly LabelStore _labels;
         private string _projectFile;
+        private readonly string _projectStateFile;
+        private readonly string[] _workspaceFolders;
+        private DateTime _lastProjectStateWrite;
 
-        internal MetaModelBridge(MetadataHost host, LabelStore labels, string projectFile)
+        internal MetaModelBridge(MetadataHost host, LabelStore labels, string projectFile, string projectStateFile = null, string[] workspaceFolders = null)
         {
             _host = host;
             _labels = labels;
             _projectFile = projectFile;
+            _projectStateFile = projectStateFile;
+            _workspaceFolders = workspaceFolders ?? new string[0];
+            SyncProjectFromStateFile();
+        }
+
+        private string CurrentProjectFile()
+        {
+            SyncProjectFromStateFile();
+            return _projectFile;
+        }
+
+        private void SyncProjectFromStateFile()
+        {
+            if (string.IsNullOrEmpty(_projectStateFile)) return;
+            try
+            {
+                if (!File.Exists(_projectStateFile)) return;
+                DateTime written = File.GetLastWriteTimeUtc(_projectStateFile);
+                if (written == _lastProjectStateWrite) return;
+                _lastProjectStateWrite = written;
+                string selected = File.ReadAllText(_projectStateFile, Encoding.UTF8).Trim();
+                string next = string.IsNullOrEmpty(selected) ? null : selected;
+                if (!string.Equals(_projectFile, next, StringComparison.OrdinalIgnoreCase))
+                {
+                    _projectFile = next;
+                    InvalidateCaches();
+                }
+            }
+            catch (Exception ex) { LogIgnored("Reading the window's active project", ex); }
         }
         
         // Cache for GetObjectModelName with 60-second TTL
@@ -785,7 +817,7 @@ namespace XppVsCode.Server.MetaModel
         private XppProject GetActiveProjectNode() => GetActiveProject();
 
         private XppProject GetActiveProject() =>
-            !string.IsNullOrEmpty(_projectFile) && File.Exists(_projectFile) ? new XppProject(_projectFile, MetaService) : null;
+            CurrentProjectFile() is string f && !string.IsNullOrEmpty(f) && File.Exists(f) ? new XppProject(f, MetaService) : null;
 
         private static Type ResolveMetadataType(string objectType)
         {
