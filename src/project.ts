@@ -68,7 +68,7 @@ const MaxRecentProjects = 10;
 /**
  * Opening a project opens its workspace: the project folder (.rnrproj, .slnx, source control) and its model folder
  * (the metadata the tools edit), with the project in the workspace's settings. Other windows have no project.
- * The workspace files live in the extension's storage, so repositories stay clean; VS Code's Open Recent lists them too.
+ * The workspace files live in %LOCALAPPDATA%\FnOStudio\workspaces, so repositories stay clean; VS Code's Open Recent lists them too.
  */
 export class ProjectWorkspaces {
     constructor(private readonly context: vscode.ExtensionContext) { }
@@ -85,10 +85,16 @@ export class ProjectWorkspaces {
         return existing;
     }
 
+    /**
+     * Opens the project's workspace. Replacing the workspace of this window restarts its extension host, which ends
+     * every chat and agent session in it, so a window that already has a folder or workspace keeps it and the project
+     * opens in a new window; only an empty window is reused.
+     */
     async open(file: string): Promise<void> {
         const workspaceFile = await this.prepare(file);
         if (workspaceFile && vscode.workspace.workspaceFile?.fsPath.toLowerCase() !== workspaceFile.fsPath.toLowerCase()) {
-            await vscode.commands.executeCommand('vscode.openFolder', workspaceFile, { forceNewWindow: false });
+            const busy = !!vscode.workspace.workspaceFile || (vscode.workspace.workspaceFolders?.length ?? 0) > 0;
+            await vscode.commands.executeCommand('vscode.openFolder', workspaceFile, { forceNewWindow: busy });
         }
     }
 
@@ -182,11 +188,15 @@ export class ProjectWorkspaces {
      * solution (or that the project references) are folders too, so the C# extension loads them.
      */
     private async writeWorkspace(project: XppProjectInfo, modelFolder: string | undefined, csharpFolders: string[] = []): Promise<vscode.Uri> {
-        const folder = vscode.Uri.joinPath(this.context.globalStorageUri, 'workspaces');
+        const folder = vscode.Uri.file(workspacesFolder());
         await fs.mkdir(folder.fsPath, { recursive: true });
         const id = createHash('sha256').update(project.file.toLowerCase()).digest('hex').slice(0, 8);
-        const uri = vscode.Uri.joinPath(folder, `${project.name}-${id}.code-workspace`);
-        const existing = JSON.parse(await fs.readFile(uri.fsPath, 'utf8').catch(() => '{}')) as {
+        const name = `${project.name}-${id}.code-workspace`;
+        const uri = vscode.Uri.joinPath(folder, name);
+        const legacy = vscode.Uri.joinPath(this.legacyWorkspacesFolder(), name);
+        const existing = JSON.parse(await fs.readFile(uri.fsPath, 'utf8')
+            .catch(() => fs.readFile(legacy.fsPath, 'utf8'))
+            .catch(() => '{}')) as {
             folders?: { path: string; name?: string }[];
             settings?: Record<string, unknown>;
         };
@@ -202,8 +212,39 @@ export class ProjectWorkspaces {
         const added = (existing.folders ?? []).filter(f => !f.name?.endsWith(' (project)') && !f.name?.endsWith(' (model)') && !f.name?.endsWith(' (C#)'));
         const content = { ...existing, folders: [...ours, ...added], settings: { ...existing.settings, 'xpp.project': project.file } };
         await fs.writeFile(uri.fsPath, JSON.stringify(content, null, 2), 'utf8');
+        await fs.unlink(legacy.fsPath).catch(() => undefined);
         return uri;
     }
+
+    private legacyWorkspacesFolder(): vscode.Uri {
+        return vscode.Uri.joinPath(this.context.globalStorageUri, 'workspaces');
+    }
+
+    /**
+     * Earlier versions saved the workspace files in the extension's global storage, inside VS Code's user data folder.
+     * VS Code gives such a workspace's folders the vscode-userdata scheme, and Copilot then fails on every request
+     * (it builds paths like /vscode-userdata/-/c/...). A window still on such a workspace reopens the project from
+     * the new location.
+     */
+    async migrateLegacyWorkspace(): Promise<void> {
+        const current = vscode.workspace.workspaceFile;
+        const legacy = this.legacyWorkspacesFolder().fsPath.toLowerCase();
+        if (!current || !current.fsPath.toLowerCase().startsWith(legacy + path.sep)) {
+            return;
+        }
+        const project = await findActiveProject();
+        if (project && await fs.stat(project).then(s => s.isFile(), () => false)) {
+            await this.open(project);
+        }
+    }
+}
+
+/**
+ * Where the project workspace files live: outside VS Code's user data folder (see migrateLegacyWorkspace) and outside
+ * the repositories, so these stay clean.
+ */
+function workspacesFolder(): string {
+    return path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'FnOStudio', 'workspaces');
 }
 
 const ProjectTypeGuid = 'fc65038c-1b2f-41e1-a629-bed71d161fff';

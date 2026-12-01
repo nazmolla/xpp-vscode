@@ -97,6 +97,7 @@ export function activate(context: vscode.ExtensionContext): void {
     registerPanelSerializer<{ labelFile: string }>(context, 'xppLabelEditor', (panel, state) =>
         LabelEditor.revive(context, server, panel, state, () => ElementDesigner.open(designers, 'AxLabelFile', state.labelFile)));
     void projects.migrateUserSetting().catch(err => log.appendLine('Project setting: ' + (err as Error).message));
+    void projects.migrateLegacyWorkspace().catch(err => log.appendLine('Project workspace: ' + (err as Error).message));
     context.subscriptions.push(log, buildOutput, server, languageServer, builder, deployState, versionGuard, environment, new ServerStatus([server, languageServer]),
         new ProjectStatus(builder, deployState), vscode.tasks.registerTaskProvider(TaskType, new XppTaskProvider(builder, pac, deployState)));
 
@@ -492,8 +493,8 @@ function followAgentProjectSelection(context: vscode.ExtensionContext, projects:
         lastWrite = mtime;
         const selected = (await fs.readFile(stateFile, 'utf8').catch(() => '')).trim();
         if (selected && (await findActiveProject() ?? '').toLowerCase() !== selected.toLowerCase()) {
-            // Opening a project reloads the window, which would interrupt the agent: ask.
-            const choice = await vscode.window.showInformationMessage(`The agent selected project ${path.basename(selected, '.rnrproj')}.`, 'Open Project');
+            // Opening the project uses a new window (see ProjectWorkspaces.open); still ask, the agent may just be browsing.
+            const choice = await vscode.window.showInformationMessage(`The agent selected project ${path.basename(selected, '.rnrproj')}.`, 'Open Project in New Window');
             if (choice) {
                 await projects.open(selected);
             }

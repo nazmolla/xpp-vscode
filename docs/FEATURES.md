@@ -12,6 +12,10 @@ Documentation for every feature, with end-to-end scenarios: [nazmolla.github.io/
 
 ## What's new in 0.18
 
+**0.18.2: Opening a project no longer breaks Copilot or ends its session.**
+- The workspace F&O Studio makes for a project is now saved in `%LOCALAPPDATA%\FnOStudio\workspaces`. Before, it was in VS Code's own user data folder, where VS Code doesn't give the workspace's folders normal file paths, and every Copilot request in that window failed ("Failed to load allowed model policy file /vscode-userdata/..."). A window still on such a workspace reopens the project from the new location, with the folders and settings you added.
+- Opening or creating a project (also when an agent does it) opens it in a new window when this window already has a folder or workspace open. Replacing the window's workspace restarted VS Code's extensions and ended every chat and agent session in it. An empty window is still reused.
+
 **0.18.1: Several configurations for one environment.**
 - An environment is now one entry however many configurations it has: configurations are grouped by their Finance and Operations URL, not their file name, so a configuration Visual Studio made for a repository (`MyRepo___10.0.x.json`) no longer shows as a separate environment.
 - **Select Configuration…** (environment menu in the Dynamics 365 view, status bar, Command Palette) picks the configuration for this workspace. Without a choice F&O Studio uses Visual Studio's active configuration when it belongs to the environment, else the environment's own. A deleted choice, or one of another environment, falls back the same way, and a newer version of the chosen configuration is picked up after a metadata update. Switching restarts the trees, code intelligence and the agent tools on the new configuration.

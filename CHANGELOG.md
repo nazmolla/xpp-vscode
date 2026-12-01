@@ -4,6 +4,12 @@ Release notes of F&O Studio for VS Code. They are generated from the "What's new
 
 ## 0.18
 
+### 0.18.2
+
+**Opening a project no longer breaks Copilot or ends its session.**
+- The workspace F&O Studio makes for a project is now saved in `%LOCALAPPDATA%\FnOStudio\workspaces`. Before, it was in VS Code's own user data folder, where VS Code doesn't give the workspace's folders normal file paths, and every Copilot request in that window failed ("Failed to load allowed model policy file /vscode-userdata/..."). A window still on such a workspace reopens the project from the new location, with the folders and settings you added.
+- Opening or creating a project (also when an agent does it) opens it in a new window when this window already has a folder or workspace open. Replacing the window's workspace restarted VS Code's extensions and ended every chat and agent session in it. An empty window is still reused.
+
 ### 0.18.1
 
 **Several configurations for one environment.**

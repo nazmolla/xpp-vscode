@@ -40,6 +40,7 @@ async function run() {
             const context = { globalState: { get: (k, d) => state.has(k) ? state.get(k) : d, update: async (k, v) => { state.set(k, v); } }, globalStorageUri: storage };
             const workspaces = new project.ProjectWorkspaces(context);
             const uri = await workspaces.prepare(ProjectFile);
+            if (uri.fsPath.toLowerCase().startsWith(storage.fsPath.toLowerCase())) throw new Error('workspace file in global storage: ' + uri.fsPath);
             const content = JSON.parse(fs.readFileSync(uri.fsPath, 'utf8'));
             if (content.settings['xpp.project'] !== ProjectFile || content.folders.length !== 2
                 || content.folders[0].path !== path.dirname(ProjectFile) || !/testcust/i.test(content.folders[1].path)) throw new Error(JSON.stringify(content));
@@ -62,6 +63,8 @@ async function run() {
             const active = await project.findActiveProject();
             const folders = (vscode.workspace.workspaceFolders ?? []).map(f => `${f.name} = ${f.uri.fsPath}`);
             if (active !== ProjectFile || folders.length !== 2) throw new Error(JSON.stringify({ active, folders }));
+            const schemes = (vscode.workspace.workspaceFolders ?? []).map(f => f.uri.scheme).concat(vscode.workspace.workspaceFile?.scheme ?? '');
+            if (schemes.some(s => s !== 'file')) throw new Error('non-file workspace URIs (Copilot fails on them): ' + schemes.join(', '));
             return { active, folders };
         });
     }
