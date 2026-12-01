@@ -4,6 +4,17 @@ Release notes of F&O Studio for VS Code. They are generated from the "What's new
 
 ## 0.17
 
+### 0.17.3
+
+**Copilot can create forms with quick filters and every other control type.**
+- Quick filters work: `xpp_create_object` and `xpp_update_object` accept a form control with `Type: "Custom"` and a `FormControlExtension` (for example `QuickFilterControl`), so SimpleList and other pattern forms that need a quick filter build without errors ([#18](https://github.com/nazmolla/xpp-vscode/issues/18)).
+- Every form control type that has a metadata class is accepted (`DropDialogButton`, `SegmentedEntry` and others), named by `Type` or by its class in `$type`, as before 0.17.2.
+- Form extensions can add a quick filter: in `controls`, use `controlType` `Custom` with `extension` and `extensionProperties`.
+- The pattern guidance in `xpp_get_form_layout` shows a quick filter as `Custom(extension QuickFilterControl)`, and validation after saving no longer reports properties of typed controls as missing.
+- The `typedMetadata` description now says that `Design.Controls` replaces the whole control tree.
+- The Add Reference and New C# Project commands show their ellipsis again instead of a question mark.
+- User documentation is now a searchable site: [nazmolla.github.io/xpp-vscode/docs](https://nazmolla.github.io/xpp-vscode/docs/).
+
 ### 0.17.2
 
 **Copilot can create forms with typed, nested controls.**
