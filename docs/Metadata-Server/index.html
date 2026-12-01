@@ -2809,6 +2809,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Wizard-Form-from-Pattern/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Wizard: Form from Pattern
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -6756,7 +6784,7 @@ XppVsCode.Server.exe --restore-xref ...
 </tr>
 </tbody>
 </table>
-<p>Tool definitions (name, description, input schema) are in <code>server/Resources/Tools.json</code>, embedded in the exe. <code>AttachDefinitions</code> checks that every definition has a registered tool and every listed tool has a definition; otherwise the server refuses to start. <code>tools/list</code> is generated from the registry. Tools.json currently defines 38 tools. See <a href="../MCP-Agent-Tools/">MCP-Agent-Tools</a>.</p>
+<p>Tool definitions (name, description, input schema) are in <code>server/Resources/Tools.json</code>, embedded in the exe. <code>AttachDefinitions</code> checks that every definition has a registered tool and every listed tool has a definition; otherwise the server refuses to start. <code>tools/list</code> is generated from the registry. Tools.json currently defines 39 tools. See <a href="../MCP-Agent-Tools/">MCP-Agent-Tools</a>.</p>
 <p>Other tool classes: <code>XRefQuery</code> (where-used through SQL against the cross-reference database), <code>ModelObjectLister</code> (model contents from disk), <code>CodeSearch</code>, <code>CodeExamples</code>, <code>MessageTrace</code>, <code>SecurityAnalysis</code>, <code>DeprecationReport</code>, <code>DocSearchHandler</code> (Microsoft Learn only), <code>ReportTools</code>, <code>ChangedElementsReport</code> and <code>AgentGuide</code>.</p>
 <h3 id="builds-run-by-the-server">Builds run by the server<a class="headerlink" href="#builds-run-by-the-server" title="Permanent link">&para;</a></h3>
 <p>The extension builds with xppc and LabelC itself (<a href="../Build-Project-and-Model/">Build-Project-and-Model</a>). The server has its own <code>BuildService</code> for the agent tools <code>xpp_build</code>, <code>xpp_check_best_practice</code> and <code>xpp_package</code>: it runs <code>LabelC.exe</code>, <code>xppc.exe</code>, <code>xppbp.exe</code> and <code>RunPackageCreationAll.ps1</code> from the same <code>bin</code> folder. The bridge action <code>sync_tables</code> runs <code>SyncEngine.exe</code> for given tables on cloud-hosted and VHD environments.</p>
