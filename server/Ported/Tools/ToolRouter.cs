@@ -144,6 +144,67 @@ namespace XppVsCode.Server.Tools
             t.Add("xpp_render_report", Read, reports.HandleRender);
             t.Add("xpp_measure_image", Read, reports.HandleMeasure);
             t.Add("xpp_compare_layout", Read, reports.HandleCompare);
+            // Form patterns as templates; the bridge's apply_form_pattern is an Edit action (custom models, scope, checkpoint).
+            t.Add("xpp_apply_form_pattern", Write, HandleApplyFormPattern);
+        }
+
+        /// <summary>Lists the form patterns, or applies one to a form: the required controls, property values and field bindings.</summary>
+        private string HandleApplyFormPattern(string idToken, string json)
+        {
+            if (!_bridge.IsAvailable())
+                return JsonHelpers.BuildToolResult(idToken, "MetaModel bridge is not available.", isError: true);
+            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+            var args = serializer.DeserializeObject(JsonHelpers.ExtractToolArgumentsObject(json) ?? "{}") as Dictionary<string, object>
+                ?? new Dictionary<string, object>();
+            string Arg(string key) => args.TryGetValue(key, out object v) ? v as string : null;
+            var sb = new StringBuilder();
+
+            if (string.IsNullOrWhiteSpace(Arg("objectName")))
+            {
+                var list = serializer.DeserializeObject(_bridge.Call("list_form_patterns", "{}")) as Dictionary<string, object>;
+                sb.AppendLine("Form patterns (name version: friendly name; required structure). Apply one with objectName=<form> and pattern=<name>.");
+                foreach (var p in (list?["patterns"] as object[]) ?? new object[0])
+                    if (p is Dictionary<string, object> d)
+                        sb.AppendLine(d["name"] + " " + d["version"] + ": " + d["friendlyName"] + "; " + d["structure"]);
+                return JsonHelpers.BuildToolResult(idToken, sb.ToString());
+            }
+
+            var body = new Dictionary<string, object>
+            {
+                ["objectType"] = "AxForm",
+                ["objectName"] = Arg("objectName"),
+                ["pattern"] = Arg("pattern"),
+                ["patternVersion"] = Arg("patternVersion"),
+                ["dataSource"] = Arg("dataSource"),
+                ["checkOnly"] = args.TryGetValue("preview", out object pv) && pv is bool preview && preview,
+            };
+            if (args.TryGetValue("bindings", out object bindings)) body["bindings"] = bindings;
+            var result = serializer.DeserializeObject(_bridge.Call("apply_form_pattern", serializer.Serialize(body))) as Dictionary<string, object>
+                ?? new Dictionary<string, object>();
+            bool success = result.TryGetValue("success", out object s) && s is bool ok && ok;
+            sb.AppendLine(result.TryGetValue("message", out object m) ? m as string : "No result.");
+            if (!success) return JsonHelpers.BuildToolResult(idToken, sb.ToString(), isError: true);
+
+            void Lines(string key, string title, int max)
+            {
+                var items = (result.TryGetValue(key, out object v) ? v as object[] : null) ?? new object[0];
+                if (items.Length == 0) return;
+                sb.AppendLine().AppendLine(title);
+                foreach (var item in items.Take(max)) sb.AppendLine("  " + item);
+                if (items.Length > max) sb.AppendLine("  ... " + (items.Length - max) + " more.");
+            }
+            Lines("changes", "Changes:", 80);
+            var slots = (result.TryGetValue("slots", out object sl) ? sl as object[] : null) ?? new object[0];
+            if (slots.Length > 0)
+            {
+                sb.AppendLine().AppendLine("Field slots (bind with bindings=[{control, fields | fieldGroups}]):");
+                foreach (var slot in slots.OfType<Dictionary<string, object>>())
+                    sb.AppendLine("  " + slot["control"] + " [" + slot["type"] + "] " + slot["part"] + ": takes "
+                        + string.Join(" or ", ((object[])slot["accepts"]).Cast<string>())
+                        + (((object[])slot["bound"]).Length > 0 ? "; has " + string.Join(", ", ((object[])slot["bound"]).Cast<string>().Take(10)) : ""));
+            }
+            Lines("remaining", "The build's pattern check still reports:", 30);
+            return JsonHelpers.BuildToolResult(idToken, sb.ToString());
         }
 
         /// <summary>tools/list: the registered tools with their definitions (Resources/Tools.json).</summary>

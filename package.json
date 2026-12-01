@@ -776,6 +776,18 @@
         "icon": "$(new-file)"
       },
       {
+        "command": "xpp.newFormFromPattern",
+        "title": "New Form from Pattern?",
+        "category": "F&O Studio",
+        "icon": "$(new-file)"
+      },
+      {
+        "command": "xpp.applyFormPattern",
+        "title": "Apply Form Pattern?",
+        "category": "F&O Studio",
+        "icon": "$(layout)"
+      },
+      {
         "command": "xpp.newDataEntity",
         "title": "New Data Entity…",
         "category": "F&O Studio",
@@ -1815,6 +1827,11 @@
           "group": "5_run@3"
         },
         {
+          "command": "xpp.applyFormPattern",
+          "when": "(view == xpp.aot || view == xpp.project) && viewItem =~ /\\bform\\b/ && viewItem =~ /\\bcustom\\b/",
+          "group": "3_extend@0"
+        },
+        {
           "command": "xpp.createExtension",
           "when": "(view == xpp.aot || view == xpp.project) && viewItem =~ /\\bextensible\\b/",
           "group": "3_extend@1"
@@ -2522,6 +2539,11 @@
           "command": "xpp.designer.formLayout",
           "when": "activeWebviewPanelId == xppElementDesigner && xpp.designer.isForm",
           "group": "navigation@3"
+        },
+        {
+          "command": "xpp.applyFormPattern",
+          "when": "activeWebviewPanelId == xppElementDesigner && xpp.designer.isEditableForm",
+          "group": "1_pattern@1"
         },
         {
           "command": "xpp.designer.refresh",

@@ -118,6 +118,7 @@ namespace XppVsCode.Server.MetaModel
                 ["success"] = true,
                 ["table"] = tableName,
                 ["fieldGroups"] = groups,
+                ["fieldGroupFields"] = groups.ToDictionary(g => g, g => (object)(GetEffectiveFieldGroupFields(tableName.Trim(), g) ?? new List<string>())),
                 ["fields"] = fields.Values.OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase).Select(f => new Dictionary<string, object>
                 {
                     ["name"] = f.Name,

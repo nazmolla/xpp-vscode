@@ -384,7 +384,7 @@ namespace XppVsCode.Server.Tests
         {
             "update_object", "delete_object", "set_element_property", "add_element_node", "delete_element_node", "rename_element_node",
             "duplicate_element_node", "move_element_node", "drop_on_node", "drop_on_property", "set_element_method", "replace_references",
-            "set_report_design", "create_precision_design", "add_report_data_region", "set_report_dataset_query",
+            "set_report_design", "create_precision_design", "add_report_data_region", "set_report_dataset_query", "apply_form_pattern",
         };
         internal static readonly string[] CreateActions = { "create_object", "duplicate_object", "add_reference", "remove_reference" };
 
@@ -606,7 +606,7 @@ namespace XppVsCode.Server.Tests
             "xpp_create_object", "xpp_read_object", "xpp_update_object", "xpp_find_object", "xpp_list_objects", "xpp_list_model_objects",
             "xpp_find_references", "xpp_find_examples", "xpp_analyze_security", "xpp_get_guide", "xpp_find_message_source", "xpp_search_code",
             "xpp_get_model_info", "xpp_list_models", "xpp_read_label", "xpp_create_label", "xpp_add_to_project", "xpp_list_project_items",
-            "xpp_get_environment", "xpp_search_docs", "xpp_validate_object", "xpp_get_form_layout", "xpp_delete_object", "xpp_remove_from_project",
+            "xpp_get_environment", "xpp_search_docs", "xpp_validate_object", "xpp_get_form_layout", "xpp_apply_form_pattern", "xpp_delete_object", "xpp_remove_from_project",
             "xpp_select_project", "xpp_build", "xpp_package", "xpp_diff_changes", "xpp_check_best_practice", "xpp_find_deprecations",
             "xpp_analyze_trace", "xpp_analyze_performance", "xpp_get_object_type_schema",
             "xpp_get_report_design", "xpp_set_report_design", "xpp_render_report", "xpp_measure_image", "xpp_compare_layout",
@@ -668,7 +668,7 @@ namespace XppVsCode.Server.Tests
         public void ElementWritesAreTheObjectLifeCycleTools()
         {
             var writes = CreateRouter().Tools.All.Where(t => t.Is(ToolTraits.WritesElement)).Select(t => t.Name).OrderBy(n => n);
-            Assert.Equal(new[] { "xpp_create_object", "xpp_delete_object", "xpp_update_current_object", "xpp_update_object" }, writes);
+            Assert.Equal(new[] { "xpp_apply_form_pattern", "xpp_create_object", "xpp_delete_object", "xpp_update_current_object", "xpp_update_object" }, writes);
         }
 
         [Fact]

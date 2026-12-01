@@ -1809,6 +1809,73 @@
       }
     },
     {
+      "name": "xpp_apply_form_pattern",
+      "description": "Applies a form pattern (template) to a form of your model, the way the pattern requires it: creates the missing required controls (nested patterns included, e.g. the quick filter of a SimpleList), sets the property values the pattern requires, binds table fields or field groups into the pattern's field slots, and reports what the build's pattern check still finds. Existing controls are kept and matched to the pattern; applying the form's own pattern again adds only what is missing. Use it instead of writing pattern controls by hand. Without objectName it lists the form patterns. Typical flow: xpp_create_object the AxForm (empty), xpp_apply_form_pattern with preview=true to see the slots, then again with bindings.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "objectType": {
+            "type": "string",
+            "enum": [
+              "AxForm"
+            ],
+            "description": "AxForm."
+          },
+          "objectName": {
+            "type": "string",
+            "description": "The form. Omit to list the form patterns."
+          },
+          "pattern": {
+            "type": "string",
+            "description": "Pattern name, e.g. SimpleList, DetailsMaster, ListPage, Dialog, TableOfContents. Omit to use the form's own pattern (adds what it is missing)."
+          },
+          "patternVersion": {
+            "type": "string",
+            "description": "Optional; the latest version by default."
+          },
+          "dataSource": {
+            "type": "string",
+            "description": "A table (added as the form's data source when it has none for it) or an existing data source. Default: the form's first data source."
+          },
+          "bindings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "control": {
+                  "type": "string",
+                  "description": "A field slot from the preview, e.g. SimpleListGrid or a tab page."
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Table fields: one bound control each, type from the field."
+                },
+                "fieldGroups": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Table field groups: a group bound to each, with a control per field (not in grids)."
+                }
+              },
+              "required": [
+                "control"
+              ]
+            },
+            "description": "Fields and field groups to put into the pattern's field slots."
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "true = save nothing; show the changes, slots and remaining findings (the form need not exist yet)."
+          }
+        },
+        "required": []
+      }
+    },
+    {
       "name": "xpp_delete_object",
       "description": "Deletes an object COMPLETELY from its model (the metadata file is removed) and from the active project, like Visual Studio's Delete. Only objects of your own custom models; standard and other-ISV objects are refused. Before deleting, where-used is checked: if other objects reference it the delete is refused and the referencing objects are listed, unless force=true. Use it to clean up wrong, probe or broken objects instead of touching files. To keep the object but drop it from the project use xpp_remove_from_project.",
       "inputSchema": {

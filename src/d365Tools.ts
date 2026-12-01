@@ -65,6 +65,7 @@ const ToolsMenu: ToolNode[] = [
             { label: 'New Approval Workflow…', icon: 'sparkle', command: 'xpp.newWorkflow' },
             { label: 'New Custom Service…', icon: 'sparkle', command: 'xpp.newService' },
             { label: 'New Table with Form…', icon: 'sparkle', command: 'xpp.newTableWithForm' },
+            { label: 'New Form from Pattern…', icon: 'sparkle', command: 'xpp.newFormFromPattern' },
             { label: 'New Data Entity…', icon: 'sparkle', command: 'xpp.newDataEntity' },
             { label: 'New Business Event…', icon: 'sparkle', command: 'xpp.newBusinessEvent' },
             { label: 'Add Number Sequence…', icon: 'sparkle', command: 'xpp.addNumberSequence' },

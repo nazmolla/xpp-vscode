@@ -53,6 +53,8 @@ namespace XppVsCode.Server.MetaModel
         string SetElementMethodJson(string objectType, string objectName, string[] nodePath, string originalName, string source);
         string GetOverridesJson(string objectType, string objectName, string[] nodePath);
         string ReplaceReferencesJson(string objectType, string objectName, string targetType, string table, string oldName, string newName);
+        string ListFormPatternsJson();
+        string ApplyFormPatternJson(string body);
     }
 
     /// <summary>The active project and its items.</summary>

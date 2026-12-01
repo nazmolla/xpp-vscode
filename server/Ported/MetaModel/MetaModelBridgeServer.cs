@@ -237,6 +237,11 @@ namespace XppVsCode.Server.MetaModel
             a.Add("set_element_method", WriteKind.Edit, b => _designer.SetElementMethodJson(Str(b, "objectType"), Str(b, "objectName"),
                 Strings(b, "path"), Str(b, "originalName"), Str(b, "source")));
             a.Add("get_overrides", b => _designer.GetOverridesJson(Str(b, "objectType"), Str(b, "objectName"), Strings(b, "path")));
+            // Form patterns as templates: the required controls, property values and field bindings (checkOnly = preview).
+            a.Add("list_form_patterns", b => _designer.ListFormPatternsJson());
+            a.Add("apply_form_pattern", WriteKind.Edit, b => !string.Equals(Str(b, "objectType"), "AxForm", StringComparison.Ordinal)
+                ? SerializeResult(new MetaModelResult { Success = false, Message = "apply_form_pattern needs objectType AxForm and objectName (the form)." })
+                : _designer.ApplyFormPatternJson(b));
 
             // Models
             a.Add("get_model", b => _models.GetModelJson(Str(b, "name")));

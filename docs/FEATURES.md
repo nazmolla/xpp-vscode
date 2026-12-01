@@ -234,6 +234,9 @@ Full history: the [changelog](https://github.com/nazmolla/xpp-vscode/blob/HEAD/C
   - **New Business Event…:** event and contract classes, a trigger, and labels for the catalog.
   - **Add Number Sequence…:** the module's number sequence reference, the parameters method and the number fetched on insert.
   - **New Feature (Feature Management)…:** the feature class and its labels.
+- **Forms from patterns (templates).** **New Form from Pattern…** asks for the name, the pattern (Simple List, Simple List and Details, Details Master, Details Transaction, List Page, Table of Contents, Dialog, workspaces and the rest of the 34 form patterns) and the table. It then creates every control the pattern requires from Microsoft's pattern definitions, nested patterns included (for example the quick filter of a Simple List, already pointing at its grid). It also sets the property values the pattern requires. You then pick, slot by slot, the fields or field groups that go into the grid, the tab pages and the other field slots. The form passes the build's pattern check.
+  - **Apply Form Pattern…** (right-click one of your forms, or the designer's `…` menu) does the same on an existing form: it keeps the controls, matches them to the pattern, adds only what is missing, then offers to map fields. Run it with the form's own pattern to add what the pattern check reports missing. You see the changes before anything is saved.
+  - Copilot uses the same engine: `xpp_apply_form_pattern` lists the patterns, previews the controls and slots, and applies a pattern with field bindings.
 
 ### Reports
 - **New Element… → Report** creates an empty report, as Visual Studio's Add New Item does; **Report (wizard)** still builds the whole chain (data provider, contract, controller, menu item, privilege).
@@ -448,6 +451,7 @@ The tools are registered automatically. Copilot can:
 | Solution Explorer: Add > New Item | New Element… and the wizards | Same element types, plus batch job, report, workflow, service, business event, number sequence and feature wizards |
 | Element designers and the Properties window | Element designer with a filterable, categorized Properties grid and pickers | Same metadata classes |
 | Form designer | Form layout preview, form extensions, element designer for the nodes | Same: a preview where clicking a section selects its control |
+| Form patterns (Pattern property, pattern check) | New Form from Pattern…, Apply Form Pattern… | Same pattern definitions and check; the controls a pattern requires are created for you and fields mapped into it |
 | Code editor | X++ code view with completion, definitions, references, Chain of Command implementations, code lens, folding and formatting | Same code layout |
 | Build models, build project | Build Model, Build Project; errors in Problems | Same (xppc, LabelC) |
 | Best practice checks | Run Best Practice Checks on Project | Same (xppbp) |

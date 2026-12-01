@@ -38,6 +38,7 @@ import { reviewChanges } from './review';
 import { preDeployChecklist } from './checklist';
 import { newSysOperationJob } from './scaffolding/batch';
 import { newDataEntity, newReport, newService, newTableWithForm, newWorkflow } from './scaffolding/wizards';
+import { applyFormPattern, newFormFromPattern } from './scaffolding/formPattern';
 import { newElement } from './scaffolding/newElement';
 import { addNumberSequence, newBusinessEvent, newFeature } from './scaffolding/lifecycleWizards';
 import { exportLabels, findUnusedLabels, importLabels, translateMissingLabels } from './labels';
@@ -291,6 +292,8 @@ export function activate(context: vscode.ExtensionContext): void {
     command('xpp.newWorkflow', () => newWorkflow(server).then(() => projectTree.refresh()));
     command('xpp.newService', () => newService(server).then(() => projectTree.refresh()));
     command('xpp.newTableWithForm', () => newTableWithForm(server).then(() => projectTree.refresh()));
+    command('xpp.newFormFromPattern', () => newFormFromPattern(server).then(() => projectTree.refresh()));
+    command('xpp.applyFormPattern', (arg?: Parameters<typeof applyFormPattern>[1]) => applyFormPattern(server, arg));
     command('xpp.newDataEntity', () => newDataEntity(server).then(() => projectTree.refresh()));
     command('xpp.newBusinessEvent', () => newBusinessEvent(server).then(() => projectTree.refresh()));
     command('xpp.addNumberSequence', () => addNumberSequence(server).then(() => projectTree.refresh()));

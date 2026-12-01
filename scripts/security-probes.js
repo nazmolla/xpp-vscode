@@ -95,6 +95,9 @@ const markup = '<?xml version="1.0"?>';
         r = await bridge(action, { objectType: 'AxTable', objectName: 'CustGroup', path: ['Fields', 'XvsNoSuchField'], ...extra });
         verdict(id, `${action} refuses a standard table`, guarded(r), msgOf(r));
     }
+    // The binding names no slot, so nothing could be saved even without the check.
+    r = await bridge('apply_form_pattern', { objectType: 'AxForm', objectName: 'CustGroup', pattern: 'SimpleList', bindings: [{ control: 'XvsNoSuchSlot', fields: ['CustGroup'] }] });
+    verdict('D16b', 'apply_form_pattern refuses a standard form', guarded(r), msgOf(r));
 
     // Method source: CDATA break-out stays literal.
     await bridge('create_object', { objectType: 'AxClass', objectName: 'XvsDastCls', modelName: model });

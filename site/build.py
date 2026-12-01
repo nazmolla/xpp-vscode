@@ -35,7 +35,7 @@ NAV = [
               'Snippets']),
     ('Creating elements', ['New-Element', 'Create-Extension', 'Create-Code-Extension', 'Wizard-Batch-Job', 'Wizard-Report',
                            'Wizard-Approval-Workflow', 'Wizard-Custom-Service', 'Wizard-Business-Event', 'Wizard-Number-Sequence',
-                           'Wizard-Feature-Management', 'Wizard-Data-Entity', 'Wizard-Table-with-Form']),
+                           'Wizard-Feature-Management', 'Wizard-Data-Entity', 'Wizard-Table-with-Form', 'Wizard-Form-from-Pattern']),
     ('Productivity', ['Search-Code', 'Find-Similar-Implementations', 'Find-Message-Source', 'Quick-Fixes', 'Run-Snippet',
                       'Generate-SysTest-Class', 'Add-to-Privilege', 'Find-Tag-References']),
     ('Build, test and deploy', ['Build-Project-and-Model', 'Compiler-Diagnostics', 'Build-Tasks', 'Best-Practice-Checks', 'Run-Tests',

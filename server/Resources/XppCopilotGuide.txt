@@ -468,6 +468,8 @@ rule is deliberately not followed). Fix the design before presenting it; do not 
     - Every user-visible text is a label (@File:Id), never a literal string; labels exist in every
       language of the label file.
     - Forms follow their pattern (the tools apply required sub-patterns and values; check the warnings).
+      For a NEW form use xpp_apply_form_pattern (see NEW FORMS FROM A PATTERN) instead of writing the
+      pattern's controls by hand.
     - New controls bind to fields or field groups where possible (data-bound, not unbound with code).
   Security (the client's biggest concern - design it, do not add it at the end):
     - Every new menu item is granted by a privilege; privileges are added to duties, duties to roles
@@ -744,6 +746,22 @@ They contain ONLY the delta — never a copy of the base object.
   - fields / indexes / fieldGroups / relations / enumValues → added to the base object.
   - properties → stored as property modifications of the base object (e.g. Label, StringSize).
   - Extensions of standard objects can only be created and changed in custom models.
+
+NEW FORMS FROM A PATTERN (TEMPLATE):
+  A form pattern (SimpleList, SimpleListDetails, DetailsMaster, DetailsTransaction, ListPage,
+  TableOfContents, Dialog, Workspace...) requires controls; the build fails when one is missing.
+  xpp_apply_form_pattern creates them from Microsoft's pattern definition:
+  1. xpp_create_object objectType=AxForm objectName=<form> (no controls).
+  2. xpp_apply_form_pattern objectName=<form> pattern=<pattern> dataSource=<table> preview=true:
+     lists the controls it adds (nested patterns included, e.g. the quick filter of a SimpleList)
+     and the field slots (grids, tab pages, field groups containers) with what each takes.
+  3. Again without preview, with bindings=[{"control":"<slot>","fields":[...]} or
+     {"control":"<slot>","fieldGroups":[...]}]. Required property values are set, the quick filter
+     points at its grid, and the result lists what the build's pattern check still reports
+     (e.g. a caption to replace with a label).
+  Without objectName the tool lists the patterns. On an existing form without pattern it adds only
+  what is missing and keeps the existing controls; with the form's own pattern it adds only what the
+  pattern check reports missing.
 
 FORM EXTENSIONS — SURVEY FIRST, THEN PLACE EXPLICITLY (MANDATORY):
   1. Call xpp_get_form_layout(formName=<base form>) BEFORE planning any control. It shows the form

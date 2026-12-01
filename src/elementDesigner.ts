@@ -117,6 +117,12 @@ export class ElementDesigner {
         void designer?.loadTree().catch(err => designer.post({ type: 'error', message: (err as Error).message }));
     }
 
+    /** The element of the designer tab that is active, for commands run from its title bar. */
+    static get activeElement(): { objectType: string; objectName: string } | undefined {
+        const designer = ElementDesigner.active;
+        return designer ? { objectType: designer.objectType, objectName: designer.objectName } : undefined;
+    }
+
     /** Runs a right-click action on the designer the menu was opened in. */
     static async runAction(action: 'new' | 'newMethod' | 'override' | 'delete' | 'openMethod' | 'copyEventHandler' | 'findEventHandlers'
         | 'rename' | 'duplicate' | 'moveUp' | 'moveDown' | 'addElement',
@@ -187,6 +193,7 @@ export class ElementDesigner {
     private updateContext(): void {
         void vscode.commands.executeCommand('setContext', 'xpp.designer.hasCode', CodeTypes.has(this.objectType));
         void vscode.commands.executeCommand('setContext', 'xpp.designer.isForm', this.objectType === 'AxForm' || this.objectType === 'AxFormExtension');
+        void vscode.commands.executeCommand('setContext', 'xpp.designer.isEditableForm', this.objectType === 'AxForm' && this.editable);
         void vscode.commands.executeCommand('setContext', 'xpp.designer.canExtend', !this.editable && !!ExtensionTypes[this.objectType]);
     }
 

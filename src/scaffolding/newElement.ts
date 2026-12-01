@@ -26,6 +26,7 @@ const Kinds: Kind[] = [
     { group: 'Data types', objectType: 'AxEnumExtension', detail: 'add values to an extensible enum' },
     { group: 'Data types', objectType: 'AxEdtExtension', detail: 'change label, help text or size of an EDT' },
     { group: 'User interface', objectType: 'AxForm', detail: 'form' },
+    { group: 'User interface', objectType: 'AxForm', label: 'Form from pattern', command: 'xpp.newFormFromPattern', detail: 'pick a pattern; its required controls are created and your fields mapped into it' },
     { group: 'User interface', objectType: 'AxFormExtension', detail: 'add controls and data sources to a form' },
     { group: 'User interface', objectType: 'AxMenuItemDisplay', detail: 'opens a form' },
     { group: 'User interface', objectType: 'AxMenuItemOutput', detail: 'runs a report' },
@@ -126,7 +127,7 @@ function separator(): Pick<vscode.QuickPickItem, 'kind'> {
 }
 
 /** Asks for the name and checks, while typing, that no element of that type has it yet. */
-function askFreeName(server: XppServerClient, objectType: string, model: string): Promise<string | undefined> {
+export function askFreeName(server: XppServerClient, objectType: string, model: string): Promise<string | undefined> {
     return new Promise(resolve => {
         const input = vscode.window.createInputBox();
         input.title = `New ${typeName(objectType)} in ${model}`;
