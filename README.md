@@ -36,6 +36,16 @@ The full list is in the [feature reference](https://github.com/nazmolla/xpp-vsco
 3. Browse **Application Explorer**, or pick a project with **Open D365FO Project…** (or **Create D365FO Project…**); a project is optional.
 4. Open elements, build, debug, or ask Copilot in agent mode to work on your model.
 
+## Environments and configurations
+
+The environment connection (where deploy, tests and database access run) is independent of the metadata configuration (the application references and custom code folder). One UDE can have several configurations, for example one per repository, each with its own `ModelStoreFolder`.
+
+Use **Select Environment…** to choose an environment for this workspace, then **Select Configuration…** in the Environment menu to choose its code workspace. **New Configuration…** creates another configuration in the shared XPPConfig folder, with its own runtime links, which is also available in Visual Studio's *Manage local XPP configurations*. The choice belongs to the VS Code workspace and does not change Visual Studio's active configuration unless you opt in.
+
+## Using Visual Studio too
+
+F&O Studio and Visual Studio use the same XPP configuration files and metadata. Configurations created by F&O Studio include Microsoft's required template members, so Visual Studio can list and load them. Each window can use a different custom metadata folder while connecting to the same UDE and application metadata.
+
 ## Settings
 
 | Setting | Description |

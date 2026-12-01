@@ -4,6 +4,15 @@ Release notes of F&O Studio for VS Code. They are generated from the "What's new
 
 ## 0.18
 
+### 0.18.1
+
+**Several configurations for one environment.**
+- An environment is now one entry however many configurations it has: configurations are grouped by their Finance and Operations URL, not their file name, so a configuration Visual Studio made for a repository (`MyRepo___10.0.x.json`) no longer shows as a separate environment.
+- **Select Configuration…** (environment menu in the Dynamics 365 view, status bar, Command Palette) picks the configuration for this workspace. Without a choice F&O Studio uses Visual Studio's active configuration when it belongs to the environment, else the environment's own. A deleted choice, or one of another environment, falls back the same way, and a newer version of the chosen configuration is picked up after a metadata update. Switching restarts the trees, code intelligence and the agent tools on the new configuration.
+- **New Configuration…** copies the environment's configuration with its own models folder and runtime links, sharing the cross-reference database by default, for this workspace only or also as Visual Studio's active configuration. Every member Visual Studio needs is written; existing files are never changed.
+- Connecting again or updating the metadata keeps each configuration's own models folder, gives each configuration of the environment its own runtime links, and leaves Visual Studio's active configuration alone when it is already one of this environment's. The tooltip of the environment shows the configuration and its models folder.
+- The X++ servers and the agent tools (MCP server) restart when the active configuration changes outside F&O Studio: its file is edited (for example `ModelStoreFolder`), or Visual Studio makes another configuration of the environment the active one (picked up when the window gets focus). Before, the agent tools kept using the old custom folder until VS Code restarted.
+
 ### 0.18.0
 
 **Forms from patterns (templates): the controls a pattern requires are created for you.**

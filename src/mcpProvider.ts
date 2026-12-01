@@ -1,7 +1,7 @@
 import { createHash } from 'crypto';
 import { promises as fs } from 'fs';
 import * as vscode from 'vscode';
-import { onDidChangeEnvironment, readActiveEnvironment } from './environment';
+import { configurationSignature, onDidChangeEnvironment, readActiveEnvironment } from './environment';
 import { findActiveProject } from './project';
 
 const ServerVersion = '0.1.0';
@@ -48,7 +48,7 @@ export function registerMcpProvider(context: vscode.ExtensionContext, log: vscod
                 }
                 log.appendLine(`X++ MCP server: config ${env.configFile}, project ${project ?? 'none'}${rules ? `, team rules ${rules.file}` : ''}`);
                 // A different version makes VS Code restart the running server with the new arguments.
-                const version = `${ServerVersion}+${createHash('sha1').update(`${env.configFile}|${project ?? ''}|${rules?.stamp ?? ''}`).digest('hex').slice(0, 8)}`;
+                const version = `${ServerVersion}+${createHash('sha1').update(`${configurationSignature(env)}|${project ?? ''}|${rules?.stamp ?? ''}`).digest('hex').slice(0, 8)}`;
                 return [new vscode.McpStdioServerDefinition('F&O Studio', exe, args, {}, version)];
             } catch (err) {
                 log.appendLine(`MCP server not started: ${(err as Error).message}`);

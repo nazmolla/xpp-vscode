@@ -7,7 +7,8 @@ import { pipeline } from 'stream/promises';
 import { onAbort, Progress, TokenProvider } from '../host';
 import { httpFetch } from '../http';
 import { templateConfiguration } from './config';
-import { ConfigurationsKey, dynamics365Folder, XppEnvironment } from './discovery';
+import { createRuntimeLinks, freeRuntimeFolder } from './configurations';
+import { compareVersions, configurationOrg, ConfigurationsKey, dynamics365Folder, listConfigurations, readConfig, readRegistryValue, XppEnvironment } from './discovery';
 import { ClientAssets, getAssetDownloadUrl, readUdeEnvironment } from './ude';
 
 const RequiredFreeBytes = 16 * 1024 ** 3;
@@ -36,7 +37,10 @@ export interface UdeSetupOptions {
     serverExe: string;
     progress: SetupProgress;
     signal?: AbortSignal;
-    /** The active configuration, whose custom metadata folder the new one keeps (so every environment builds the same models). */
+    /**
+     * The active configuration, whose custom metadata folder a new environment's configuration takes (so every environment
+     * builds the same models). A configuration that exists keeps its own.
+     */
     activeEnvironment?: () => Promise<XppEnvironment | undefined>;
 }
 
@@ -44,7 +48,8 @@ export interface UdeSetupOptions {
  * Connect to Environment: the same client setup Visual Studio's Power Platform Tools perform for a unified developer
  * environment. Downloads system metadata, the cross-reference database and the FinOps tools (16 GB free needed),
  * extracts and restores them, links the runtime packages, writes the XPPConfig configuration and makes it the active
- * one in the registry. Returns that configuration file.
+ * one in the registry, unless Visual Studio's active configuration already is one of this environment's (another code
+ * workspace). Returns that configuration file.
  */
 export async function runUdeSetup(dataverseUrl: string, options: UdeSetupOptions): Promise<string> {
     const step = (message: string, phase?: PhaseId) => options.progress.report(message, phase);
@@ -113,7 +118,12 @@ export async function runUdeSetup(dataverseUrl: string, options: UdeSetupOptions
         await extract(vsix, path.join(versionPath, 'FinOpsTools'), signal);
     }
 
-    const customFolder = await customMetadataFolder(options.activeEnvironment);
+    // Reconnecting or updating the metadata keeps the configuration's own custom folder (its code workspace).
+    const others = await listConfigurations(orgName.toLowerCase()).catch(() => []);
+    const previous = others.find(c => c.canonical && c.configFile.toLowerCase() !== configFile.toLowerCase());
+    const previousJson = previous ? await readConfig(previous.configFile).catch(() => ({})) : {};
+    const own = (key: string) => [existing[key], previousJson[key]].find(v => typeof v === 'string' && v.trim()) as string | undefined;
+    const customFolder = own('ModelStoreFolder') ?? await customMetadataFolder(options.activeEnvironment, orgName.toLowerCase());
     await fs.mkdir(configFolder, { recursive: true });
 
     let xrefName = existing.CrossReferencesDatabaseName ?? `XRef_${orgName}${env.applicationVersion.replace(/\./g, '')}`;
@@ -139,7 +149,11 @@ export async function runUdeSetup(dataverseUrl: string, options: UdeSetupOptions
     }
 
     step('Creating runtime package links…', 'configure');
-    const runtimeFolder = await createRuntimeLinks(path.join(dynamics365, 'RuntimeSymLinks', orgName), [pld], customFolder, path.join(pld, 'bin'));
+    // Never rebuild links another configuration uses: they point at its custom folder.
+    const runtimeBase = path.join(dynamics365, 'RuntimeSymLinks', orgName);
+    const runtimeFolder = await createRuntimeLinks(
+        await freeRuntimeFolder(runtimeBase, configFolder, configFile, typeof existing.RuntimePackagesDirectory === 'string' ? existing.RuntimePackagesDirectory : runtimeBase),
+        [pld], customFolder, path.join(pld, 'bin'));
 
     step('Writing the development configuration…');
     const config = {
@@ -151,47 +165,74 @@ export async function runUdeSetup(dataverseUrl: string, options: UdeSetupOptions
         ReferencePackagesPaths: [pld],
         FrameworkDirectory: pld,
         ModelStoreFolder: customFolder,
-        DebugSourceFolder: customFolder,
+        DebugSourceFolder: own('DebugSourceFolder') ?? customFolder,
         RuntimePackagesDirectory: runtimeFolder,
         CrossReferencesDbServerName: LocalDb,
         CrossReferencesDatabaseName: xrefName,
     };
     await fs.writeFile(configFile, JSON.stringify(config, null, 4), 'utf8');
 
-    await exec('reg', ['add', ConfigurationsKey, '/v', 'CurrentMetadataConfig', '/t', 'REG_SZ', '/d', configFile, '/f']);
-    await exec('reg', ['add', ConfigurationsKey, '/v', 'FrameworkDirectory', '/t', 'REG_SZ', '/d', pld, '/f']);
+    // The environment's other configurations (code workspaces) get the new version too, each with its own custom folder.
+    for (const other of others.filter(c => !c.canonical && compareVersions(c.applicationVersion, env.applicationVersion!) < 0)) {
+        const target = path.join(configFolder, `${other.name}___${env.applicationVersion}.json`);
+        if (existsSync(target)) {
+            continue;
+        }
+        try {
+            const json = await readConfig(other.configFile);
+            const otherCustom = typeof json.ModelStoreFolder === 'string' && json.ModelStoreFolder.trim() ? json.ModelStoreFolder : customFolder;
+            const sharedXref = !json.CrossReferencesDatabaseName || json.CrossReferencesDatabaseName === previousJson.CrossReferencesDatabaseName
+                || json.CrossReferencesDatabaseName === existing.CrossReferencesDatabaseName;
+            const otherLinks = await createRuntimeLinks(
+                await freeRuntimeFolder(path.join(dynamics365, 'RuntimeSymLinks', `${orgName}_${other.name}`), configFolder),
+                [pld], otherCustom, path.join(pld, 'bin'), { replace: false });
+            const updated = {
+                ...await templateConfiguration(versionPath),
+                ...json,
+                CloudInstanceURL: env.finOpsUrl ?? json.CloudInstanceURL,
+                ReferencePackagesPaths: [pld],
+                FrameworkDirectory: pld,
+                RuntimePackagesDirectory: otherLinks,
+                ...sharedXref ? { CrossReferencesDbServerName: LocalDb, CrossReferencesDatabaseName: xrefName } : {},
+            };
+            await fs.writeFile(target, JSON.stringify(updated, null, 4), { encoding: 'utf8', flag: 'wx' });
+            step(`Configuration ${other.name} now has application ${env.applicationVersion}: ${target}`);
+        } catch (err) {
+            step(`Configuration ${other.name} was not carried over to ${env.applicationVersion}: ${(err as Error).message}`);
+        }
+    }
+
+    const registered = await registeredConfigurationOf(orgName.toLowerCase());
+    if (registered) {
+        step(`Visual Studio keeps its configuration of this environment: ${registered}`);
+    } else {
+        await exec('reg', ['add', ConfigurationsKey, '/v', 'CurrentMetadataConfig', '/t', 'REG_SZ', '/d', configFile, '/f']);
+        await exec('reg', ['add', ConfigurationsKey, '/v', 'FrameworkDirectory', '/t', 'REG_SZ', '/d', pld, '/f']);
+    }
     step(`Done. Active configuration: ${configFile}`);
     return configFile;
 }
 
+/** Visual Studio's active configuration (CurrentMetadataConfig) when it is one of this environment's. */
+async function registeredConfigurationOf(org: string): Promise<string | undefined> {
+    const registered = await readRegistryValue('CurrentMetadataConfig');
+    if (!registered || !/\.json$/i.test(registered) || !existsSync(registered)) {
+        return undefined;
+    }
+    const json = await readConfig(registered).catch(() => undefined);
+    return json && configurationOrg(registered, json) === org ? registered : undefined;
+}
+
 /** The custom metadata folder of the active configuration, so every environment builds the same models, or a new C:\CustomXppMetadata<random>. */
-async function customMetadataFolder(activeEnvironment?: () => Promise<XppEnvironment | undefined>): Promise<string> {
+async function customMetadataFolder(activeEnvironment: (() => Promise<XppEnvironment | undefined>) | undefined, environmentOrg: string): Promise<string> {
     const env = await activeEnvironment?.().catch(() => undefined);
     // PackagesLocalDirectory of a cloud-hosted environment holds Microsoft's packages too.
-    if (env && !env.local && env.modelStoreFolder && existsSync(env.modelStoreFolder)) {
+    if (env && !env.local && env.name.toLowerCase() === environmentOrg && env.modelStoreFolder && existsSync(env.modelStoreFolder)) {
         return env.modelStoreFolder;
     }
     const folder = path.join(path.parse(os.homedir()).root, 'CustomXppMetadata' + Math.random().toString(36).slice(2, 10));
     await fs.mkdir(folder, { recursive: true });
     return folder;
-}
-
-/** Junction folder the runtime and compiler see: bin, every reference folder, and the custom folder as ZZZZ__<name>. */
-async function createRuntimeLinks(folder: string, referenceFolders: string[], customFolder: string, frameworkBin: string): Promise<string> {
-    let target = folder;
-    for (let i = 1; existsSync(target); i++) {
-        await fs.rm(target, { recursive: true, force: true }).catch(() => undefined);
-        if (!existsSync(target)) {
-            break;
-        }
-        target = `${folder}${i}`;
-    }
-    await fs.mkdir(target, { recursive: true });
-    const links: [string, string][] = [['bin', frameworkBin], ...referenceFolders.map(r => [path.basename(r), r] as [string, string]), ['ZZZZ__' + path.basename(customFolder), customFolder]];
-    for (const [name, source] of links) {
-        await fs.symlink(source, path.join(target, name), 'junction');
-    }
-    return target;
 }
 
 async function download(url: string, target: string, label: string, step: (message: string) => void, signal?: AbortSignal): Promise<void> {

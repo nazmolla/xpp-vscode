@@ -15,7 +15,7 @@ import { DesignerNodeContext, DesignerServices, ElementDesigner } from './elemen
 import { LabelEditor } from './labelEditor';
 import { dynamics365Folder, initEnvironmentSelection, onDidChangeEnvironment, readActiveEnvironment } from './environment';
 import { repairGeneratedConfigurations } from './xppConfig';
-import { EnvironmentStatus, selectEnvironment } from './environmentPicker';
+import { EnvironmentStatus, newConfiguration, selectConfiguration, selectEnvironment } from './environmentPicker';
 import { registerGoTo, registerOpenElementTool } from './goTo';
 import { registerHistory } from './history';
 import { registerMcpProvider } from './mcpProvider';
@@ -165,6 +165,8 @@ export function activate(context: vscode.ExtensionContext): void {
         log.show(true);
     });
     command('xpp.selectEnvironment', () => selectEnvironment());
+    command('xpp.selectConfiguration', () => selectConfiguration());
+    command('xpp.newConfiguration', () => newConfiguration());
     command('xpp.environment.menu', () => environment.menu());
     command('xpp.reportProblem', (failedCommand?: unknown) => reportProblem(context, UsageKey, typeof failedCommand === 'string' ? failedCommand : undefined));
     command('xpp.restartServer', () => vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: 'Restarting the X++ server' }, async () => {
