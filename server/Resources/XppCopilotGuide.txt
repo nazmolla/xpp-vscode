@@ -464,7 +464,8 @@ rule is deliberately not followed). Fix the design before presenting it; do not 
       surrogate key), a clustered index, TableGroup set, CacheLookup set (Found / EntireTable for
       parameter and small setup tables), field groups AutoIdentification / AutoLookup filled, relations
       for every foreign key (with the related table's key fields), and a delete action where children exist.
-    - Parameter tables: one record per company (key on a fixed field), find() and exist() methods.
+    - Parameter tables: one record per company (Key field of EDT ParametersKey, AllowEdit=No, AllowEditOnCreate=No, Visible=No, unique index on Key). Implement find(boolean _forUpdate = false) as find-or-create: select firstonly where Key == 0; if (!parameter && !parameter.isTmp()) Company::createParameter(parameter); override delete() to throw error("@SYS23721"). On the parameters form, ALWAYS call MyParameters::find() in init() BEFORE super() so the single per-company record is guaranteed to exist when the form data source sets AllowCreate=No, AllowDelete=No, InsertIfEmpty=No.
+    - Financial dimension pickers: never hardcode dimension names or use a raw unfiltered table relation to DimensionAttribute.Name (DimensionAttribute includes MainAccount, DynamicAccount, and inactive/system attributes). Provide a dynamic SysTableLookup on DimensionAttribute filtered to active financial dimensions (e.g. Type == ExistingList / CustomList or active dimensions in the company's account structures via DimensionHierarchy/DimensionHierarchyLevel).
     - Field base types never change after creation; a different base type means a new field name.
   User interface:
     - Every user-visible text is a label (@File:Id), never a literal string; labels exist in every

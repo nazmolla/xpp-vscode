@@ -190,8 +190,46 @@ function check(name, ok, detail = '') {
             const getText = getMsg.result?.content?.[0]?.text || '';
             check('xpp_get_report_design without designName selects the precision design and shows PageHeader with company & title',
                 !getMsg.result?.isError && /\[PageHeader\].*Labels!@SYS7149/.test(getText) && /GetFullCompanyNameForUser/.test(getText), getText.split('\n').slice(0, 8).join(' | '));
+            check('xpp_get_report_design shows dataset parameter bindings with no parameter warnings',
+                /Dataset parameters:.*CurrencySelection->/.test(getText) && !/WARNING:.*parameter/i.test(getText),
+                getText.split('\n').filter(l => /Dataset parameters:|WARNING:/i.test(l)).join(' | '));
         } finally {
             await bridge('delete_object', oneStep);
+        }
+
+        // Creating an AxReport via typedMetadata with an RDP dataset (Parameters omitted) and a dataset-prefixed DefaultParameterGroup
+        // parameter must auto-bind DataSet.Parameters to the existing prefixed report parameter without creating a duplicate.
+        const pref = { objectType: 'AxReport', objectName: 'XvsTestParamBind' };
+        await bridge('delete_object', pref);
+        const createdPref = await bridge('create_object', {
+            ...pref,
+            modelName: autoModel,
+            typedMetadata: {
+                DataSets: [{ Name: 'BalancesDS', DataSourceType: 'ReportDataProvider', Query: 'SELECT * FROM AssetBalancesDP.AssetBalancesTmp' }],
+                DefaultParameterGroup: {
+                    Name: 'Parameters',
+                    ReportParameterBases: [{ $type: 'AxReportParameter', Name: 'BalancesDS_CurrencySelection', DataType: 'System.String' }],
+                },
+            },
+        });
+        try {
+            const prefInfo = await bridge('report_info', { reportName: pref.objectName });
+            const dsParams = prefInfo.dataSets?.[0]?.parameters || [];
+            const boundCurr = dsParams.find(p => p.name === 'CurrencySelection');
+            const currReportParams = (prefInfo.parameters || []).filter(p => /CurrencySelection$/i.test(p.name));
+            check('create_object auto-binds empty RDP dataset parameters to existing DataSet_Param without duplicating',
+                createdPref.success && boundCurr?.parameter === 'BalancesDS_CurrencySelection' && currReportParams.length === 1,
+                `bound=${boundCurr?.parameter}, reportParams=${currReportParams.map(p => p.name).join(',')}`);
+
+            // Re-running set_report_dataset_query must keep the dataset-prefixed report parameter without adding an unprefixed duplicate.
+            const rebind = await bridge('set_report_dataset_query', { ...pref, dataSet: 'BalancesDS', dataSourceType: 'ReportDataProvider', source: 'AssetBalancesDP.AssetBalancesTmp' });
+            const afterInfo = await bridge('report_info', { reportName: pref.objectName });
+            const afterCurr = (afterInfo.parameters || []).filter(p => /CurrencySelection$/i.test(p.name));
+            check('set_report_dataset_query reuses existing DataSet_Param without duplicating',
+                rebind.success && afterCurr.length === 1 && afterCurr[0].name === 'BalancesDS_CurrencySelection',
+                `reportParams=${afterCurr.map(p => p.name).join(',')}`);
+        } finally {
+            await bridge('delete_object', pref);
         }
     }
 

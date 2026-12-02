@@ -205,17 +205,44 @@ namespace XppVsCode.Server.MetaModel
                 removed++;
             }
 
+            SyncDataSetParameters(report, dataSet, dataSourceType, source.Trim(), parameters, removeStale: true);
+
+            string saved = SaveElement(json, "AxReport", report, model, "Set " + report.Name + "." + dataSet.Name + " to " + source.Trim() + ": " + fields.Count + " field(s)"
+                + (added > 0 ? ", " + added + " added" : "") + (removed > 0 ? ", " + removed + " removed" : "") + ", " + dataSet.Parameters.Count + " parameter(s).");
+            return saved;
+        }
+
+        private static string ExtractDataSetSource(AxReportDataSet dataSet)
+        {
+            if (dataSet == null || string.IsNullOrWhiteSpace(dataSet.Query)) return null;
+            if (dataSet.DataSourceType == Microsoft.Dynamics.AX.Metadata.Core.MetaModel.DataSourceType.EnumProvider)
+                return dataSet.Query.Trim();
+            var match = SelectQuery.Match(dataSet.Query);
+            return match.Success ? match.Groups["source"].Value.Trim() : null;
+        }
+
+        private static void SyncDataSetParameters(AxReport report, AxReportDataSet dataSet, string dataSourceType, string source, List<SchemaElement> parameters, bool removeStale)
+        {
             // Parameters: the dataset's, each tied to a report parameter (framework AX_* ones hidden, as Visual Studio creates them).
             var group = report.DefaultParameterGroup ?? (report.DefaultParameterGroup = new AxReportParameterGroup { Name = "Parameters" });
             var reportParameters = group.ReportParameterBases.Cast<AxReportParameterBase>().OfType<AxReportParameter>().ToList();
+            var activeAliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
             foreach (var p in parameters)
             {
                 if (p.Name == "ReportProviderDynamicFilter")
                 {
-                    if (dataSet.DynamicFilters) AddDynamicParameter(dataSet, group, p, source.Trim().Split('.')[0]);
+                    if (dataSet.DynamicFilters)
+                    {
+                        string dynName = AddDynamicParameter(dataSet, group, p, source.Split('.')[0]);
+                        activeAliases.Add(dynName);
+                    }
                     continue;
                 }
-                var dsParameter = dataSet.Parameters.Cast<AxReportDataSetParameter>().FirstOrDefault(x => string.Equals(x.Alias, p.Alias, StringComparison.OrdinalIgnoreCase));
+                activeAliases.Add(p.Alias ?? p.Name);
+                var dsParameter = dataSet.Parameters.Cast<AxReportDataSetParameter>().FirstOrDefault(x =>
+                    string.Equals(x.Alias, p.Alias, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(x.Name, p.Name, StringComparison.OrdinalIgnoreCase));
                 if (dsParameter == null)
                 {
                     dsParameter = new AxReportDataSetParameter { Name = p.Name, Alias = p.Alias };
@@ -223,14 +250,17 @@ namespace XppVsCode.Server.MetaModel
                 }
                 dsParameter.DataType = p.Type;
                 dsParameter.MultiValue = p.MultiValue;
+                bool isFramework = IsFrameworkParameter(p.Name);
+                string prefixed = dataSet.Name + "_" + p.Name;
                 var reportParameter = reportParameters.FirstOrDefault(r => string.Equals(r.Name, dsParameter.Parameter, StringComparison.OrdinalIgnoreCase))
-                    ?? reportParameters.FirstOrDefault(r => string.Equals(r.Name, p.Name, StringComparison.OrdinalIgnoreCase));
+                    ?? reportParameters.FirstOrDefault(r => string.Equals(r.Name, p.Name, StringComparison.OrdinalIgnoreCase))
+                    ?? (!isFramework ? reportParameters.FirstOrDefault(r => string.Equals(r.Name, prefixed, StringComparison.OrdinalIgnoreCase)) : null);
                 if (reportParameter == null)
                 {
-                    reportParameter = new AxReportParameter { Name = IsFrameworkParameter(p.Name) || !reportParameters.Any(r => r.Name == p.Name) ? p.Name : dataSet.Name + "_" + p.Name };
+                    reportParameter = new AxReportParameter { Name = isFramework || !reportParameters.Any(r => string.Equals(r.Name, p.Name, StringComparison.OrdinalIgnoreCase)) ? p.Name : prefixed };
                     if (string.Equals(p.Name, "AX_CompanyName", StringComparison.OrdinalIgnoreCase))
                         reportParameter.UserVisibility = Microsoft.Dynamics.AX.Metadata.Core.MetaModel.ParameterVisibility.Hidden;
-                    else if (IsFrameworkParameter(p.Name))
+                    else if (isFramework)
                     {
                         reportParameter.AllowBlank = true;
                         reportParameter.Nullable = true;
@@ -245,18 +275,140 @@ namespace XppVsCode.Server.MetaModel
                 reportParameter.MultiValue = p.MultiValue;
             }
             if (dataSourceType == "Query" && dataSet.DynamicFilters)
-                AddDynamicParameter(dataSet, group, new SchemaElement { Caption = dataSet.Query }, dataSet.Name);
+            {
+                string dynName = AddDynamicParameter(dataSet, group, new SchemaElement { Caption = dataSet.Query }, dataSet.Name);
+                activeAliases.Add(dynName);
+            }
 
-            string saved = SaveElement(json, "AxReport", report, model, "Set " + report.Name + "." + dataSet.Name + " to " + source.Trim() + ": " + fields.Count + " field(s)"
-                + (added > 0 ? ", " + added + " added" : "") + (removed > 0 ? ", " + removed + " removed" : "") + ", " + dataSet.Parameters.Count + " parameter(s).");
-            return saved;
+            if (removeStale)
+            {
+                var staleDsParams = dataSet.Parameters.Cast<AxReportDataSetParameter>()
+                    .Where(x => !activeAliases.Contains(x.Alias ?? "") && !activeAliases.Contains(x.Name ?? ""))
+                    .ToList();
+                var removedReportNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var stale in staleDsParams)
+                {
+                    if (!string.IsNullOrEmpty(stale.Parameter)) removedReportNames.Add(stale.Parameter);
+                    dataSet.Parameters.Remove(stale);
+                }
+                if (removedReportNames.Count > 0)
+                {
+                    var stillReferenced = new HashSet<string>(
+                        report.DataSets.Cast<AxReportDataSet>()
+                            .SelectMany(d => d.Parameters.Cast<AxReportDataSetParameter>())
+                            .Select(x => x.Parameter)
+                            .Where(n => !string.IsNullOrEmpty(n)),
+                        StringComparer.OrdinalIgnoreCase);
+                    foreach (var rp in reportParameters.Where(r => removedReportNames.Contains(r.Name) && !stillReferenced.Contains(r.Name) && !IsFrameworkParameter(r.Name)).ToList())
+                        group.ReportParameterBases.Remove(rp);
+                }
+            }
+        }
+
+        /// <summary>
+        /// When an AxReport is created or updated with a dataset whose Parameters collection was left empty, populate the
+        /// dataset's Parameters from its data source and bind them to existing (including DataSet_Param) or new report parameters.
+        /// Without AxReportDataSetParameter bindings, reportsc emits no QueryParameters and D365FO shows every contract parameter twice.
+        /// </summary>
+        private void SyncEmptyReportDataSetParameters(AxReport report)
+        {
+            if (report == null || report.DataSets == null) return;
+            foreach (AxReportDataSet ds in report.DataSets)
+            {
+                if (ds.Parameters.Count > 0) continue;
+                string source = ExtractDataSetSource(ds);
+                if (string.IsNullOrEmpty(source)) continue;
+                string dsType = ds.DataSourceType.ToString();
+                if (dsType != "ReportDataProvider" && dsType != "Query" && dsType != "EnumProvider") continue;
+                try
+                {
+                    AnalyzeDataSource(dsType, source, out _, out var parameters);
+                    SyncDataSetParameters(report, ds, dsType, source, parameters, removeStale: false);
+                }
+                catch (Exception ex) when (!(ex is OutOfMemoryException))
+                {
+                    // Non-fatal: the DP class or query may not exist yet; CheckReportParameterBindings will warn.
+                }
+            }
+        }
+
+        /// <summary>Checks that dataset parameters and DefaultParameterGroup are bound so D365FO doesn't duplicate contract parameters in the dialog.</summary>
+        private List<string> CheckReportParameterBindings(AxReport report)
+        {
+            var warnings = new List<string>();
+            if (report == null || report.DataSets == null || report.DataSets.Count == 0) return warnings;
+
+            var groupParams = (report.DefaultParameterGroup?.ReportParameterBases?.Cast<AxReportParameterBase>().OfType<AxReportParameter>()
+                ?? Enumerable.Empty<AxReportParameter>()).ToList();
+            var groupByName = new HashSet<string>(groupParams.Select(p => p.Name).Where(n => !string.IsNullOrEmpty(n)), StringComparer.OrdinalIgnoreCase);
+            var boundReportParams = new HashSet<string>(
+                report.DataSets.Cast<AxReportDataSet>()
+                    .SelectMany(d => d.Parameters.Cast<AxReportDataSetParameter>())
+                    .Select(p => p.Parameter)
+                    .Where(n => !string.IsNullOrEmpty(n)),
+                StringComparer.OrdinalIgnoreCase);
+            var contractParamNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (AxReportDataSet ds in report.DataSets)
+            {
+                string dsType = ds.DataSourceType.ToString();
+                string source = ExtractDataSetSource(ds);
+                var dsParams = ds.Parameters.Cast<AxReportDataSetParameter>().ToList();
+
+                if (dsParams.Count == 0 && (dsType == "ReportDataProvider" || dsType == "Query"))
+                {
+                    warnings.Add("Dataset '" + ds.Name + "' has no Parameters mapped: reportsc will emit no <QueryParameters>, causing RDP contract parameters in DefaultParameterGroup to appear twice in the D365FO dialog. Run xpp_set_report_design with dataSource='" + (source ?? ds.Query) + "' to bind dataset parameters.");
+                }
+
+                foreach (var dsp in dsParams)
+                {
+                    if (string.IsNullOrEmpty(dsp.Parameter) || !groupByName.Contains(dsp.Parameter))
+                        warnings.Add("Dataset '" + ds.Name + "' parameter '" + dsp.Name + "' references missing report parameter '" + (dsp.Parameter ?? "") + "' in DefaultParameterGroup.");
+                }
+
+                if (dsType == "ReportDataProvider" && !string.IsNullOrEmpty(source))
+                {
+                    try
+                    {
+                        AnalyzeDataSource(dsType, source, out _, out var expected);
+                        var missing = new List<string>();
+                        foreach (var p in expected)
+                        {
+                            if (p.Name == "ReportProviderDynamicFilter" || IsFrameworkParameter(p.Name)) continue;
+                            contractParamNames.Add(p.Name);
+                            contractParamNames.Add(ds.Name + "_" + p.Name);
+                            if (dsParams.Count > 0 && !dsParams.Any(x =>
+                                string.Equals(x.Alias, p.Alias, StringComparison.OrdinalIgnoreCase)
+                                || string.Equals(x.Name, p.Name, StringComparison.OrdinalIgnoreCase)))
+                            {
+                                missing.Add(p.Name);
+                            }
+                        }
+                        if (missing.Count > 0)
+                            warnings.Add("Dataset '" + ds.Name + "' is missing parameter binding(s) for RDP contract member(s): " + string.Join(", ", missing) + ". Run xpp_set_report_design with dataSource='" + source + "' to sync them.");
+                    }
+                    catch (Exception ex) when (!(ex is OutOfMemoryException))
+                    {
+                        // Ignore when the DP class cannot be analyzed yet.
+                    }
+                }
+            }
+
+            foreach (var rp in groupParams)
+            {
+                if (string.IsNullOrEmpty(rp.Name) || IsFrameworkParameter(rp.Name)) continue;
+                if (rp.UserVisibility.ToString() != "Visible") continue;
+                if (!boundReportParams.Contains(rp.Name) && contractParamNames.Contains(rp.Name))
+                    warnings.Add("Report parameter '" + rp.Name + "' is not bound to any dataset parameter (AxReportDataSetParameter.Parameter), so D365FO will display it twice in the report dialog (once from the RDP contract, once as an unbound RDL parameter).");
+            }
+            return warnings;
         }
 
         private static bool IsFrameworkParameter(string name) =>
             (bool)CallInternal(ReportsType("AxSchemaAnalyzerHelper"), null, "IsFrameworkParameter", name ?? "");
 
         /// <summary>Visual Studio's dynamic filter parameter for a report data provider with a query (SRSReportQueryAttribute): "&lt;provider class, 21 characters at most&gt;_DynamicParameter".</summary>
-        private static void AddDynamicParameter(AxReportDataSet dataSet, AxReportParameterGroup group, SchemaElement schema, string providerClass)
+        private static string AddDynamicParameter(AxReportDataSet dataSet, AxReportParameterGroup group, SchemaElement schema, string providerClass)
         {
             string name = (providerClass.Length > 21 ? providerClass.Substring(0, 21) : providerClass) + "_DynamicParameter";
             if (!dataSet.Parameters.Cast<AxReportDataSetParameter>().Any(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)))
@@ -272,6 +424,7 @@ namespace XppVsCode.Server.MetaModel
                 group.ReportParameterBases.Add(parameter);
             }
             parameter.AOTQuery = schema.Caption;
+            return name;
         }
 
         private static readonly Regex NonIdentifier = new Regex("[^a-z0-9_]", RegexOptions.IgnoreCase);

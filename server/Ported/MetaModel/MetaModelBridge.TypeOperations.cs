@@ -192,8 +192,16 @@ namespace XppVsCode.Server.MetaModel
             type.GetProperty("Name")?.SetValue(element, req.ObjectName);
             ApplyTypedMetadata(element, req);
             type.GetProperty("Name")?.SetValue(element, req.ObjectName);
+            if (element is AxReport createdReport)
+                SyncEmptyReportDataSetParameters(createdReport);
             create.Invoke(sub, new[] { element, saveInfo });
-            return Ok("Created " + req.ObjectType + " '" + req.ObjectName + "'.");
+            string msg = "Created " + req.ObjectType + " '" + req.ObjectName + "'.";
+            if (element is AxReport savedReport)
+            {
+                var paramWarnings = CheckReportParameterBindings(savedReport);
+                if (paramWarnings.Count > 0) msg += "\nWARNING: " + string.Join("\nWARNING: ", paramWarnings);
+            }
+            return Ok(msg);
         }
 
         // ── Private helpers: Extension operations ──
@@ -506,8 +514,16 @@ namespace XppVsCode.Server.MetaModel
             if (saveInfo == null) return Fail("Cannot resolve model for '" + req.ObjectName + "'.");
 
             ApplyTypedMetadata(obj, req);
+            if (obj is AxReport updatedReport)
+                SyncEmptyReportDataSetParameters(updatedReport);
             updater.Invoke(MetaService, new object[] { obj, saveInfo });
-            return Ok("Updated " + req.ObjectType + " '" + req.ObjectName + "'.");
+            string msg = "Updated " + req.ObjectType + " '" + req.ObjectName + "'.";
+            if (obj is AxReport savedReport)
+            {
+                var paramWarnings = CheckReportParameterBindings(savedReport);
+                if (paramWarnings.Count > 0) msg += "\nWARNING: " + string.Join("\nWARNING: ", paramWarnings);
+            }
+            return Ok(msg);
         }
     }
 }

@@ -250,7 +250,8 @@ PHASE 2 - PLAN
       clustered index, TableGroup, CacheLookup (Found / EntireTable for parameter and small setup
       tables), AutoIdentification and AutoLookup field groups, a relation for every FK (with the related
       table's key fields), delete actions where children exist.
-    - Parameter tables: one record per company (key on a fixed field), find() and exist().
+    - Parameter tables: one record per company (Key field of EDT ParametersKey, AllowEdit=No, AllowEditOnCreate=No, Visible=No, unique index KeyIdx on Key). Implement find(boolean _forUpdate = false) as find-or-create: select where Key == 0; if (!parameter && !parameter.isTmp()) Company::createParameter(parameter); override delete() to throw error("@SYS23721"). On the parameters form, call MyParameters::find() in init() BEFORE super() so the single per-company record always exists when the data source has AllowCreate=No, AllowDelete=No, InsertIfEmpty=No.
+    - Financial dimension pickers: never hardcode dimension names or use an unfiltered relation to DimensionAttribute.Name (DimensionAttribute also holds MainAccount, DynamicAccount, and inactive/system attributes). Filter DimensionAttribute dynamically in a lookup() override (SysTableLookup on DimensionAttribute filtered to active financial dimensions: Type in ExistingList/CustomList, or joined to the company's active account structures via DimensionHierarchy/DimensionHierarchyLevel), and read/write dimension values via DimensionAttributeValueSetStorage / DimensionAttributeValueCombination.
     - Field base types never change after creation; another base type = a new field name.
     User interface:
     - Every user-visible text is a label (@File:Id), never a literal; labels exist in every language of

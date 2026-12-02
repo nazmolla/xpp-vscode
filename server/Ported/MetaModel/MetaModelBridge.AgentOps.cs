@@ -497,13 +497,102 @@ namespace XppVsCode.Server.MetaModel
             var saveInfo = GetExtensionSaveInfo("AxMenuExtension", req.ObjectName, out string error);
             if (saveInfo == null) return Fail(error);
             if (!string.IsNullOrWhiteSpace(req.TypedMetadataJson))
-                return Fail("typedMetadata is not supported for AxMenuExtension; pass menuElements (name, menuItemName, menuItemType, parent) instead. Nothing was saved.");
+                return Fail("typedMetadata is not supported for AxMenuExtension; pass menuElements (menu items or elementType='SubMenu' with label and nested elements) instead. Nothing was saved.");
 
             string report = ApplyMenuElements(extension, req.MenuElements, out error);
             if (error != null) return Fail(error);
 
             MetadataProvider.MenuExtensions.Update(extension, saveInfo);
             return Ok("Updated AxMenuExtension '" + req.ObjectName + "'." + report);
+        }
+
+        private static bool IsSubMenuDto(MenuElementDto e) =>
+            string.Equals(e.ElementType, "SubMenu", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(e.ElementType, "AxMenuElementSubMenu", StringComparison.OrdinalIgnoreCase)
+            || (e.Elements != null && e.Elements.Count > 0)
+            || (!string.IsNullOrEmpty(e.Label) && string.IsNullOrEmpty(e.MenuItemName) && string.IsNullOrEmpty(e.MenuItemType));
+
+        private static void CollectExtensionSubmenus(AxMenuExtension extension, Dictionary<string, AxMenuElementSubMenu> map)
+        {
+            void Walk(IEnumerable items, int depth)
+            {
+                if (items == null || depth > 8) return;
+                foreach (object item in items)
+                {
+                    var sub = item is AxMenuExtensionElement extEl ? extEl.MenuElement as AxMenuElementSubMenu : item as AxMenuElementSubMenu;
+                    if (sub == null || string.IsNullOrEmpty(sub.Name)) continue;
+                    map[sub.Name] = sub;
+                    Walk(sub.Elements, depth + 1);
+                }
+            }
+            Walk(extension.Elements, 0);
+        }
+
+        private AxMenuElementMenuItem BuildMenuItemElement(MenuElementDto e, out string type, out string itemName, out string error)
+        {
+            error = null;
+            type = (e.MenuItemType ?? "Display").Trim();
+            if (type.StartsWith("MenuItem", StringComparison.OrdinalIgnoreCase)) type = type.Substring(8);
+            itemName = string.IsNullOrEmpty(e.MenuItemName) ? e.Name : e.MenuItemName;
+            if (!new[] { "Display", "Output", "Action" }.Contains(type, StringComparer.OrdinalIgnoreCase))
+            {
+                error = "menuElements '" + e.Name + "': menuItemType must be Display, Output or Action.";
+                return null;
+            }
+            if (!ObjectExists("AxMenuItem" + type, itemName))
+            {
+                error = "menuElements '" + e.Name + "': menu item " + type + " '" + itemName + "' does not exist. Create it first.";
+                return null;
+            }
+            var menuItem = new AxMenuElementMenuItem { Name = e.Name, MenuItemName = itemName };
+            ApplyProperties(menuItem, new Dictionary<string, string> { ["MenuItemType"] = type });
+            return menuItem;
+        }
+
+        private static void RemoveTopLevelElement(AxMenuExtension extension, string name)
+        {
+            var existing = extension.Elements.FirstOrDefault(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (existing != null) extension.Elements.Remove(existing);
+        }
+
+        private static void AddOrReplaceChild(AxMenuElementSubMenu parent, AxMenuElement child)
+        {
+            var existing = parent.Elements.Cast<AxMenuElement>().FirstOrDefault(x => string.Equals(x.Name, child.Name, StringComparison.OrdinalIgnoreCase));
+            if (existing != null) parent.Elements.Remove(existing);
+            parent.Elements.Add(child);
+        }
+
+        private bool PopulateSubMenuChildren(AxMenuExtension extension, AxMenuElementSubMenu subMenu, List<MenuElementDto> children,
+            Dictionary<string, AxMenuElementSubMenu> extSubmenus, StringBuilder report, string indent, out string error)
+        {
+            error = null;
+            if (children == null) return true;
+            foreach (var child in children)
+            {
+                if (IsSubMenuDto(child))
+                {
+                    var nested = new AxMenuElementSubMenu { Name = child.Name };
+                    if (!string.IsNullOrEmpty(child.Label)) nested.Label = child.Label;
+                    RemoveTopLevelElement(extension, child.Name);
+                    AddOrReplaceChild(subMenu, nested);
+                    extSubmenus[nested.Name] = nested;
+                    report.Append('\n').Append(indent).Append("- ").Append(child.Name).Append(": SubMenu")
+                        .Append(string.IsNullOrEmpty(child.Label) ? "" : " (" + child.Label + ")").Append(" in ").Append(subMenu.Name);
+                    if (!PopulateSubMenuChildren(extension, nested, child.Elements, extSubmenus, report, indent + "  ", out error))
+                        return false;
+                }
+                else
+                {
+                    var menuItem = BuildMenuItemElement(child, out string type, out string itemName, out error);
+                    if (menuItem == null) return false;
+                    // Moving a previously flat item into a submenu removes its old top-level extension entry.
+                    RemoveTopLevelElement(extension, child.Name);
+                    AddOrReplaceChild(subMenu, menuItem);
+                    report.Append('\n').Append(indent).Append("- ").Append(child.Name).Append(": MenuItem").Append(type).Append(' ').Append(itemName)
+                        .Append(" in ").Append(subMenu.Name);
+                }
+            }
+            return true;
         }
 
         private string ApplyMenuElements(AxMenuExtension extension, List<MenuElementDto> elements, out string error)
@@ -515,45 +604,84 @@ namespace XppVsCode.Server.MetaModel
             var menu = MetaService.GetMenu(baseName);
             var submenus = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             CollectSubmenus(menu, submenus, 0);
+            var extSubmenus = new Dictionary<string, AxMenuElementSubMenu>(StringComparer.OrdinalIgnoreCase);
+            CollectExtensionSubmenus(extension, extSubmenus);
 
             var report = new StringBuilder("\nMenu elements:");
             foreach (var e in elements)
             {
-                string type = (e.MenuItemType ?? "Display").Trim();
-                if (type.StartsWith("MenuItem", StringComparison.OrdinalIgnoreCase)) type = type.Substring(8);
-                if (!new[] { "Display", "Output", "Action" }.Contains(type, StringComparer.OrdinalIgnoreCase))
+                AxMenuElementSubMenu parentSubMenu = null;
+                bool parentIsExtSubmenu = !string.IsNullOrEmpty(e.Parent) && extSubmenus.TryGetValue(e.Parent, out parentSubMenu);
+                if (!string.IsNullOrEmpty(e.Parent) && !submenus.Contains(e.Parent) && !parentIsExtSubmenu)
                 {
-                    error = "menuElements '" + e.Name + "': menuItemType must be Display, Output or Action.";
-                    return null;
-                }
-                string itemName = string.IsNullOrEmpty(e.MenuItemName) ? e.Name : e.MenuItemName;
-                if (!ObjectExists("AxMenuItem" + type, itemName))
-                {
-                    error = "menuElements '" + e.Name + "': menu item " + type + " '" + itemName + "' does not exist. Create it first.";
-                    return null;
-                }
-                if (!string.IsNullOrEmpty(e.Parent) && !submenus.Contains(e.Parent))
-                {
+                    var known = submenus.Concat(extSubmenus.Keys).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(s => s).Take(40);
                     error = "menuElements '" + e.Name + "': submenu '" + e.Parent + "' is not on menu " + baseName
-                        + ". Submenus: " + string.Join(", ", submenus.OrderBy(s => s).Take(40)) + ".";
+                        + ". Submenus: " + string.Join(", ", known) + ".";
                     return null;
                 }
 
-                var element = new AxMenuExtensionElement();
-                var menuItem = new AxMenuElementMenuItem { Name = e.Name, MenuItemName = itemName };
-                ApplyProperties(menuItem, new Dictionary<string, string> { ["MenuItemType"] = type });
-                // Name forwards to MenuElement, so the element must be set first.
-                element.MenuElement = menuItem;
-                element.Name = e.Name;
-                element.Parent = e.Parent ?? "";
-                element.PreviousSibling = e.PreviousSibling ?? "";
                 string position = string.Equals(e.Position, "after", StringComparison.OrdinalIgnoreCase) ? "AfterItem"
                     : string.Equals(e.Position, "begin", StringComparison.OrdinalIgnoreCase) ? "Begin" : "End";
-                ApplyProperties(element, new Dictionary<string, string> { ["PositionType"] = position });
 
-                var existing = extension.Elements.FirstOrDefault(x => string.Equals(x.Name, e.Name, StringComparison.OrdinalIgnoreCase));
-                if (existing != null) extension.Elements.Remove(existing);
-                extension.Elements.Add(element);
+                if (IsSubMenuDto(e))
+                {
+                    AxMenuElementSubMenu subMenu;
+                    if (extSubmenus.TryGetValue(e.Name, out var existingSub))
+                        subMenu = existingSub;
+                    else
+                        subMenu = new AxMenuElementSubMenu { Name = e.Name };
+                    if (!string.IsNullOrEmpty(e.Label)) subMenu.Label = e.Label;
+
+                    if (parentIsExtSubmenu)
+                    {
+                        RemoveTopLevelElement(extension, e.Name);
+                        AddOrReplaceChild(parentSubMenu, subMenu);
+                        report.Append("\n  - ").Append(e.Name).Append(": SubMenu")
+                            .Append(string.IsNullOrEmpty(subMenu.Label) ? "" : " (" + subMenu.Label + ")")
+                            .Append(" in ").Append(e.Parent);
+                    }
+                    else
+                    {
+                        var element = new AxMenuExtensionElement();
+                        element.MenuElement = subMenu;
+                        element.Name = e.Name;
+                        element.Parent = e.Parent ?? "";
+                        element.PreviousSibling = e.PreviousSibling ?? "";
+                        ApplyProperties(element, new Dictionary<string, string> { ["PositionType"] = position });
+                        RemoveTopLevelElement(extension, e.Name);
+                        extension.Elements.Add(element);
+                        report.Append("\n  - ").Append(e.Name).Append(": SubMenu")
+                            .Append(string.IsNullOrEmpty(subMenu.Label) ? "" : " (" + subMenu.Label + ")")
+                            .Append(" in ").Append(string.IsNullOrEmpty(e.Parent) ? baseName : e.Parent).Append(" (").Append(position).Append(')');
+                    }
+                    extSubmenus[subMenu.Name] = subMenu;
+                    if (!PopulateSubMenuChildren(extension, subMenu, e.Elements, extSubmenus, report, "    ", out error))
+                        return null;
+                    continue;
+                }
+
+                var menuItem = BuildMenuItemElement(e, out string type, out string itemName, out error);
+                if (menuItem == null) return null;
+
+                if (parentIsExtSubmenu)
+                {
+                    RemoveTopLevelElement(extension, e.Name);
+                    AddOrReplaceChild(parentSubMenu, menuItem);
+                    report.Append("\n  - ").Append(e.Name).Append(": MenuItem").Append(type).Append(' ').Append(itemName)
+                        .Append(" in ").Append(e.Parent);
+                    continue;
+                }
+
+                var extElement = new AxMenuExtensionElement();
+                // Name forwards to MenuElement, so the element must be set first.
+                extElement.MenuElement = menuItem;
+                extElement.Name = e.Name;
+                extElement.Parent = e.Parent ?? "";
+                extElement.PreviousSibling = e.PreviousSibling ?? "";
+                ApplyProperties(extElement, new Dictionary<string, string> { ["PositionType"] = position });
+
+                RemoveTopLevelElement(extension, e.Name);
+                extension.Elements.Add(extElement);
                 report.Append("\n  - ").Append(e.Name).Append(": MenuItem").Append(type).Append(' ').Append(itemName)
                     .Append(" in ").Append(string.IsNullOrEmpty(e.Parent) ? baseName : e.Parent).Append(" (").Append(position).Append(')');
             }

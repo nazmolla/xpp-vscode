@@ -491,9 +491,21 @@
                 "name": {
                   "type": "string"
                 },
+                "elementType": {
+                  "type": "string",
+                  "enum": [
+                    "MenuItem",
+                    "SubMenu"
+                  ],
+                  "description": "Defaults to MenuItem. Use SubMenu to add a submenu/group with label and nested elements."
+                },
+                "label": {
+                  "type": "string",
+                  "description": "For SubMenu: label ID or text (e.g. '@MyLabels:MySubMenu')."
+                },
                 "menuItemName": {
                   "type": "string",
-                  "description": "Defaults to name."
+                  "description": "For MenuItem: defaults to name."
                 },
                 "menuItemType": {
                   "type": "string",
@@ -505,7 +517,7 @@
                 },
                 "parent": {
                   "type": "string",
-                  "description": "Existing submenu of the base menu (e.g. 'Periodic'); omit for the menu's top level."
+                  "description": "Existing submenu of the base menu (e.g. 'InquiriesAndReports') or a SubMenu added in this extension; omit for the menu's top level."
                 },
                 "position": {
                   "type": "string",
@@ -517,14 +529,20 @@
                 },
                 "previousSibling": {
                   "type": "string"
+                },
+                "elements": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  },
+                  "description": "For SubMenu: nested menu items or submenus inside this submenu."
                 }
               },
               "required": [
-                "name",
-                "menuItemType"
+                "name"
               ]
             },
-            "description": "AxMenuExtension only: menu items to add. The menu item and the parent submenu must exist."
+            "description": "AxMenuExtension only: menu items or submenus (elementType='SubMenu', label, nested elements) to add. Menu items and parent submenus must exist."
           }
         },
         "required": [
@@ -1058,7 +1076,7 @@
             "items": {
               "type": "object"
             },
-            "description": "AxMenuExtension only: menu items to add or replace by name (same shape as in xpp_create_object)."
+            "description": "AxMenuExtension only: menu items or submenus (elementType='SubMenu', label, nested elements) to add, move, or replace by name (same shape as in xpp_create_object)."
           },
           "skipStagingTable": {
             "type": "boolean",
@@ -2154,7 +2172,7 @@
     },
     {
       "name": "xpp_set_report_design",
-      "description": "Builds or saves the design of an SSRS report (AxReport) in your model through the metadata API. PREFERRED FOR NEW REPORTS: start from an auto design instead of hand-writing RDL from scratch — pass dataSource ('DPClass.TmpTable' or an AOT query name) to bind the dataset and generate all AX_* and contract report parameters automatically, and pass fromAutoDesign (e.g. 'AutoDesign', with designName='Report' and title='@File:Id') so Microsoft's report generator creates the auto design with ReportLayoutStyleTemplate and converts it into a precision design complete with the standard D365FO page header (report title, company name, page numbers, run timestamp) and styled table; then read it with xpp_get_report_design and adjust widths or totals with rdl. Pass rdl directly only when updating an existing precision design or laying out preprinted stationery (cheques, forms). To change a standard report's layout, pass duplicateOf and modelName to copy it into your model first. Build (xpp_build) compiles the report for deployment.",
+      "description": "Builds or saves the design of an SSRS report (AxReport) in your model through the metadata API. PREFERRED FOR NEW REPORTS: start from an auto design instead of hand-writing RDL from scratch — pass dataSource ('DPClass.TmpTable' or an AOT query name) to bind the dataset and map every AX_* and contract parameter in DataSet.Parameters -> DefaultParameterGroup automatically (without DataSet.Parameters bindings, reportsc emits no QueryParameters and D365FO displays contract parameters twice in the report dialog), and pass fromAutoDesign (e.g. 'AutoDesign', with designName='Report' and title='@File:Id') so Microsoft's report generator creates the auto design with ReportLayoutStyleTemplate and converts it into a precision design complete with the standard D365FO page header (report title, company name, page numbers, run timestamp) and styled table; then read it with xpp_get_report_design and adjust widths or totals with rdl. Pass rdl directly only when updating an existing precision design or laying out preprinted stationery (cheques, forms). To change a standard report's layout, pass duplicateOf and modelName to copy it into your model first. Build (xpp_build) compiles the report for deployment.",
       "inputSchema": {
         "type": "object",
         "properties": {

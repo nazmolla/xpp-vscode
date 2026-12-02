@@ -82,10 +82,13 @@ namespace XppVsCode.Server.MetaModel
                     ["kind"] = d is AxReportPrecisionDesign ? "precision" : d is AxReportAutoDesign ? "auto" : d.GetType().Name,
                     ["regions"] = d is AxReportAutoDesign auto ? auto.DataRegions.Count : 0,
                 }).ToList(),
-                ["dataSets"] = DataSetInfos(report).Select(d => new Dictionary<string, object>
+                ["dataSets"] = report.DataSets.Cast<AxReportDataSet>().Select(ds => new Dictionary<string, object>
                 {
-                    ["name"] = d.Name, ["dataSourceType"] = d.DataSourceType, ["query"] = d.Query,
-                    ["fields"] = d.Fields.Select(f => new Dictionary<string, object> { ["name"] = f.Key, ["type"] = f.Value }).ToList(),
+                    ["name"] = ds.Name,
+                    ["dataSourceType"] = ds.DataSourceType.ToString(),
+                    ["query"] = ds.Query,
+                    ["fields"] = ds.Fields.Cast<AxReportDataSetField>().Select(f => new Dictionary<string, object> { ["name"] = f.Name, ["type"] = string.IsNullOrEmpty(f.DataType) ? "System.String" : f.DataType }).ToList(),
+                    ["parameters"] = ds.Parameters.Cast<AxReportDataSetParameter>().Select(p => new Dictionary<string, object> { ["name"] = p.Name, ["alias"] = p.Alias, ["parameter"] = p.Parameter, ["type"] = string.IsNullOrEmpty(p.DataType) ? "System.String" : p.DataType }).ToList(),
                 }).ToList(),
                 ["parameters"] = ParameterInfos(report).Select(p => new Dictionary<string, object>
                 {
@@ -122,7 +125,9 @@ namespace XppVsCode.Server.MetaModel
             result["namespace"] = doc.Root.Name.NamespaceName;
             result["page"] = PageJson(RdlPreview.Page(doc));
             result["items"] = RdlPreview.ItemMap(doc).Select(ItemJson).ToList();
-            result["warnings"] = RdlPreview.Check(doc);
+            var warnings = RdlPreview.Check(doc);
+            warnings.AddRange(CheckReportParameterBindings(report));
+            result["warnings"] = warnings;
             // For the designer: the label texts the design uses (both =Labels!@Id and plain @Id values), the fonts D365FO offers, embedded images.
             result["labels"] = System.Text.RegularExpressions.Regex.Matches(precision.Text ?? "", @"(?:Labels!|<Value>\s*)(@[A-Za-z]\w*(?::\w+)?)(?=\b|\s*</Value>)")
                 .Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value).Distinct(StringComparer.OrdinalIgnoreCase)
@@ -167,7 +172,11 @@ namespace XppVsCode.Server.MetaModel
                 (created ? "Created precision design " : "Saved precision design ") + report.Name + "." + designName + (images > 0 ? " (" + images + " embedded image(s))" : "") + ".");
             var result = json.Deserialize<Dictionary<string, object>>(saved);
             if (result.TryGetValue("success", out object ok) && ok is bool success && success)
-                result["warnings"] = RdlPreview.Check(doc);
+            {
+                var warnings = RdlPreview.Check(doc);
+                warnings.AddRange(CheckReportParameterBindings(report));
+                result["warnings"] = warnings;
+            }
             return json.Serialize(result);
         }
 

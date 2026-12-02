@@ -58,8 +58,18 @@ namespace XppVsCode.Server.Tools
             sb.Append("Report ").Append(info["name"]).Append(" (model ").Append(info["model"]).Append(Convert.ToBoolean(info["isCustom"]) ? ", yours" : ", standard: copy it into your model before changing it").AppendLine(")");
             sb.Append("Designs: ").AppendLine(string.Join(", ", ((ArrayList)info["designs"]).Cast<Dictionary<string, object>>().Select(d => d["name"] + " (" + d["kind"] + ")")));
             foreach (Dictionary<string, object> ds in (ArrayList)info["dataSets"])
+            {
                 sb.Append("Dataset ").Append(ds["name"]).Append(" [").Append(ds["dataSourceType"]).Append("] ").Append(ds["query"]).Append(": ")
                   .AppendLine(string.Join(", ", ((ArrayList)ds["fields"]).Cast<Dictionary<string, object>>().Select(f => f["name"] + " " + ((string)f["type"]).Replace("System.", ""))));
+                if (ds.TryGetValue("parameters", out object dpObj) && dpObj is ArrayList dsParams)
+                {
+                    var nonFramework = dsParams.Cast<Dictionary<string, object>>().Where(p => !((string)p["name"]).StartsWith("AX_", StringComparison.Ordinal)).ToList();
+                    if (dsParams.Count == 0 && ("ReportDataProvider".Equals(ds["dataSourceType"] as string, StringComparison.Ordinal) || "Query".Equals(ds["dataSourceType"] as string, StringComparison.Ordinal)))
+                        sb.AppendLine("  Dataset parameters: (none bound — run xpp_set_report_design with dataSource to bind them)");
+                    else if (nonFramework.Count > 0)
+                        sb.Append("  Dataset parameters: ").AppendLine(string.Join(", ", nonFramework.Select(p => p["name"] + "->" + (p["parameter"] ?? "(unbound)"))));
+                }
+            }
             var parameters = ((ArrayList)info["parameters"]).Cast<Dictionary<string, object>>().Where(p => !((string)p["name"]).StartsWith("AX_", StringComparison.Ordinal)).ToList();
             if (parameters.Count > 0)
                 sb.Append("Parameters: ").AppendLine(string.Join(", ", parameters.Select(p => p["name"] + " " + ((string)p["type"] ?? "").Replace("System.", "") + (Convert.ToBoolean(p["visible"]) ? "" : " (hidden)"))));

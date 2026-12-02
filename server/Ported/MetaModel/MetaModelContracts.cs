@@ -131,11 +131,14 @@ namespace XppVsCode.Server.MetaModel
     public sealed class MenuElementDto
     {
         public string Name { get; set; }
+        public string ElementType { get; set; }
+        public string Label { get; set; }
         public string MenuItemName { get; set; }
         public string MenuItemType { get; set; }
         public string Parent { get; set; }
         public string Position { get; set; }
         public string PreviousSibling { get; set; }
+        public List<MenuElementDto> Elements { get; set; }
     }
 
     // ── Request DTOs ──

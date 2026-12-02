@@ -1708,9 +1708,11 @@ namespace XppVsCode.Server.MetaModel
             return result.Count > 0 ? result : null;
         }
 
-        private System.Collections.Generic.List<MenuElementDto> ParseMenuElements(string body)
+        private System.Collections.Generic.List<MenuElementDto> ParseMenuElements(string body) =>
+            ParseMenuElementsArray(ExtractJsonArray(body, "menuElements"));
+
+        private System.Collections.Generic.List<MenuElementDto> ParseMenuElementsArray(string arrayJson)
         {
-            string arrayJson = ExtractJsonArray(body, "menuElements");
             if (arrayJson == null) return null;
             var result = new System.Collections.Generic.List<MenuElementDto>();
             foreach (string obj in SplitJsonObjects(arrayJson))
@@ -1720,11 +1722,14 @@ namespace XppVsCode.Server.MetaModel
                 result.Add(new MenuElementDto
                 {
                     Name = name,
+                    ElementType = ExtractJsonString(obj, "elementType") ?? ExtractJsonString(obj, "type"),
+                    Label = ExtractJsonString(obj, "label"),
                     MenuItemName = ExtractJsonString(obj, "menuItemName"),
                     MenuItemType = ExtractJsonString(obj, "menuItemType"),
                     Parent = ExtractJsonString(obj, "parent"),
                     Position = ExtractJsonString(obj, "position"),
                     PreviousSibling = ExtractJsonString(obj, "previousSibling"),
+                    Elements = ParseMenuElementsArray(ExtractJsonArray(obj, "elements")),
                 });
             }
             return result.Count > 0 ? result : null;
