@@ -89,6 +89,35 @@ namespace XppVsCode.Server.Tests
             Assert.Equal(file, fileIn);
             Assert.Equal(id, idIn);
         }
+
+        [Fact]
+        public void UpsertManyUpdatesExistingAndInsertsMissing()
+        {
+            string file = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "xvs-label-upsert-" + Guid.NewGuid().ToString("N") + ".label.txt");
+            try
+            {
+                System.IO.File.WriteAllLines(file, new[] { "Alpha=Old Alpha", " ;keep comment", "Gamma=Old Gamma" }, new System.Text.UTF8Encoding(true));
+                var store = new LabelStore(new DynamicsMetadataConfig());
+                store.UpsertMany(file, new[]
+                {
+                    new LabelEntry { Id = "Alpha", Text = "New Alpha", Comment = null },
+                    new LabelEntry { Id = "Beta", Text = "Inserted Beta", Comment = "beta note" },
+                    new LabelEntry { Id = "Gamma", Text = "New Gamma", Comment = "gamma note" },
+                });
+                var all = store.ReadAll(file);
+                Assert.Equal(3, all.Count);
+                Assert.Equal("New Alpha", all["Alpha"].Text);
+                Assert.Equal("keep comment", all["Alpha"].Comment);
+                Assert.Equal("Inserted Beta", all["Beta"].Text);
+                Assert.Equal("beta note", all["Beta"].Comment);
+                Assert.Equal("New Gamma", all["Gamma"].Text);
+                Assert.Equal("gamma note", all["Gamma"].Comment);
+            }
+            finally
+            {
+                if (System.IO.File.Exists(file)) System.IO.File.Delete(file);
+            }
+        }
     }
 
     public class TypedFormMetadataTests

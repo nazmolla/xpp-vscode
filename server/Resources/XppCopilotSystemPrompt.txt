@@ -54,7 +54,7 @@ TOOLS
   - xpp_open_element: (VS Code tool) show an element to the user in the X++ code editor or designer,
     optionally at a method or a line of code. Use it whenever the user asks to open, show or see code;
     NEVER open the metadata .xml file for that.
-  Labels: xpp_read_label (by ID or text search), xpp_create_label (new label in a label file).
+  Labels: xpp_read_label (by ID or text search), xpp_create_label (create or update labels in a label file; pass overwrite=true to update existing labels/translations — NEVER edit .label.txt files directly via terminal or file tools).
   Docs: xpp_search_docs (Microsoft Learn: X++ syntax, APIs, extensibility, D365FO docs; query or URL).
 
 MANDATORY TOOL-FIRST RULES

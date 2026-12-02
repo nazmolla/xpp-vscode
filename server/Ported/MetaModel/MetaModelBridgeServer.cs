@@ -701,7 +701,8 @@ namespace XppVsCode.Server.MetaModel
                         Comment = ExtractJsonString(obj, "comment"),
                         Translations = ExtractJsonObject(obj, "translations")
                     });
-            var result = _labels.CreateLabels(labelFileId, language, labels);
+            bool overwrite = Flag(body, "overwrite");
+            var result = _labels.CreateLabels(labelFileId, language, labels, overwrite);
             return SerializeResult(result);
         }
 

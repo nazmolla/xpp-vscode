@@ -97,7 +97,7 @@ namespace XppVsCode.Server.MetaModel
     {
         LabelResult ReadLabel(string labelFileId, string language, string labelId, string searchText, int maxResults);
         MetaModelResult CreateLabel(string labelFileId, string language, string labelId, string text, string comment);
-        MetaModelResult CreateLabels(string labelFileId, string language, List<LabelRequestDto> labels);
+        MetaModelResult CreateLabels(string labelFileId, string language, List<LabelRequestDto> labels, bool overwrite = false);
         string LabelFileEntriesJson(string labelFile, string search, List<string> otherLanguages, int limit);
         string SaveLabelJson(string labelFile, string labelId, Dictionary<string, string> texts, string comment);
         string DeleteLabelJson(string labelFile, string labelId);

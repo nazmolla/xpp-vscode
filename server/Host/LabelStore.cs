@@ -139,6 +139,30 @@ namespace XppVsCode.Server.Host
             return result;
         }
 
+        /// <summary>Inserts or updates several labels in ID order with a single read and a single write of the file.</summary>
+        public void UpsertMany(string path, IEnumerable<LabelEntry> labels)
+        {
+            var lines = File.ReadAllLines(path, Encoding.UTF8).ToList();
+            foreach (var label in labels)
+            {
+                int at = lines.FindIndex(l => string.Equals(IdOf(l), label.Id, StringComparison.OrdinalIgnoreCase));
+                if (at < 0)
+                {
+                    InsertInto(lines, label.Id, label.Text, label.Comment);
+                    continue;
+                }
+                lines[at] = IdOf(lines[at]) + "=" + label.Text.Replace("\r", " ").Replace("\n", " ");
+                bool hasComment = at + 1 < lines.Count && lines[at + 1].StartsWith(" ;", StringComparison.Ordinal);
+                if (label.Comment != null)
+                {
+                    if (string.IsNullOrWhiteSpace(label.Comment)) { if (hasComment) lines.RemoveAt(at + 1); }
+                    else if (hasComment) lines[at + 1] = " ;" + label.Comment.Replace("\r", " ").Replace("\n", " ");
+                    else lines.Insert(at + 1, " ;" + label.Comment.Replace("\r", " ").Replace("\n", " "));
+                }
+            }
+            File.WriteAllLines(path, lines, new UTF8Encoding(true));
+        }
+
         /// <summary>Inserts several labels in ID order with a single read and a single write of the file.</summary>
         public void InsertMany(string path, IEnumerable<LabelEntry> labels)
         {

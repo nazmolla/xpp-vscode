@@ -1454,7 +1454,7 @@
     },
     {
       "name": "xpp_create_label",
-      "description": "Creates labels in a label file of your own model: one label (labelId + text) or many at once (labels array; prefer this over repeated calls), each in the given language and optionally in more languages (translations). Each label file is written once per call; the result lists every label and language as created, unchanged (same text already there) or FAILED. The label file must exist: create it with xpp_create_object objectType=AxLabelFile (objectName = label file ID, properties.Languages = 'en-US,fr-CA'). The response gives the reference to use in properties: @<labelFileId>:<labelId>.",
+      "description": "Creates or updates labels in a label file of your own model: one label (labelId + text) or many at once (labels array; prefer this over repeated calls), each in the given language and optionally in more languages (translations). Pass overwrite=true to update existing labels (e.g. refining translations or text). CRITICAL: NEVER edit .label.txt files directly via terminal, PowerShell, or file tools — always use this tool. Each label file is written once per call; the result lists every label and language as created, updated, unchanged (same text already there) or FAILED. The label file must exist: create it with xpp_create_object objectType=AxLabelFile (objectName = label file ID, properties.Languages = 'en-US,fr-CA'). The response gives the reference to use in properties: @<labelFileId>:<labelId>.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1465,6 +1465,10 @@
           "language": {
             "type": "string",
             "description": "Language code of 'text'. Default en-US."
+          },
+          "overwrite": {
+            "type": "boolean",
+            "description": "When true, updates existing label texts/comments in place instead of failing on existing IDs. Default false."
           },
           "labelId": {
             "type": "string",

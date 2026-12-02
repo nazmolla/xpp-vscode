@@ -12,6 +12,9 @@ Documentation for every feature, with end-to-end scenarios: [nazmolla.github.io/
 
 ## What's new in 0.18
 
+**0.18.5: `xpp_create_label` can update existing labels and translations.**
+- `xpp_create_label` now accepts `overwrite: true` to update existing label texts and comments in place (in one read/write per language file via `LabelStore.UpsertMany`, preserving ID sort order and untouched comments) instead of failing on existing label IDs. When `overwrite` is omitted (`false`), the error message tells the agent to pass `overwrite=true`, and the tool and system prompt instruct agents never to edit `.label.txt` files directly.
+
 **0.18.4: SSRS report parameter binding, menu extension submenus, and parameter/dimension guidance.**
 - **SSRS report dataset parameter bindings:** `xpp_create_object` and `xpp_update_object` on `AxReport` automatically populate and bind empty `ReportDataProvider`/`Query` dataset parameters from the data source (reusing existing `<DataSet>_<Param>` entries in `DefaultParameterGroup` without duplicating them) so `reportsc` emits `<QueryParameters>` and D365FO does not show contract parameters twice in the report dialog. `set_report_dataset_query` also reuses dataset-prefixed report parameters and removes stale ones on refresh, and `xpp_get_report_design` / `xpp_set_report_design` display dataset parameter bindings and warn on any unbound or missing contract parameters.
 - **Submenus in menu extensions:** `xpp_create_object` and `xpp_update_object` on `AxMenuExtension` accept `elementType: "SubMenu"` with `label` and nested `elements`, allow referencing an extension-defined submenu via `parent`, and cleanly move previously flat items into a submenu without leaving duplicate top-level entries.

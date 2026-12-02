@@ -4,6 +4,11 @@ Release notes of F&O Studio for VS Code. They are generated from the "What's new
 
 ## 0.18
 
+### 0.18.5
+
+**`xpp_create_label` can update existing labels and translations.**
+- `xpp_create_label` now accepts `overwrite: true` to update existing label texts and comments in place (in one read/write per language file via `LabelStore.UpsertMany`, preserving ID sort order and untouched comments) instead of failing on existing label IDs. When `overwrite` is omitted (`false`), the error message tells the agent to pass `overwrite=true`, and the tool and system prompt instruct agents never to edit `.label.txt` files directly.
+
 ### 0.18.4
 
 **SSRS report parameter binding, menu extension submenus, and parameter/dimension guidance.**

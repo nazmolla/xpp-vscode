@@ -126,10 +126,10 @@ namespace XppVsCode.Server.MetaModel
             new System.Text.RegularExpressions.Regex(@"^[A-Za-z_][A-Za-z0-9_]*$");
 
         /// <summary>
-        /// Creates several labels (each with optional translations). Every language's label file is read once and
-        /// written once. Same ID with the same text is reported as unchanged; same ID with another text fails.
+        /// Creates or updates several labels (each with optional translations). Every language's label file is read once and
+        /// written once. Same ID with the same text is reported as unchanged; same ID with another text fails unless overwrite is true.
         /// </summary>
-        public MetaModelResult CreateLabels(string labelFileId, string language, List<LabelRequestDto> labels)
+        public MetaModelResult CreateLabels(string labelFileId, string language, List<LabelRequestDto> labels, bool overwrite = false)
         {
             ThreadHelper.ThrowIfNotOnUIThread();
             if (MetaService == null) return Fail("MetaModel service not available.");
@@ -180,24 +180,35 @@ namespace XppVsCode.Server.MetaModel
                         ? "label file '" + labelFileId + "' has no " + group.Key + " language (create it with xpp_create_object AxLabelFile, properties.Languages)"
                         : !_labels.IsWritable(path) ? "label file '" + labelFileId + "' is not in your custom metadata folder" : null;
                     var existing = fileError == null ? _labels.ReadAll(path) : null;
-                    var toInsert = new List<LabelEntry>();
+                    var toWrite = new List<LabelEntry>();
                     foreach (var item in group.Value)
                     {
                         string state;
                         if (fileError != null) { state = "FAILED (" + fileError + ")"; failed = true; }
                         else if (existing.TryGetValue(item.Key.LabelId, out var current))
                         {
-                            if (string.Equals(current.Text, item.Value, StringComparison.Ordinal)) state = "unchanged (already there)";
-                            else { state = "FAILED (already exists with text '" + current.Text + "')"; failed = true; }
+                            if (string.Equals(current.Text, item.Value, StringComparison.Ordinal)
+                                && (item.Key.Comment == null || string.Equals(current.Comment ?? "", item.Key.Comment, StringComparison.Ordinal)))
+                                state = "unchanged (already there)";
+                            else if (overwrite)
+                            {
+                                toWrite.Add(new LabelEntry { Id = item.Key.LabelId, Text = item.Value, Comment = item.Key.Comment });
+                                state = "updated";
+                            }
+                            else
+                            {
+                                state = "FAILED (already exists with text '" + current.Text + "'; pass overwrite=true to update it)";
+                                failed = true;
+                            }
                         }
                         else
                         {
-                            toInsert.Add(new LabelEntry { Id = item.Key.LabelId, Text = item.Value, Comment = item.Key.Comment });
+                            toWrite.Add(new LabelEntry { Id = item.Key.LabelId, Text = item.Value, Comment = item.Key.Comment });
                             state = "created";
                         }
-                        Outcome(outcome, item.Key.LabelId).Add(group.Key + " " + state + (state == "created" ? ": " + item.Value : ""));
+                        Outcome(outcome, item.Key.LabelId).Add(group.Key + " " + state + (state == "created" || state == "updated" ? ": " + item.Value : ""));
                     }
-                    if (toInsert.Count > 0) _labels.InsertMany(path, toInsert);
+                    if (toWrite.Count > 0) _labels.UpsertMany(path, toWrite);
                 }
                 catch (Exception ex)
                 {
@@ -209,8 +220,8 @@ namespace XppVsCode.Server.MetaModel
 
             foreach (var label in labels.Where(l => outcome.ContainsKey(l.LabelId ?? "")))
                 lines.Add("@" + labelFileId + ":" + label.LabelId + " - " + string.Join("; ", outcome[label.LabelId]));
-            int created = outcome.Values.SelectMany(v => v).Count(s => s.Contains(" created"));
-            lines.Insert(0, (failed ? "Some labels failed. " : "") + "Labels in " + labelFileId + ": " + created + " text(s) written, "
+            int written = outcome.Values.SelectMany(v => v).Count(s => s.Contains(" created") || s.Contains(" updated"));
+            lines.Insert(0, (failed ? "Some labels failed. " : "") + "Labels in " + labelFileId + ": " + written + " text(s) written, "
                 + perLanguage.Count + " label file(s) touched.");
             return new MetaModelResult { Success = !failed, Message = string.Join("\n", lines) };
         }
