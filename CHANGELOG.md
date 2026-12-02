@@ -4,6 +4,11 @@ Release notes of F&O Studio for VS Code. They are generated from the "What's new
 
 ## 0.18
 
+### 0.18.6
+
+**MCP server restarts and refreshes tool schemas automatically on extension upgrade.**
+- `McpStdioServerDefinition.version` now uses the installed extension version (and executable path) instead of a fixed `0.1.0`, so VS Code automatically restarts the F&O Studio MCP server and refreshes tool schemas after an upgrade instead of keeping an older cached server running. The server also reports its real build version in `initialize.serverInfo.version`.
+
 ### 0.18.5
 
 **`xpp_create_label` can update existing labels and translations.**

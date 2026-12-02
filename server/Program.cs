@@ -10,7 +10,19 @@ namespace XppVsCode.Server
 {
     internal static class Program
     {
-        public const string Version = "0.1.0";
+        public static readonly string Version = ReadVersion();
+
+        private static string ReadVersion()
+        {
+            var info = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+            if (!string.IsNullOrWhiteSpace(info))
+            {
+                int plus = info.IndexOf('+');
+                return plus > 0 ? info.Substring(0, plus) : info;
+            }
+            var v = typeof(Program).Assembly.GetName().Version;
+            return v != null ? v.ToString(3) : "0.1.0";
+        }
 
         private static int Main(string[] args)
         {

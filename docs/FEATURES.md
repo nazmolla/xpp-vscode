@@ -12,6 +12,9 @@ Documentation for every feature, with end-to-end scenarios: [nazmolla.github.io/
 
 ## What's new in 0.18
 
+**0.18.6: MCP server restarts and refreshes tool schemas automatically on extension upgrade.**
+- `McpStdioServerDefinition.version` now uses the installed extension version (and executable path) instead of a fixed `0.1.0`, so VS Code automatically restarts the F&O Studio MCP server and refreshes tool schemas after an upgrade instead of keeping an older cached server running. The server also reports its real build version in `initialize.serverInfo.version`.
+
 **0.18.5: `xpp_create_label` can update existing labels and translations.**
 - `xpp_create_label` now accepts `overwrite: true` to update existing label texts and comments in place (in one read/write per language file via `LabelStore.UpsertMany`, preserving ID sort order and untouched comments) instead of failing on existing label IDs. When `overwrite` is omitted (`false`), the error message tells the agent to pass `overwrite=true`, and the tool and system prompt instruct agents never to edit `.label.txt` files directly.
 
