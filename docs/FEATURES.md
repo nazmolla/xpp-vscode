@@ -12,6 +12,10 @@ Documentation for every feature, with end-to-end scenarios: [nazmolla.github.io/
 
 ## What's new in 0.18
 
+**0.18.8: SSRS RDL bare label detection and auto-normalization (`=Labels!@...`).**
+- `xpp_set_report_design` automatically normalizes bare D365FO label IDs (`@SYS...`, `@File:Id`) inside `<TextRun><Value>` to `=Labels!@...` so `reportsc` compiles them as localized label expressions instead of literal strings.
+- `xpp_get_report_design` and `xpp_render_report` now warn on bare label IDs in existing RDL designs and render them literally in local preview (matching D365FO SSRS instead of masking the issue).
+
 **0.18.7: Existing Copilot chat sessions pick up upgraded MCP server binaries automatically.**
 - F&O Studio now launches the MCP server through a stable, non-versioned path (`%LOCALAPPDATA%\FnOStudio\mcp\current\XppVsCode.Server.exe`, a directory junction updated on activation to the active extension's `server\bin`). Long-lived Copilot chat sessions that pin the MCP command path now automatically run the latest server after an extension upgrade instead of staying stuck on an older extension folder.
 

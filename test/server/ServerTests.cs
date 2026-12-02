@@ -118,6 +118,34 @@ namespace XppVsCode.Server.Tests
                 if (System.IO.File.Exists(file)) System.IO.File.Delete(file);
             }
         }
+
+        [Fact]
+        public void RdlBareLabelsWarnAndNormalizeToLabelsExpression()
+        {
+            const string rdl = "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
+                + "<Report xmlns=\"http://schemas.microsoft.com/sqlserver/reporting/2016/01/reportdefinition\">"
+                + "<ReportSections><ReportSection><Body><Height>2in</Height><ReportItems>"
+                + "<Textbox Name=\"Tb1\"><Paragraphs><Paragraph><TextRuns><TextRun><Value>@SYS1996</Value></TextRun></TextRuns></Paragraph></Paragraphs></Textbox>"
+                + "<Textbox Name=\"Tb2\"><Paragraphs><Paragraph><TextRuns><TextRun><Value>@MyFile:MyCaption</Value></TextRun></TextRuns></Paragraph></Paragraphs></Textbox>"
+                + "<Textbox Name=\"Tb3\"><Paragraphs><Paragraph><TextRuns><TextRun><Value>=Labels!@SYS809</Value></TextRun></TextRuns></Paragraph></Paragraphs></Textbox>"
+                + "<Textbox Name=\"Tb4\"><Paragraphs><Paragraph><TextRuns><TextRun><Value>user@example.com</Value></TextRun></TextRuns></Paragraph></Paragraphs></Textbox>"
+                + "</ReportItems></Body><Width>7.5in</Width><Page><PageHeight>11in</PageHeight><PageWidth>8.5in</PageWidth>"
+                + "<LeftMargin>0.5in</LeftMargin><RightMargin>0.5in</RightMargin></Page></ReportSection></ReportSections></Report>";
+
+            var doc = XppVsCode.Server.Host.Reports.RdlPreview.Parse(rdl, out string problem);
+            Assert.Null(problem);
+            var before = XppVsCode.Server.Host.Reports.RdlPreview.Check(doc);
+            Assert.Contains(before, w => w.Contains("Tb1") && w.Contains("@SYS1996") && w.Contains("=Labels!@SYS1996"));
+            Assert.Contains(before, w => w.Contains("Tb2") && w.Contains("@MyFile:MyCaption") && w.Contains("=Labels!@MyFile:MyCaption"));
+            Assert.DoesNotContain(before, w => w.Contains("Tb3") || w.Contains("Tb4"));
+
+            int fixedCount = XppVsCode.Server.Host.Reports.RdlPreview.NormalizeBareLabels(doc);
+            Assert.Equal(2, fixedCount);
+            Assert.DoesNotContain(XppVsCode.Server.Host.Reports.RdlPreview.Check(doc), w => w.Contains("bare label"));
+            Assert.Contains("<Value>=Labels!@SYS1996</Value>", doc.ToString());
+            Assert.Contains("<Value>=Labels!@MyFile:MyCaption</Value>", doc.ToString());
+            Assert.Contains("<Value>user@example.com</Value>", doc.ToString());
+        }
     }
 
     public class TypedFormMetadataTests

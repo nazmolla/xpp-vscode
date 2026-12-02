@@ -614,7 +614,8 @@ RDP (Report Data Provider) pattern. Choose:
   (pass dataSource='DPClass.TmpTable' or the AOT query name, fromAutoDesign='AutoDesign', designName='Report',
   title='@File:Id') instead of writing RDL from scratch — Microsoft's generator adds all AX_* parameters, the
   standard D365FO report header (title, company name, page numbers, run timestamp) and styled table; then read
-  the generated RDL with xpp_get_report_design, adjust widths/totals if needed, check with xpp_render_report,
+  the generated RDL with xpp_get_report_design, adjust widths/totals if needed (always use '=Labels!@File:Id'
+  or '=Labels!@SYS...' in RDL <Value> — bare '@...' prints literally in D365FO SSRS), check with xpp_render_report,
   and list remaining steps (build, deploy, security, menu, print management setup).
 
 == FULL GUIDE (ON DEMAND) ==

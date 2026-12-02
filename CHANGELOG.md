@@ -4,6 +4,12 @@ Release notes of F&O Studio for VS Code. They are generated from the "What's new
 
 ## 0.18
 
+### 0.18.8
+
+**SSRS RDL bare label detection and auto-normalization (`=Labels!@...`).**
+- `xpp_set_report_design` automatically normalizes bare D365FO label IDs (`@SYS...`, `@File:Id`) inside `<TextRun><Value>` to `=Labels!@...` so `reportsc` compiles them as localized label expressions instead of literal strings.
+- `xpp_get_report_design` and `xpp_render_report` now warn on bare label IDs in existing RDL designs and render them literally in local preview (matching D365FO SSRS instead of masking the issue).
+
 ### 0.18.7
 
 **Existing Copilot chat sessions pick up upgraded MCP server binaries automatically.**

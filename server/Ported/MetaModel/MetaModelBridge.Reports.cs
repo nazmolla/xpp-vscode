@@ -165,11 +165,16 @@ namespace XppVsCode.Server.MetaModel
             }
             if (!(design is AxReportPrecisionDesign precision))
                 return json.Serialize(Failure("Design '" + design.Name + "' is an auto design; its layout is generated. Save the RDL under a new design name."));
-            precision.Text = rdl.TrimStart('\uFEFF');
+            int normalizedLabels = RdlPreview.NormalizeBareLabels(doc);
+            precision.Text = normalizedLabels > 0
+                ? (doc.Declaration != null ? doc.Declaration + Environment.NewLine + doc.ToString(SaveOptions.DisableFormatting) : doc.ToString(SaveOptions.DisableFormatting))
+                : rdl.TrimStart('\uFEFF');
             int images = ImportEmbeddedImages(report, doc);
 
             string saved = SaveElement(json, "AxReport", report, model,
-                (created ? "Created precision design " : "Saved precision design ") + report.Name + "." + designName + (images > 0 ? " (" + images + " embedded image(s))" : "") + ".");
+                (created ? "Created precision design " : "Saved precision design ") + report.Name + "." + designName
+                + (images > 0 ? " (" + images + " embedded image(s))" : "")
+                + (normalizedLabels > 0 ? " (normalized " + normalizedLabels + " bare label(s) in <Value> to =Labels!@...)" : "") + ".");
             var result = json.Deserialize<Dictionary<string, object>>(saved);
             if (result.TryGetValue("success", out object ok) && ok is bool success && success)
             {

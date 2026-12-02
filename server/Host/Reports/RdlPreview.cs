@@ -339,7 +339,37 @@ namespace XppVsCode.Server.Host.Reports
                 if (item.X + item.Width > page.LeftMargin + page.BodyWidth + 0.01)
                     warnings.Add(string.Format(CultureInfo.InvariantCulture, "{0} '{1}' ends {2:0.##} mm right of the body's edge.",
                         item.Type, item.Name, item.X + item.Width - page.LeftMargin - page.BodyWidth));
+
+            foreach (var val in doc.Descendants().Where(e => e.Name.LocalName == "Value" && e.Parent?.Name.LocalName == "TextRun" && !e.HasElements))
+            {
+                string trimmed = val.Value.Trim();
+                if (BareLabelId.IsMatch(trimmed))
+                {
+                    string tbName = val.Ancestors().FirstOrDefault(a => a.Name.LocalName == "Textbox")?.Attribute("Name")?.Value;
+                    warnings.Add((string.IsNullOrEmpty(tbName) ? "A Textbox" : "Textbox '" + tbName + "'")
+                        + " has bare label '" + trimmed + "' in <Value>: D365FO SSRS prints this literally; use '=Labels!" + trimmed + "' instead.");
+                }
+            }
             return warnings;
+        }
+
+        private static readonly Regex BareLabelId = new Regex(@"^@(?:[A-Za-z][A-Za-z0-9_]*:[A-Za-z0-9_]+|[A-Za-z]{2,4}\d+)$", RegexOptions.Compiled);
+
+        /// <summary>Prefixes bare D365FO label IDs in TextRun &lt;Value&gt; elements with '=Labels!' so reportsc resolves them.</summary>
+        public static int NormalizeBareLabels(XDocument doc)
+        {
+            if (doc?.Root == null) return 0;
+            int count = 0;
+            foreach (var val in doc.Root.Descendants().Where(e => e.Name.LocalName == "Value" && e.Parent?.Name.LocalName == "TextRun" && !e.HasElements))
+            {
+                string trimmed = val.Value.Trim();
+                if (BareLabelId.IsMatch(trimmed))
+                {
+                    val.Value = "=Labels!" + trimmed;
+                    count++;
+                }
+            }
+            return count;
         }
 
         // ── preparing a renderable report ──
@@ -577,9 +607,6 @@ End Function
             {
                 string before = e.Value;
                 string after = RewriteExpression(before, label, unsupported);
-                // A plain label reference as literal text (no expression) is resolved too, as the AOS does.
-                if (e.Name.LocalName == "Value" && !after.StartsWith("=") && Regex.IsMatch(after, @"^@[A-Za-z]\w*(:\w+)?$"))
-                    after = label(after) ?? after;
                 if (before != after) e.Value = after;
             }
             if (unsupported.Count > 0)

@@ -2190,7 +2190,7 @@
           },
           "rdl": {
             "type": "string",
-            "description": "The complete RDL document (<Report xmlns=\"http://schemas.microsoft.com/sqlserver/reporting/2016/01/reportdefinition\">...)."
+            "description": "The complete RDL document (<Report xmlns=\"http://schemas.microsoft.com/sqlserver/reporting/2016/01/reportdefinition\">...). In <TextRun><Value>, always prefix label references with '=Labels!' (e.g. =Labels!@SYS809, =Labels!@MyFile:MyId); bare @LabelId prints literally in D365FO SSRS."
           },
           "duplicateOf": {
             "type": "string",
