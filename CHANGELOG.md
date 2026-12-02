@@ -4,6 +4,11 @@ Release notes of F&O Studio for VS Code. They are generated from the "What's new
 
 ## 0.18
 
+### 0.18.7
+
+**Existing Copilot chat sessions pick up upgraded MCP server binaries automatically.**
+- F&O Studio now launches the MCP server through a stable, non-versioned path (`%LOCALAPPDATA%\FnOStudio\mcp\current\XppVsCode.Server.exe`, a directory junction updated on activation to the active extension's `server\bin`). Long-lived Copilot chat sessions that pin the MCP command path now automatically run the latest server after an extension upgrade instead of staying stuck on an older extension folder.
+
 ### 0.18.6
 
 **MCP server restarts and refreshes tool schemas automatically on extension upgrade.**

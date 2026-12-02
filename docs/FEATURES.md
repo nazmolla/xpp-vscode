@@ -12,6 +12,9 @@ Documentation for every feature, with end-to-end scenarios: [nazmolla.github.io/
 
 ## What's new in 0.18
 
+**0.18.7: Existing Copilot chat sessions pick up upgraded MCP server binaries automatically.**
+- F&O Studio now launches the MCP server through a stable, non-versioned path (`%LOCALAPPDATA%\FnOStudio\mcp\current\XppVsCode.Server.exe`, a directory junction updated on activation to the active extension's `server\bin`). Long-lived Copilot chat sessions that pin the MCP command path now automatically run the latest server after an extension upgrade instead of staying stuck on an older extension folder.
+
 **0.18.6: MCP server restarts and refreshes tool schemas automatically on extension upgrade.**
 - `McpStdioServerDefinition.version` now uses the installed extension version (and executable path) instead of a fixed `0.1.0`, so VS Code automatically restarts the F&O Studio MCP server and refreshes tool schemas after an upgrade instead of keeping an older cached server running. The server also reports its real build version in `initialize.serverInfo.version`.
 
