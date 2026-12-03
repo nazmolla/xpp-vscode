@@ -194,6 +194,24 @@ test('New Configuration copies the environment with its own custom folder and ru
     });
 });
 
+test('runtime links: reference folders with the same name both get a link; a failed link leaves nothing behind', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fno-core-links-'));
+    try {
+        const one = path.join(root, 'A', 'Packages'), two = path.join(root, 'B', 'Packages'), bin = path.join(root, 'bin'), custom = path.join(root, 'Custom');
+        for (const d of [one, two, bin, custom]) fs.mkdirSync(d, { recursive: true });
+        const links = await core.createRuntimeLinks(path.join(root, 'Links'), [one, two], custom, bin);
+        assert.equal(fs.realpathSync(path.join(links, 'Packages')), fs.realpathSync(one));
+        assert.equal(fs.realpathSync(path.join(links, 'Packages_2')), fs.realpathSync(two));
+        assert.equal(fs.realpathSync(path.join(links, 'ZZZZ__Custom')), fs.realpathSync(custom));
+
+        await assert.rejects(core.createRuntimeLinks(path.join(root, 'Broken'), [one], custom, path.join(root, 'missing\u0000')));
+        assert.equal(fs.existsSync(path.join(root, 'Broken')), false);
+        assert.ok(fs.existsSync(path.join(one)));
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
+
 test('deployed versus built', () => {
     assert.equal(core.deployStaleness(undefined), undefined);
     assert.equal(core.deployStaleness({ deployedAt: 5 }), undefined);

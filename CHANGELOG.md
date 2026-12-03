@@ -4,6 +4,19 @@ Release notes of F&O Studio for VS Code. They are generated from the "What's new
 
 ## 0.19
 
+### 0.19.1
+
+**Fixes to the BI tools' output (semantic model, row-level security, starter views, reconciliation) and to deploy, MCP launch and configuration handling.** Generated TMDL and SQL are now tested with Microsoft's own TMDL and T-SQL parsers.
+- **Row-level security (security fix):** the 0.19.0 Fabric SQL predicate didn't filter on the requested roles, so any enabled user whose role assignment had no company restriction (for example System user) could see every company. Access now requires an enabled, currently valid assignment of a requested role (or of a role that contains it), with no organization restriction or restricted to that company (`SECURITYUSERROLECONDITION`, the rule standard F&O code uses). Baseline roles get a warning, and the script is valid T-SQL that can be re-run. Regenerate any 0.19.0 RLS script.
+- **Power BI roles:** `xpp_draft_bi_security` now also generates the hidden `Security User Company` bridge table and its SQL view, and each role filters every per-company table by the companies of that role. Pass the same tables, `language` and `mode` as the semantic model; *Draft BI Row-Level Security…* can save the files into the model folder. Object-level security isn't generated.
+- **Semantic model:** relationships refer to the columns' business names, so the model loads. A target that isn't unique (a per-company natural key) is many-to-many, composite and fixed-value relations are emitted inactive on their first field, and a second filter path is inactive; the summary lists them. No `relationships.tmdl` file when there are none, no enum import tables in a Direct Lake model, RecId is the only key column, and the columns relations use are always included.
+- **Starter entity views (`xpp_plan_fabric_link`):** joins come from the entity's data source relations, with `DATAAREAID` between per-company tables, exists joins as `EXISTS`, every mapped field, and quoted names. A join that can't be resolved is `ON 1 = 0` with a TODO instead of a row-multiplying `ON 1 = 1`.
+- **Reconciliation:** a query that returns NULL or no rows fails the check instead of counting as 0, more than 50 checks are refused instead of silently cut, cancelling stops the run, and the confirmation lists every query.
+- **Data dictionary and ERD:** the primary key of a per-company table includes `DataAreaId`. *Copy SQL Join* joins `DATAAREAID` only between per-company tables and filters a `@dataAreaId` variable instead of `'usmf'`.
+- **Faster:** describing tables is about twice as fast (enums, types and extensions are read once per request).
+- **`xpp_deploy`:** the confirmation now describes what runs: on a local AOS, a full SyncEngine sync and no upload; the packages actually chosen. `syncOnly` with `dbSync: "None"` is refused instead of running a module sync.
+- **Other fixes:** VS Code Insiders gets its own MCP server junction (it no longer flips Stable's), a configuration file read mid-write no longer stops F&O Studio from noticing later changes, report parameters are no longer shared between datasets of different data providers, saved TMDL file paths can't leave the chosen folder, an agent's project choice survives a reload, runtime links of reference folders with the same name no longer collide, and the label conflict message says when only the comment differs.
+
 ### 0.19.0
 
 **BI, Analytics & Microsoft Fabric / Synapse Link suite (6 new MCP tools, `xpp_reconcile_data`, UI commands, and the `F&O BI & Fabric Analyst` agent).**

@@ -9,10 +9,11 @@ import { findActiveProject, projectStateFilePath } from './project';
 const RulesFile = '.xpp/agent-rules.md';
 
 /**
- * Resolves a stable, non-versioned executable path (%LOCALAPPDATA%\FnOStudio\mcp\current\XppVsCode.Server.exe)
+ * Resolves a stable, non-versioned executable path (%LOCALAPPDATA%\FnOStudio\mcp\current[-<install>]\XppVsCode.Server.exe)
  * via a directory junction to this extension's server/bin folder. Hosts that pin the MCP server command path
  * inside a chat session (such as Copilot Agent Host) then automatically pick up upgraded server binaries
- * without requiring a new chat session.
+ * without requiring a new chat session. One junction per VS Code installation (Stable, Insiders, portable each have
+ * their own extensions folder and may run different extension versions).
  */
 async function resolveStableServerExe(context: vscode.ExtensionContext, log: vscode.OutputChannel): Promise<{ exe: string; realBin: string }> {
     const realBin = context.asAbsolutePath('server/bin');
@@ -22,22 +23,29 @@ async function resolveStableServerExe(context: vscode.ExtensionContext, log: vsc
     }
     try {
         const mcpDir = path.join(process.env.LOCALAPPDATA || os.tmpdir(), 'FnOStudio', 'mcp');
-        const linkPath = path.join(mcpDir, 'current');
+        // VS Code Stable keeps the name chats have pinned since 0.18.7; Insiders and other builds get their own junction.
+        const install = vscode.env.uriScheme === 'vscode' ? '' : '-' + createHash('sha256').update(path.dirname(context.extensionPath).toLowerCase()).digest('hex').slice(0, 10);
+        const linkPath = path.join(mcpDir, `current${install}`);
         await fs.mkdir(mcpDir, { recursive: true });
-        const normalizedTarget = path.resolve(realBin).toLowerCase();
-        let needsLink = true;
-        try {
-            const existing = await fs.readlink(linkPath);
-            if (path.resolve(existing).toLowerCase() === normalizedTarget) {
-                needsLink = false;
+        const pointsHere = async () => {
+            const existing = await fs.readlink(linkPath).catch(() => undefined);
+            return !!existing && path.resolve(existing).toLowerCase() === path.resolve(realBin).toLowerCase();
+        };
+        if (!await pointsHere()) {
+            // Build the new junction aside, then swap it in: the stable path is missing only between rmdir and rename.
+            const temp = `${linkPath}.${process.pid}.${Date.now()}`;
+            await fs.symlink(realBin, temp, 'junction');
+            try {
+                // rmdir removes only the junction itself, never its target contents.
+                await fs.rmdir(linkPath).catch(() => fs.unlink(linkPath).catch(() => undefined));
+                await fs.rename(temp, linkPath);
+            } catch (err) {
+                await fs.rmdir(temp).catch(() => undefined);
+                // Another window of this installation swapped it at the same time.
+                if (!await pointsHere()) {
+                    throw err;
+                }
             }
-        } catch {
-            // Link does not exist yet or is not a symlink/junction.
-        }
-        if (needsLink) {
-            // rmdir removes only the junction itself, never its target contents.
-            await fs.rmdir(linkPath).catch(() => fs.unlink(linkPath).catch(() => undefined));
-            await fs.symlink(realBin, linkPath, 'junction');
         }
         return { exe: path.join(linkPath, 'XppVsCode.Server.exe'), realBin };
     } catch (err) {

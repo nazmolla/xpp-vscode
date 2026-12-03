@@ -104,10 +104,10 @@ async function run() {
     });
 
     await check('Draft BI Row-Level Security', async () => {
-        await withPrompts(['Both'], ['CustCollectionsAgent', 'CustTable'], () =>
+        await withPrompts(['Both', 'Direct Lake', 'Open summary only'], ['SalesClerk', 'CustTable', 'en-US'], () =>
             vscode.commands.executeCommand('xpp.draftBiSecurity'));
         const text = vscode.window.activeTextEditor?.document.getText() ?? '';
-        if (!text.includes('role CustCollectionsAgent') || !text.includes('CREATE SECURITY POLICY')) {
+        if (!text.includes('role SalesClerk') || !text.includes('CREATE SECURITY POLICY') || !text.includes("N'SalesClerk'")) {
             throw new Error('Unexpected RLS output: ' + text.slice(0, 200));
         }
         return `${text.length} chars`;

@@ -150,28 +150,24 @@ export class PacCommands {
         output.appendLine('Database synchronized.');
     }
 
-    /** Non-interactive deploy and/or database sync for the xpp_deploy agent tool (after user confirmation). */
-    async deployForAgent(input: DeployToolInput, deployState: DeployState, token?: vscode.CancellationToken): Promise<string> {
-        const started = Date.now();
+    /**
+     * What xpp_deploy will do for this input, resolved the same way the run resolves it, so the confirmation the user
+     * approves describes exactly what runs. Throws when the input can't run.
+     */
+    async planForAgent(input: DeployToolInput): Promise<AgentDeployPlan> {
         const env = await readActiveEnvironment();
         const sync: DbSync = normalizeDbSync(input.dbSync ?? 'Module') ?? 'Module';
-        const output = this.output();
-        const lines: string[] = [];
-        const logLine = (line: string) => { lines.push(line); output.appendLine(line); };
-
-        if (env.local) {
-            if (input.syncOnly || sync !== 'None') {
-                await this.syncLocalDatabase(env);
-                return 'Local AOS environment: packages run directly from disk after xpp_build; local database synchronized with SyncEngine.';
-            }
-            return 'Local AOS environment: packages run directly from disk once built with xpp_build (no cloud upload needed).';
+        if (input.syncOnly && sync === 'None') {
+            throw new Error('syncOnly needs dbSync "Module" or "Full".');
         }
-
+        if (env.local) {
+            // A local AOS runs packages from disk; its database sync is always SyncEngine's full sync.
+            return { env, kind: input.syncOnly || sync !== 'None' ? 'localSync' : 'localNothing', sync, packages: [], modules: [] };
+        }
         const project = await readProject().catch(() => undefined);
         const requested = (input.models ?? []).map(m => m.trim()).filter(Boolean);
-
         if (input.syncOnly) {
-            const mode: 'Full' | 'Module' = sync === 'Full' ? 'Full' : 'Module';
+            const mode: DbSync = sync === 'Full' ? 'Full' : 'Module';
             let modules: string[] = [];
             if (mode === 'Module') {
                 const rawNames = requested.length ? requested : (project?.model ? [project.model] : []);
@@ -184,6 +180,68 @@ export class PacCommands {
                 }
                 modules = [...resolved];
             }
+            return { env, kind: 'udeSync', sync: mode, packages: [], modules };
+        }
+        return { env, kind: 'udeDeploy', sync, packages: await this.selectPackages(env, project, requested), modules: [], project };
+    }
+
+    private async selectPackages(env: XppEnvironment, project: Awaited<ReturnType<typeof readProject>> | undefined, requested: string[]): Promise<DeployPackage[]> {
+        const built = await builtPackages(env.modelStoreFolder);
+        if (!built.length) {
+            throw new Error(`Nothing to deploy: no package in ${env.modelStoreFolder} has been built yet. Run xpp_build first.`);
+        }
+        if (requested.length) {
+            const wantedNames = new Set<string>();
+            for (const name of requested) {
+                wantedNames.add((await packageOf(env.modelStoreFolder, name)).toLowerCase());
+                wantedNames.add(name.toLowerCase());
+            }
+            const packages = built.filter(p => wantedNames.has(p.name.toLowerCase()));
+            if (!packages.length) {
+                throw new Error(`Requested model/package (${requested.join(', ')}) has not been built in ${env.modelStoreFolder}. Built packages: ${built.map(b => b.name).join(', ')}. Run xpp_build first.`);
+            }
+            // Check if any requested model resolved to an unbuilt package.
+            for (const name of requested.filter(n => !packages.some(p => p.name.toLowerCase() === n.toLowerCase()))) {
+                const pkgName = await packageOf(env.modelStoreFolder, name);
+                if (!packages.some(p => p.name.toLowerCase() === pkgName.toLowerCase())) {
+                    throw new Error(`Package '${pkgName}' (for model '${name}') has not been built yet. Run xpp_build on '${name}' first.`);
+                }
+            }
+            return packages;
+        }
+        if (project?.model) {
+            const projectPackage = (await packageOf(env.modelStoreFolder, project.model)).toLowerCase();
+            const packages = built.filter(p => p.name.toLowerCase() === projectPackage);
+            if (!packages.length) {
+                throw new Error(`Package '${projectPackage}' (for active project model '${project.model}') has not been built yet. Run xpp_build first.`);
+            }
+            return packages;
+        }
+        if (built.length === 1) {
+            return built;
+        }
+        throw new Error(`Multiple built packages exist (${built.map(b => b.name).join(', ')}) and no D365FO project is active. Pass models=[...] to specify which to deploy.`);
+    }
+
+    /** Non-interactive deploy and/or database sync for the xpp_deploy agent tool (after user confirmation of the same plan). */
+    async deployForAgent(input: DeployToolInput, deployState: DeployState, token?: vscode.CancellationToken): Promise<string> {
+        const started = Date.now();
+        const plan = await this.planForAgent(input);
+        const { env, sync } = plan;
+        const output = this.output();
+        const logLine = (line: string) => output.appendLine(line);
+
+        if (plan.kind === 'localSync') {
+            await this.syncLocalDatabase(env);
+            return 'Local AOS environment: packages run directly from disk after xpp_build; local database fully synchronized with SyncEngine (fullall).';
+        }
+        if (plan.kind === 'localNothing') {
+            return 'Local AOS environment: packages run directly from disk once built with xpp_build (no cloud upload needed).';
+        }
+
+        if (plan.kind === 'udeSync') {
+            const mode = sync === 'Full' ? 'Full' : 'Module';
+            const modules = plan.modules;
             const target = selectedEnvironmentUrl() ?? 'the selected unified developer environment';
             logLine(`Synchronizing database on ${target} (${mode}${modules.length ? `: ${modules.join(', ')}` : ''})…`);
             await vscode.window.withProgress(
@@ -195,42 +253,8 @@ export class PacCommands {
             return summary;
         }
 
-        const built = await builtPackages(env.modelStoreFolder);
-        if (!built.length) {
-            throw new Error(`Nothing to deploy: no package in ${env.modelStoreFolder} has been built yet. Run xpp_build first.`);
-        }
-
-        let packages: DeployPackage[];
-        if (requested.length) {
-            const wantedNames = new Set<string>();
-            for (const name of requested) {
-                wantedNames.add((await packageOf(env.modelStoreFolder, name)).toLowerCase());
-                wantedNames.add(name.toLowerCase());
-            }
-            packages = built.filter(p => wantedNames.has(p.name.toLowerCase()));
-            const missing = requested.filter(name => !packages.some(p => p.name.toLowerCase() === name.toLowerCase()));
-            if (!packages.length) {
-                throw new Error(`Requested model/package (${requested.join(', ')}) has not been built in ${env.modelStoreFolder}. Built packages: ${built.map(b => b.name).join(', ')}. Run xpp_build first.`);
-            }
-            // Check if any requested model resolved to an unbuilt package.
-            for (const name of missing) {
-                const pkgName = await packageOf(env.modelStoreFolder, name);
-                if (!packages.some(p => p.name.toLowerCase() === pkgName.toLowerCase())) {
-                    throw new Error(`Package '${pkgName}' (for model '${name}') has not been built yet. Run xpp_build on '${name}' first.`);
-                }
-            }
-        } else if (project?.model) {
-            const projectPackage = (await packageOf(env.modelStoreFolder, project.model)).toLowerCase();
-            packages = built.filter(p => p.name.toLowerCase() === projectPackage);
-            if (!packages.length) {
-                throw new Error(`Package '${projectPackage}' (for active project model '${project.model}') has not been built yet. Run xpp_build first.`);
-            }
-        } else if (built.length === 1) {
-            packages = built;
-        } else {
-            throw new Error(`Multiple built packages exist (${built.map(b => b.name).join(', ')}) and no D365FO project is active. Pass models=[...] to specify which to deploy.`);
-        }
-
+        const packages = plan.packages;
+        const project = plan.project;
         const projectPackageName = project?.model ? (await packageOf(env.modelStoreFolder, project.model)).toLowerCase() : undefined;
         const projectPackageFolder = project ? packages.find(p => p.name.toLowerCase() === projectPackageName)?.folder : undefined;
         const target = selectedEnvironmentUrl() ?? 'the selected unified developer environment';
@@ -377,28 +401,56 @@ export interface DeployToolInput {
     syncOnly?: boolean;
 }
 
+export interface AgentDeployPlan {
+    env: XppEnvironment;
+    kind: 'localSync' | 'localNothing' | 'udeSync' | 'udeDeploy';
+    sync: DbSync;
+    packages: DeployPackage[];
+    modules: string[];
+    project?: Awaited<ReturnType<typeof readProject>>;
+}
+
+/** The confirmation of an xpp_deploy call: describes the resolved plan, or nothing to confirm when nothing will run. */
+export function describeDeployPlan(plan: AgentDeployPlan, target: string): { invocationMessage: string; confirmationMessages?: { title: string; message: string } } {
+    switch (plan.kind) {
+        case 'localNothing':
+            return { invocationMessage: 'Local AOS environment: nothing to deploy' };
+        case 'localSync':
+            return {
+                invocationMessage: 'Synchronizing the local database (SyncEngine full sync)',
+                confirmationMessages: {
+                    title: 'Synchronize the local D365FO database',
+                    message: `This is a local AOS environment: nothing is uploaded. Run a full database synchronization (SyncEngine -syncmode=fullall) of ${plan.env.businessDatabaseName ?? 'AxDB'}? It needs VS Code running as administrator.`,
+                },
+            };
+        case 'udeSync': {
+            const scope = plan.sync === 'Full' ? 'all modules' : plan.modules.join(', ');
+            return {
+                invocationMessage: `Synchronizing database (${plan.sync}: ${scope}) on ${target}`,
+                confirmationMessages: { title: 'Synchronize D365FO database on the environment', message: `Run ${plan.sync} database synchronization of ${scope} on ${target}?` },
+            };
+        }
+        case 'udeDeploy': {
+            const names = plan.packages.map(p => p.name).join(', ');
+            return {
+                invocationMessage: `Deploying ${names} to ${target} (database sync: ${plan.sync})`,
+                confirmationMessages: { title: 'Deploy X++ package(s) to the environment', message: `Upload the locally built package(s) ${names} to ${target} and run database sync '${plan.sync}'?` },
+            };
+        }
+    }
+}
+
 /** xpp_deploy: deploys locally built custom packages and/or synchronizes the database on the connected unified developer environment. */
 export function registerDeployTool(context: vscode.ExtensionContext, pac: PacCommands, deployState: DeployState): void {
     context.subscriptions.push(vscode.lm.registerTool<DeployToolInput>('xpp_deploy', {
-        prepareInvocation: options => {
+        prepareInvocation: async options => {
             const target = selectedEnvironmentUrl() ?? 'the connected unified developer environment';
-            const sync = options.input.dbSync ?? 'Module';
-            const scope = options.input.models?.length ? options.input.models.join(', ') : 'the active project\'s model';
-            return options.input.syncOnly
-                ? {
-                    invocationMessage: `Synchronizing database (${sync}${options.input.models?.length ? ': ' + scope : ''}) on ${target}`,
-                    confirmationMessages: {
-                        title: 'Synchronize D365FO database on the environment',
-                        message: `Run ${sync} database synchronization${sync === 'Full' ? '' : ` for ${scope}`} on ${target}?`,
-                    },
-                }
-                : {
-                    invocationMessage: `Deploying ${scope} to ${target} (database sync: ${sync})`,
-                    confirmationMessages: {
-                        title: 'Deploy X++ package(s) to the environment',
-                        message: `Upload locally built package(s) for ${scope} to ${target} and run database sync '${sync}'?`,
-                    },
-                };
+            try {
+                return describeDeployPlan(await pac.planForAgent(options.input ?? {}), target);
+            } catch (err) {
+                // Nothing runs: invoke reports the same error.
+                return { invocationMessage: `xpp_deploy can't run: ${(err as Error).message}` };
+            }
         },
         invoke: async (options, token) => {
             try {

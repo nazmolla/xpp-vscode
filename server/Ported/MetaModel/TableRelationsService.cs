@@ -91,6 +91,7 @@ namespace XppVsCode.Server.MetaModel
                     ["model"] = model,
                     ["isCustom"] = IsCustomModel(model),
                     ["tableGroup"] = table.TableGroup.ToString(),
+                    ["saveDataPerCompany"] = !string.Equals(table.SaveDataPerCompany.ToString(), "No", StringComparison.OrdinalIgnoreCase),
                     ["primaryIndex"] = primaryIndex,
                     ["primaryKey"] = key.Where(k => !string.IsNullOrEmpty(k)).ToList(),
                     ["fields"] = fields,

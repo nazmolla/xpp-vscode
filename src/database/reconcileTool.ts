@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { ReconcileCheck, reconcileMeasures } from '../core';
+import { MaxReconcileChecks, ReconcileCheck, reconcileMeasures } from '../core';
 import { withAbortSignal } from '../coreHost';
 import { DatabaseAccess } from './connection';
 import { DataService } from './dataService';
@@ -18,12 +18,15 @@ export function registerReconcileTool(context: vscode.ExtensionContext, access: 
     context.subscriptions.push(vscode.lm.registerTool<ReconcileToolInput>('xpp_reconcile_data', {
         prepareInvocation: options => {
             const checks = options.input.checks ?? [];
-            const preview = checks.slice(0, 5).map(c => `- **${c.name}** (target: ${c.expectedValue}): \`${c.fnoSql.replace(/\s+/g, ' ').slice(0, 120)}\``).join('\n');
+            // Every query is shown before it runs; more than the maximum are refused without running any.
+            const list = checks.slice(0, MaxReconcileChecks).map(c => `- **${c.name}** (target: ${c.expectedValue}):\n\n  \`\`\`sql\n  ${c.fnoSql.replace(/\s+/g, ' ')}\n  \`\`\``).join('\n');
             return {
                 invocationMessage: `Reconciling ${checks.length} measure(s) against F&O AxDB`,
                 confirmationMessages: {
                     title: `Run ${checks.length} read-only reconciliation query(ies) on AxDB`,
-                    message: new vscode.MarkdownString(`Every query runs read-only (SELECT only, rolled back).\n\n${preview}${checks.length > 5 ? `\n- … and ${checks.length - 5} more` : ''}`),
+                    message: new vscode.MarkdownString(checks.length > MaxReconcileChecks
+                        ? `${checks.length} checks is more than ${MaxReconcileChecks}: nothing will run.`
+                        : `Every query runs read-only (SELECT only, rolled back).\n\n${list}`),
                 },
             };
         },

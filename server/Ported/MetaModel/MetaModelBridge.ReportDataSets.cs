@@ -221,6 +221,14 @@ namespace XppVsCode.Server.MetaModel
             return match.Success ? match.Groups["source"].Value.Trim() : null;
         }
 
+        /// <summary>Data provider class (the part before the temporary table) or query of a dataset source.</summary>
+        private static string SourceKey(string dataSourceType, string source)
+        {
+            string s = (source ?? "").Trim();
+            if (string.Equals(dataSourceType, "ReportDataProvider", StringComparison.OrdinalIgnoreCase) && s.IndexOf('.') > 0) s = s.Substring(0, s.IndexOf('.'));
+            return (dataSourceType ?? "") + ":" + s;
+        }
+
         private static void SyncDataSetParameters(AxReport report, AxReportDataSet dataSet, string dataSourceType, string source, List<SchemaElement> parameters, bool removeStale)
         {
             // Parameters: the dataset's, each tied to a report parameter (framework AX_* ones hidden, as Visual Studio creates them).
@@ -252,12 +260,23 @@ namespace XppVsCode.Server.MetaModel
                 dsParameter.MultiValue = p.MultiValue;
                 bool isFramework = IsFrameworkParameter(p.Name);
                 string prefixed = dataSet.Name + "_" + p.Name;
-                var reportParameter = reportParameters.FirstOrDefault(r => string.Equals(r.Name, dsParameter.Parameter, StringComparison.OrdinalIgnoreCase))
-                    ?? reportParameters.FirstOrDefault(r => string.Equals(r.Name, p.Name, StringComparison.OrdinalIgnoreCase))
-                    ?? (!isFramework ? reportParameters.FirstOrDefault(r => string.Equals(r.Name, prefixed, StringComparison.OrdinalIgnoreCase)) : null);
+                // A report parameter another dataset uses is shared only between datasets of the same data provider class
+                // or query (as SalesInvoice's datasets share SalesInvoiceDP's); a same-named parameter of another source gets its own.
+                bool Shareable(AxReportParameter r) => isFramework || report.DataSets.Cast<AxReportDataSet>()
+                    .Where(d => d != dataSet && d.Parameters.Cast<AxReportDataSetParameter>().Any(x => string.Equals(x.Parameter, r.Name, StringComparison.OrdinalIgnoreCase)))
+                    .All(d => string.Equals(SourceKey(d.DataSourceType.ToString(), ExtractDataSetSource(d)), SourceKey(dataSourceType, source), StringComparison.OrdinalIgnoreCase));
+                var reportParameter = reportParameters.FirstOrDefault(r => string.Equals(r.Name, dsParameter.Parameter, StringComparison.OrdinalIgnoreCase) && Shareable(r))
+                    ?? reportParameters.FirstOrDefault(r => string.Equals(r.Name, p.Name, StringComparison.OrdinalIgnoreCase) && Shareable(r))
+                    ?? (!isFramework ? reportParameters.FirstOrDefault(r => string.Equals(r.Name, prefixed, StringComparison.OrdinalIgnoreCase) && Shareable(r)) : null);
                 if (reportParameter == null)
                 {
-                    reportParameter = new AxReportParameter { Name = isFramework || !reportParameters.Any(r => string.Equals(r.Name, p.Name, StringComparison.OrdinalIgnoreCase)) ? p.Name : prefixed };
+                    string name = p.Name;
+                    if (!isFramework && reportParameters.Any(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        name = prefixed;
+                        for (int i = 2; reportParameters.Any(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase)); i++) name = prefixed + i;
+                    }
+                    reportParameter = new AxReportParameter { Name = name };
                     if (string.Equals(p.Name, "AX_CompanyName", StringComparison.OrdinalIgnoreCase))
                         reportParameter.UserVisibility = Microsoft.Dynamics.AX.Metadata.Core.MetaModel.ParameterVisibility.Hidden;
                     else if (isFramework)

@@ -13,6 +13,9 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" PrivateAssets="all" />
+    <!-- Test-only: Microsoft's own TMDL and T-SQL parsers check what the BI generators emit. Never referenced by server/. -->
+    <PackageReference Include="Microsoft.AnalysisServices.retail.amd64" Version="19.84.1" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.SqlServer.TransactSql.ScriptDom" Version="161.9142.1" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>

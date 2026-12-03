@@ -9,9 +9,12 @@ interface ErdField { name: string; type?: string }
 interface ErdConstraint { kind: string; field?: string; relatedField?: string; value?: string }
 interface ErdRelation { name: string; relatedTable: string; cardinality?: string; relatedCardinality?: string; relationshipType?: string; constraints: ErdConstraint[] }
 interface ErdTable {
-    name: string; label?: string; model?: string; isCustom?: boolean; tableGroup?: string;
+    name: string; label?: string; model?: string; isCustom?: boolean; tableGroup?: string; saveDataPerCompany?: boolean;
     primaryKey: string[]; fields: ErdField[]; relations: ErdRelation[];
 }
+
+/** A drawn relation: `from.fields[i][0] = to.fields[i][1]`; `conditions` are its fixed-value constraints. */
+export interface ErdEdge { from: string; to: string; relation: string; cardinality?: string; relatedCardinality?: string; fields: [string, string][]; conditions?: string[] }
 
 export interface ErdOptions { depth: number; direction: ErdDirection; allFields: boolean }
 
@@ -117,7 +120,7 @@ export class ErdPanel {
         try {
             const data = await this.collect();
             this.mermaid = toMermaid(data.tables, data.edges, data.shownFields);
-            this.sqlJoin = toSqlJoin(this.table, data.edges);
+            this.sqlJoin = toSqlJoin(this.table, data.edges, name => this.details.get(name.toLowerCase())?.saveDataPerCompany);
             this.diagramTables = data.tables.map(t => t.name);
             this.last = { type: 'diagram', root: this.table, options: this.options, ...data };
             this.panel.webview.postMessage(this.last);
@@ -206,7 +209,7 @@ export class ErdPanel {
 
         const tables = [...levels.keys()].map(k => this.details.get(k)).filter((t): t is ErdTable => !!t);
         const inSet = new Map(tables.map(t => [t.name.toLowerCase(), t]));
-        const edges: { from: string; to: string; relation: string; cardinality?: string; relatedCardinality?: string; fields: [string, string][] }[] = [];
+        const edges: ErdEdge[] = [];
         for (const t of tables) {
             for (const r of t.relations) {
                 const target = inSet.get((r.relatedTable ?? '').toLowerCase());
@@ -216,6 +219,8 @@ export class ErdPanel {
                 edges.push({
                     from: t.name, to: target.name, relation: r.name, cardinality: r.cardinality, relatedCardinality: r.relatedCardinality,
                     fields: r.constraints.filter(c => c.field && c.relatedField).map(c => [c.field!, c.relatedField!] as [string, string]),
+                    conditions: r.constraints.filter(c => c.value !== undefined && (c.field || c.relatedField))
+                        .map(c => c.field ? `${t.name}.${c.field} = ${c.value}` : `${target.name}.${c.relatedField} = ${c.value}`),
                 });
             }
         }
@@ -300,8 +305,15 @@ function toMermaid(tables: { name: string; fields: ErdField[]; primaryKey: strin
     return lines.join('\n') + '\n';
 }
 
-function toSqlJoin(root: string, edges: { from: string; to: string; relation: string; fields: [string, string][] }[]): string {
-    const lines = [`SELECT TOP 100`, `    t0.*`, `FROM ${root} AS t0`];
+/**
+ * SELECT template joining the root table to the tables it relates to directly (AxDB physical names). Tables saved per
+ * company are joined on DATAAREAID too and filtered to one legal entity (@dataAreaId); global tables are not.
+ */
+export function toSqlJoin(root: string, edges: ErdEdge[], perCompany: (table: string) => boolean | undefined): string {
+    const anyPerCompany = perCompany(root) === true || edges.some(e => perCompany(e.from) === true || perCompany(e.to) === true);
+    const lines = anyPerCompany ? [`DECLARE @dataAreaId NVARCHAR(4) = N'usmf'; -- legal entity to look at`, ''] : [];
+    lines.push(`SELECT TOP 100`, `    t0.*`, `FROM ${sqlName(root)} AS t0`);
+    const rootPerCompany = perCompany(root) === true;
     const joined = new Set<string>([root.toLowerCase()]);
     let idx = 1;
     for (const e of edges) {
@@ -319,11 +331,29 @@ function toSqlJoin(root: string, edges: { from: string; to: string; relation: st
         }
         joined.add(target.toLowerCase());
         const alias = `t${idx++}`;
-        const on = e.fields.map(([f, rf]) => fromRoot ? `${alias}.${rf} = t0.${f}` : `${alias}.${f} = t0.${rf}`).join(' AND ');
-        lines.push(`LEFT JOIN ${target} AS ${alias} ON ${on} -- ${e.relation}`);
+        const on = e.fields.map(([f, rf]) => fromRoot ? `${alias}.${sqlName(rf)} = t0.${sqlName(f)}` : `${alias}.${sqlName(f)} = t0.${sqlName(rf)}`);
+        const targetPerCompany = perCompany(target);
+        if (targetPerCompany === true) {
+            on.push(rootPerCompany ? `${alias}.DATAAREAID = t0.DATAAREAID` : `${alias}.DATAAREAID = @dataAreaId`);
+        }
+        const notes = [e.relation];
+        if (targetPerCompany === undefined) {
+            notes.push('per-company unknown: add DATAAREAID if needed');
+        }
+        if (e.conditions?.length) {
+            notes.push(`conditional relation, also filter ${e.conditions.join(' AND ')}`);
+        }
+        lines.push(`-- ${notes.join('; ')}`, `LEFT JOIN ${sqlName(target)} AS ${alias} ON ${on.join(' AND ')}`);
     }
-    lines.push(`WHERE t0.DATAAREAID = 'usmf';`);
+    if (rootPerCompany) {
+        lines.push(`WHERE t0.DATAAREAID = @dataAreaId`);
+    }
+    lines[lines.length - 1] += ';';
     return lines.join('\n') + '\n';
+}
+
+function sqlName(name: string): string {
+    return `[${name.replace(/]/g, ']]')}]`;
 }
 
 /** The webview: layout in columns by level (incoming left, outgoing right), boxes and relation curves as SVG. */

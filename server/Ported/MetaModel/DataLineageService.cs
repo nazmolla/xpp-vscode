@@ -45,8 +45,70 @@ namespace XppVsCode.Server.MetaModel
             _relations = relations ?? throw new ArgumentNullException(nameof(relations));
         }
 
+        /// <summary>
+        /// Lookups cached while one request runs (a model's tables share EDTs, enums and extension lists; reading them
+        /// again for every field made a request take seconds per table). Dropped when the request ends, so nothing
+        /// outlives a metadata change.
+        /// </summary>
+        private sealed class RequestCache
+        {
+            public readonly Dictionary<string, AxEdt> Edts = new Dictionary<string, AxEdt>(StringComparer.OrdinalIgnoreCase);
+            public readonly Dictionary<string, AxEnum> Enums = new Dictionary<string, AxEnum>(StringComparer.OrdinalIgnoreCase);
+            public readonly Dictionary<string, Dictionary<string, object>> EnumDescriptions = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
+            public readonly Dictionary<string, string> Labels = new Dictionary<string, string>(StringComparer.Ordinal);
+            public List<string> TableExtensionKeys, EnumExtensionKeys;
+        }
+
+        private readonly System.Threading.ThreadLocal<RequestCache> _request = new System.Threading.ThreadLocal<RequestCache>();
+
+        private sealed class RequestScope : IDisposable
+        {
+            private readonly DataLineageService _owner;
+            public RequestScope(DataLineageService owner) { _owner = owner; }
+            public void Dispose() { if (_owner != null) _owner._request.Value = null; }
+        }
+
+        /// <summary>Starts the request cache; nested calls share the outer request's.</summary>
+        private IDisposable BeginRequest()
+        {
+            if (_request.Value != null) return new RequestScope(null);
+            _request.Value = new RequestCache();
+            return new RequestScope(this);
+        }
+
+        private AxEdt Edt(string name)
+        {
+            var cache = _request.Value;
+            if (cache == null) return _core.MetaService.GetExtendedDataType(name);
+            if (!cache.Edts.TryGetValue(name, out var edt)) cache.Edts[name] = edt = _core.MetaService.GetExtendedDataType(name);
+            return edt;
+        }
+
+        private AxEnum EnumOf(string name)
+        {
+            var cache = _request.Value;
+            if (cache == null) return _core.MetaService.GetEnum(name);
+            if (!cache.Enums.TryGetValue(name, out var enm)) cache.Enums[name] = enm = _core.MetaService.GetEnum(name);
+            return enm;
+        }
+
+        private IEnumerable<string> TableExtensionKeys()
+        {
+            var cache = _request.Value;
+            if (cache == null) return _core.MetadataProvider.TableExtensions.GetPrimaryKeys().Cast<string>();
+            return cache.TableExtensionKeys ?? (cache.TableExtensionKeys = _core.MetadataProvider.TableExtensions.GetPrimaryKeys().Cast<string>().ToList());
+        }
+
+        private IEnumerable<string> EnumExtensionKeys()
+        {
+            var cache = _request.Value;
+            if (cache == null) return _core.MetadataProvider.EnumExtensions.GetPrimaryKeys().Cast<string>();
+            return cache.EnumExtensionKeys ?? (cache.EnumExtensionKeys = _core.MetadataProvider.EnumExtensions.GetPrimaryKeys().Cast<string>().ToList());
+        }
+
         public string DescribeDataModelJson(string objectType, string objectName, string language, int maxRelations)
         {
+            using var request = BeginRequest();
             var json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
             if (string.IsNullOrWhiteSpace(objectName))
                 return json.Serialize(new Dictionary<string, object> { ["success"] = false, ["message"] = "objectName is required." });
@@ -80,6 +142,7 @@ namespace XppVsCode.Server.MetaModel
 
         public string GenerateDataDictionaryJson(string[] tables, string[] entities, string modelName, string language, string format, bool includeEnums, bool includeRelations)
         {
+            using var request = BeginRequest();
             var json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
             string lang = LabelStore.IsLanguage(language) ? language : "en-US";
             string fmt = string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase) ? "csv" : "markdown";
@@ -160,7 +223,7 @@ namespace XppVsCode.Server.MetaModel
             if (table == null) return null;
 
             string model = _core.ObjectModelName("AxTable", table.Name);
-            var extNames = GetExtensionNames(_core.MetadataProvider.TableExtensions.GetPrimaryKeys(), table.Name).ToList();
+            var extNames = GetExtensionNames(TableExtensionKeys(), table.Name).ToList();
             var extensions = new List<KeyValuePair<string, AxTableExtension>>();
             foreach (string en in extNames)
             {
@@ -204,8 +267,11 @@ namespace XppVsCode.Server.MetaModel
             var fabricNotes = new List<string>();
             bool fabricEligible = EvaluateFabricLinkEligibility(table, ancestorTables, allowRvCt, isKernel, fabricNotes);
 
-            // Primary key fields.
+            // Primary key fields; a natural key of a per-company table is unique only together with DataAreaId.
             var primaryKey = ExtractPrimaryKey(table);
+            bool perCompany = !IsNo(table.SaveDataPerCompany.ToString());
+            if (perCompany && !(primaryKey.Count == 1 && string.Equals(primaryKey[0], "RecId", StringComparison.OrdinalIgnoreCase)))
+                primaryKey.Insert(0, "DataAreaId");
             var pkSet = new HashSet<string>(primaryKey, StringComparer.OrdinalIgnoreCase);
 
             // Fields & enums.
@@ -283,7 +349,7 @@ namespace XppVsCode.Server.MetaModel
                 ["extensions"] = extNames,
                 ["tableType"] = tableType,
                 ["tableGroup"] = tableGroup,
-                ["saveDataPerCompany"] = !IsNo(table.SaveDataPerCompany.ToString()),
+                ["saveDataPerCompany"] = perCompany,
                 ["validTimeState"] = table.ValidTimeStateFieldType.ToString(),
                 ["extends"] = string.IsNullOrEmpty(table.Extends) ? null : table.Extends,
                 ["inheritanceChain"] = inheritance,
@@ -575,7 +641,7 @@ namespace XppVsCode.Server.MetaModel
                 var missingAncestors = new List<string>();
                 foreach (var anc in ancestors)
                 {
-                    var ancExts = GetExtensionNames(_core.MetadataProvider.TableExtensions.GetPrimaryKeys(), anc.Name)
+                    var ancExts = GetExtensionNames(TableExtensionKeys(), anc.Name)
                         .Select(n => new KeyValuePair<string, AxTableExtension>(n, _core.MetadataProvider.TableExtensions.Read(n)))
                         .Where(p => p.Value != null).ToList();
                     if (!EffectiveRowVersionChangeTracking(anc, ancExts))
@@ -614,7 +680,7 @@ namespace XppVsCode.Server.MetaModel
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (string cur = edt; string.IsNullOrEmpty(enumType) && !string.IsNullOrEmpty(cur) && seen.Add(cur);)
             {
-                var type = _core.MetaService.GetExtendedDataType(cur);
+                var type = Edt(cur);
                 if (type == null) break;
                 enumType = GetStringProperty(type, "EnumType");
                 cur = type.Extends;
@@ -630,7 +696,7 @@ namespace XppVsCode.Server.MetaModel
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (string cur = edt; (string.IsNullOrEmpty(label) || string.IsNullOrEmpty(helpText)) && !string.IsNullOrEmpty(cur) && seen.Add(cur);)
             {
-                var type = _core.MetaService.GetExtendedDataType(cur);
+                var type = Edt(cur);
                 if (type == null) break;
                 if (string.IsNullOrEmpty(label)) label = ResolveLabel(type.Label, language);
                 if (string.IsNullOrEmpty(helpText)) helpText = ResolveLabel(type.HelpText, language);
@@ -638,7 +704,7 @@ namespace XppVsCode.Server.MetaModel
             }
             if ((string.IsNullOrEmpty(label) || string.IsNullOrEmpty(helpText)) && !string.IsNullOrEmpty(enumType))
             {
-                var enm = _core.MetaService.GetEnum(enumType);
+                var enm = EnumOf(enumType);
                 if (enm != null)
                 {
                     if (string.IsNullOrEmpty(label)) label = ResolveLabel(enm.Label, language);
@@ -649,7 +715,17 @@ namespace XppVsCode.Server.MetaModel
 
         private Dictionary<string, object> DescribeEnum(string enumName, string language)
         {
-            var enm = _core.MetaService.GetEnum(enumName);
+            var cache = _request.Value;
+            string key = enumName + "|" + language;
+            if (cache != null && cache.EnumDescriptions.TryGetValue(key, out var described)) return described;
+            var result = DescribeEnumUncached(enumName, language);
+            if (cache != null) cache.EnumDescriptions[key] = result;
+            return result;
+        }
+
+        private Dictionary<string, object> DescribeEnumUncached(string enumName, string language)
+        {
+            var enm = EnumOf(enumName);
             bool extensible = enm != null && IsYes(enm.IsExtensible.ToString());
             var values = new List<Dictionary<string, object>>();
             if (enm != null && enm.EnumValues != null)
@@ -665,7 +741,7 @@ namespace XppVsCode.Server.MetaModel
                 }
             }
             // Include enum extension values (their numeric values are environment-specific at DB sync).
-            foreach (string extName in GetExtensionNames(_core.MetadataProvider.EnumExtensions.GetPrimaryKeys(), enumName))
+            foreach (string extName in GetExtensionNames(EnumExtensionKeys(), enumName))
             {
                 var ext = _core.MetadataProvider.EnumExtensions.Read(extName);
                 if (ext?.EnumValues == null) continue;
@@ -722,12 +798,23 @@ namespace XppVsCode.Server.MetaModel
             if (ds == null) return;
             if (!string.IsNullOrEmpty(ds.Name) && !string.IsNullOrEmpty(ds.Table))
                 dsTables[ds.Name] = ds.Table;
+            var joinRelations = new List<Dictionary<string, object>>();
+            foreach (object r in Items(ds.GetType().GetProperty("Relations")?.GetValue(ds)))
+                joinRelations.Add(new Dictionary<string, object>
+                {
+                    ["joinDataSource"] = GetStringProperty(r, "JoinDataSource"),
+                    ["field"] = GetStringProperty(r, "Field"),
+                    ["relatedField"] = GetStringProperty(r, "RelatedField"),
+                    ["relationName"] = GetStringProperty(r, "JoinRelationName"),
+                });
             list.Add(new Dictionary<string, object>
             {
                 ["name"] = ds.Name,
                 ["table"] = ds.Table,
                 ["parent"] = parent,
                 ["joinMode"] = PropStr(ds, "JoinMode"),
+                ["useRelations"] = IsYes(PropStr(ds, "UseRelations")),
+                ["joinRelations"] = joinRelations,
             });
             if (ds.DataSources != null)
                 foreach (var child in ds.DataSources)
@@ -737,6 +824,16 @@ namespace XppVsCode.Server.MetaModel
         private string ResolveLabel(string value, string language)
         {
             if (string.IsNullOrEmpty(value) || value[0] != '@') return value;
+            var cache = _request.Value;
+            string key = value + "|" + language;
+            if (cache != null && cache.Labels.TryGetValue(key, out string resolved)) return resolved;
+            resolved = ResolveLabelUncached(value, language);
+            if (cache != null) cache.Labels[key] = resolved;
+            return resolved;
+        }
+
+        private string ResolveLabelUncached(string value, string language)
+        {
             if (string.Equals(language, "en-US", StringComparison.OrdinalIgnoreCase))
                 return _core.ResolveLabel(value);
 

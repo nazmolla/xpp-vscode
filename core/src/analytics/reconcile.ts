@@ -35,9 +35,13 @@ export interface ReconcileOptions {
     signal?: AbortSignal;
 }
 
+/** Most checks in one run: each runs a query on the environment's database. */
+export const MaxReconcileChecks = 50;
+
 /**
  * Runs read-only F&O reconciliation checks against AxDB (SELECT only, rolled back) and explains variances using
  * D365FO-specific heuristics (DataAreaId, ValidTimeState, UTC, AmountCur vs AmountMST, join fan-out, enums/IsDelete).
+ * A query that returns no row or NULL fails the check (an aggregate over no rows is NULL, not 0).
  */
 export async function reconcileMeasures(
     client: DataClient,
@@ -48,6 +52,10 @@ export async function reconcileMeasures(
     if (!checks || checks.length === 0) {
         return { passed: 0, failed: 0, results: [], markdown: 'No reconciliation checks provided.' };
     }
+    if (checks.length > MaxReconcileChecks) {
+        const msg = `Too many checks: ${checks.length} (at most ${MaxReconcileChecks} per run). Split them into several runs.`;
+        return { passed: 0, failed: checks.length, results: [], markdown: msg };
+    }
     const target = await getTarget();
     if (!target) {
         const msg = options.noAccessMessage ?? 'NO DATABASE ACCESS: request database credentials first.';
@@ -55,13 +63,27 @@ export async function reconcileMeasures(
     }
 
     const results: ReconcileCheckResult[] = [];
-    for (const check of checks.slice(0, 50)) {
+    for (const check of checks) {
+        if (options.signal?.aborted) {
+            break;
+        }
         const tolAbs = check.toleranceAbs ?? 0.01;
         try {
             const qr = await client.query(target, check.fnoSql, { maxRows: 10 }, options.signal);
             const firstSet = qr.resultSets[0];
             const raw = firstSet?.rows?.[0]?.[0];
-            const fnoValue = raw === null || raw === undefined ? 0 : Number(raw);
+            if (raw === null || raw === undefined) {
+                results.push({
+                    name: check.name,
+                    fnoSql: check.fnoSql,
+                    expectedValue: check.expectedValue,
+                    passed: false,
+                    error: firstSet?.rows?.length ? 'F&O query returned NULL.' : 'F&O query returned no rows.',
+                    hints: ['SUM/MIN/MAX over no matching rows return NULL: check the filters (DATAAREAID, dates, statuses), or wrap the aggregate in COALESCE(..., 0) if no rows really means 0.'],
+                });
+                continue;
+            }
+            const fnoValue = Number(raw);
             if (!Number.isFinite(fnoValue)) {
                 results.push({
                     name: check.name,
@@ -102,7 +124,8 @@ export async function reconcileMeasures(
 
     const passed = results.filter(r => r.passed).length;
     const failed = results.length - passed;
-    return { passed, failed, results, markdown: formatReconciliationMarkdown(results, passed, failed) };
+    const cancelled = results.length < checks.length ? `**Cancelled** after ${results.length} of ${checks.length} checks.\n\n` : '';
+    return { passed, failed, results, markdown: cancelled + formatReconciliationMarkdown(results, passed, failed) };
 }
 
 /** D365FO-specific heuristics to explain why a Power BI / Fabric measure differs from AxDB. */

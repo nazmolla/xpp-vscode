@@ -132,7 +132,7 @@ namespace XppVsCode.Server.MetaModel
         string PlanFabricLinkJson(string[] tables, string[] entities, string[] forms, string[] measurements, string[] models, string target, bool includeViews);
         string AssessBiMigrationJson(string[] models, string[] entities, string[] measurements, string format);
         string GenerateSemanticModelJson(string modelName, string[] tables, string[] entities, string[] measurements, string language, bool includeEnumTables, string mode);
-        string DraftBiSecurityJson(string[] roles, string[] tables, string[] entities, string target);
+        string DraftBiSecurityJson(string[] roles, string[] tables, string[] entities, string target, string language, string mode);
     }
 
     /// <summary>Static performance findings in an element's code.</summary>

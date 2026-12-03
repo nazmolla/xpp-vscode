@@ -159,6 +159,11 @@ export class ProjectWorkspaces {
         }
         await this.remember(project.file);
         await this.useInWindow(project.file);
+        // The folders stay (replacing workspace folder 0 restarts the extension host mid-turn); the setting keeps the
+        // agent's choice across a reload of the generated workspace.
+        if (this.isGeneratedWorkspace()) {
+            await vscode.workspace.getConfiguration('xpp').update('project', project.file, vscode.ConfigurationTarget.Workspace);
+        }
     }
 
     private async useInWindow(file: string): Promise<void> {

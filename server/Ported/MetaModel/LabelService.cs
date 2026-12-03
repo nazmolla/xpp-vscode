@@ -197,7 +197,9 @@ namespace XppVsCode.Server.MetaModel
                             }
                             else
                             {
-                                state = "FAILED (already exists with text '" + current.Text + "'; pass overwrite=true to update it)";
+                                state = string.Equals(current.Text, item.Value, StringComparison.Ordinal)
+                                    ? "FAILED (already exists with the same text but comment '" + (current.Comment ?? "") + "'; pass overwrite=true to change the comment)"
+                                    : "FAILED (already exists with text '" + current.Text + "'; pass overwrite=true to update it)";
                                 failed = true;
                             }
                         }

@@ -86,8 +86,9 @@ function check(name, ok, detail) {
         check('plan Fabric Link (inheritance + kernel + entity)', !plan.isError
             && plan.text.includes('`DirPerson`') && plan.text.includes('`DirPartyTable`')
             && plan.text.includes('`DATAAREA`') && plan.text.includes('Kernel24h')
-            && plan.text.includes('CREATE OR ALTER VIEW dbo.vw_DirPerson')
-            && plan.text.includes('CREATE OR ALTER VIEW dbo.vw_CustCustomerV3Entity'), plan.text.slice(0, 700));
+            && plan.text.includes('CREATE OR ALTER VIEW [dbo].[vw_DirPerson]')
+            && plan.text.includes('CREATE OR ALTER VIEW [dbo].[vw_CustCustomerV3Entity]')
+            && !plan.text.includes('1 = 1'), plan.text.slice(0, 700));
 
         // 9. Fabric Link Planner: Entity Store measurement decomposition
         const measPlan = await tool('xpp_plan_fabric_link', { measurements: ['QMSCAPACaseMeasure'], target: 'fabric', includeViews: false });
@@ -118,12 +119,14 @@ function check(name, ok, detail) {
             && sem.summary?.includes('Power BI Authoring MCP'), JSON.stringify({ success: sem?.success, keys: Object.keys(sem?.files || {}) }));
 
         // 13. Draft BI Row-Level Security (TMDL + Fabric SQL + XDS)
-        const rls = await tool('xpp_draft_bi_security', { roles: ['CustCollectionsAgent'], tables: ['CustTable', 'CustInvoiceJour'], target: 'both' });
+        const rls = await tool('xpp_draft_bi_security', { roles: ['SalesClerk'], tables: ['CustTable', 'CustInvoiceJour'], target: 'both' });
         check('draft BI security (TMDL + Fabric SQL RLS)', !rls.isError
-            && rls.text.includes('role CustCollectionsAgent')
-            && rls.text.includes('CREATE SECURITY POLICY sec.FnOCompanyRlsPolicy')
-            && rls.text.includes('dbo.custtable')
-            && rls.text.includes('dbo.userdataareafilter'), rls.text.slice(0, 700));
+            && rls.text.includes('role SalesClerk')
+            && rls.text.includes('CREATE SECURITY POLICY [sec].[FnOCompanyRlsPolicy]')
+            && rls.text.includes('[dbo].[custtable]')
+            && rls.text.includes("N'SalesClerk'")
+            && rls.text.includes('[securityuserrolecondition]')
+            && !rls.text.includes('userdataareafilter'), rls.text.slice(0, 700));
 
         console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
     } finally {

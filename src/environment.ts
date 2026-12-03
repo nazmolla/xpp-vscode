@@ -43,16 +43,24 @@ export function configurationSignature(env: XppEnvironment): string {
  * another configuration the active one (CurrentMetadataConfig). Reload when either changes what the servers use.
  */
 function watchActiveConfiguration(context: vscode.ExtensionContext): void {
+    // Last configuration read successfully; a failed read (a file caught mid-write) keeps it, so the read after it
+    // compares against what the servers actually use.
     let last: string | undefined;
+    let unreadable = false;
     let timer: NodeJS.Timeout | undefined;
     const check = async () => {
         active = undefined;
         const signature = await readActiveEnvironment().then(configurationSignature, () => undefined);
-        if (last !== undefined && signature !== last) {
-            last = signature;
+        if (signature === undefined) {
+            unreadable = true;
+            return;
+        }
+        // Changed, or readable again after the first read failed (the servers couldn't start with it).
+        const fire = last !== undefined ? signature !== last : unreadable;
+        last = signature;
+        unreadable = false;
+        if (fire) {
             changed.fire();
-        } else {
-            last = signature;
         }
     };
     const schedule = () => {
@@ -64,7 +72,7 @@ function watchActiveConfiguration(context: vscode.ExtensionContext): void {
     context.subscriptions.push(watcher, watcher.onDidChange(schedule), watcher.onDidCreate(schedule), watcher.onDidDelete(schedule),
         // The registry has no change event; Visual Studio's choice is picked up when the window gets focus back.
         vscode.window.onDidChangeWindowState(e => e.focused ? schedule() : undefined),
-        changed.event(() => void readActiveEnvironment().then(env => last = configurationSignature(env), () => last = undefined)),
+        changed.event(() => void readActiveEnvironment().then(env => last = configurationSignature(env), () => undefined)),
         { dispose: () => clearTimeout(timer) });
 }
 

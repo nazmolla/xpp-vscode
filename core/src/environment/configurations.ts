@@ -138,9 +138,26 @@ export async function createRuntimeLinks(folder: string, referenceFolders: strin
         target = `${folder}${i}`;
     }
     await fs.mkdir(target, { recursive: true });
-    const links: [string, string][] = [['bin', frameworkBin], ...referenceFolders.map(r => [path.basename(r), r] as [string, string]), ['ZZZZ__' + path.basename(customFolder), customFolder]];
-    for (const [name, source] of links) {
-        await fs.symlink(source, path.join(target, name), 'junction');
+    // Leaf names only need to be unique: two reference folders with the same name (in different places) get a suffix.
+    const used = new Set<string>();
+    const unique = (name: string) => {
+        let n = name;
+        for (let i = 2; used.has(n.toLowerCase()); i++) {
+            n = `${name}_${i}`;
+        }
+        used.add(n.toLowerCase());
+        return n;
+    };
+    const links: [string, string][] = [['bin', frameworkBin], ...referenceFolders.map(r => [path.basename(r.replace(/[\\/]+$/, '')), r] as [string, string]),
+        ['ZZZZ__' + path.basename(customFolder.replace(/[\\/]+$/, '')), customFolder]].map(([name, source]) => [unique(name), source] as [string, string]);
+    try {
+        for (const [name, source] of links) {
+            await fs.symlink(source, path.join(target, name), 'junction');
+        }
+    } catch (err) {
+        // Don't leave a half-built folder (fs.rm removes the junctions, never what they point to).
+        await fs.rm(target, { recursive: true, force: true }).catch(() => undefined);
+        throw err;
     }
     return target;
 }

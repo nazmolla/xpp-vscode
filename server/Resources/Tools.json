@@ -2741,7 +2741,7 @@
     },
     {
       "name": "xpp_draft_bi_security",
-      "description": "Drafts Power BI TMDL roles (roles/*.tmdl) and Microsoft Fabric Data Warehouse / SQL Analytics Endpoint Row-Level Security (CREATE SECURITY POLICY) from F&O security roles (AxSecurityRole), Extensible Data Security policies (AxSecurityPolicy / XDS), SaveDataPerCompany table flags, and Microsoft's Fabric Link synced kernel security tables (USERINFO, SECURITYROLE, SECURITYUSERROLE, USERDATAAREAFILTER, DATAAREA). Flags XDS policies that rely on TempDB My* tables and require a security bridge table in Fabric. Output is a DRAFT for security review.",
+      "description": "Drafts row-level security for BI from F&O security roles: Power BI TMDL roles (roles/*.tmdl) plus a hidden 'Security User Company' bridge table, and Microsoft Fabric Data Warehouse / SQL analytics endpoint RLS (inline predicate function + CREATE SECURITY POLICY on the per-company tables). A user sees a company when an enabled, currently valid assignment of a requested role (or of a role that contains it as a sub-role) has no organization restriction or is restricted to that company, read from Fabric Link kernel tables USERINFO, SECURITYROLE, SECURITYUSERROLE, SECURITYUSERROLECONDITION and DATAAREA. Lists Extensible Data Security (AxSecurityPolicy / XDS) policies and the roles' explicit table grants for review; object-level security is not generated. TMDL roles name tables by label: pass the same tables, entities, language and mode as xpp_generate_semantic_model. Output is a DRAFT for security review.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2750,7 +2750,7 @@
             "items": {
               "type": "string"
             },
-            "description": "F&O security role names (e.g. [\"CustCollectionsAgent\", \"SalesClerk\"])."
+            "description": "F&O security role names (AOT names, e.g. [\"SalesClerk\"])."
           },
           "tables": {
             "type": "array",
@@ -2774,6 +2774,18 @@
               "fabricSql"
             ],
             "description": "Output target: both (default), tmdl, or fabricSql."
+          },
+          "language": {
+            "type": "string",
+            "description": "Label language the semantic model was generated in (default en-US)."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "directLake",
+              "import"
+            ],
+            "description": "Storage mode of the semantic model (default directLake)."
           }
         },
         "required": [

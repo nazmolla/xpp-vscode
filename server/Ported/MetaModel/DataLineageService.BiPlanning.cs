@@ -20,6 +20,7 @@ namespace XppVsCode.Server.MetaModel
 
         public string PlanFabricLinkJson(string[] tables, string[] entities, string[] forms, string[] measurements, string[] models, string target, bool includeViews)
         {
+            using var request = BeginRequest();
             var json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
             string targetKind = string.Equals(target, "synapse", StringComparison.OrdinalIgnoreCase) ? "synapse" : "fabric";
 
@@ -56,7 +57,7 @@ namespace XppVsCode.Server.MetaModel
                 foreach (string name in _core.MetadataProvider.Tables.GetPrimaryKeys())
                     if (modelSet.Contains(_core.ObjectModelName("AxTable", name) ?? ""))
                         AddTableSource(name, "Model:" + _core.ObjectModelName("AxTable", name));
-                foreach (string extName in _core.MetadataProvider.TableExtensions.GetPrimaryKeys())
+                foreach (string extName in TableExtensionKeys())
                     if (modelSet.Contains(_core.ObjectModelName("AxTableExtension", extName) ?? ""))
                     {
                         int dot = extName.IndexOf('.');
@@ -99,11 +100,13 @@ namespace XppVsCode.Server.MetaModel
                         }
                     }
                 }
+                var viewColumns = new List<EntityViewColumn>();
                 foreach (object ef in Items(entity.Fields))
                 {
                     string fName = GetStringProperty(ef, "Name");
                     if (!string.IsNullOrEmpty(GetStringProperty(ef, "ComputedFieldMethod"))) computed.Add(fName);
                     if (IsYes(PropStr(ef, "IsVirtual"))) virtualFields.Add(fName);
+                    viewColumns.Add(new EntityViewColumn { Name = fName, DataSource = GetStringProperty(ef, "DataSource"), Field = GetStringProperty(ef, "DataField") });
                 }
 
                 entityViews.Add(new Dictionary<string, object>
@@ -112,7 +115,7 @@ namespace XppVsCode.Server.MetaModel
                     ["tables"] = entityTables.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList(),
                     ["computedColumns"] = computed,
                     ["virtualFields"] = virtualFields,
-                    ["sqlView"] = includeViews ? BuildEntitySqlView(entity, dataSources, dsMap, computed, virtualFields) : null,
+                    ["sqlView"] = includeViews ? BuildEntitySqlView(entity.Name, ResolveEntityViewSources(dataSources), viewColumns, computed, virtualFields) : null,
                 });
             }
 
@@ -194,7 +197,7 @@ namespace XppVsCode.Server.MetaModel
                 }
 
                 string model = _core.ObjectModelName("AxTable", table.Name);
-                var extNames = GetExtensionNames(_core.MetadataProvider.TableExtensions.GetPrimaryKeys(), table.Name).ToList();
+                var extNames = GetExtensionNames(TableExtensionKeys(), table.Name).ToList();
                 var extensions = extNames.Select(n => new KeyValuePair<string, AxTableExtension>(n, _core.MetadataProvider.TableExtensions.Read(n)))
                     .Where(p => p.Value != null).ToList();
 
@@ -284,6 +287,7 @@ namespace XppVsCode.Server.MetaModel
 
         public string AssessBiMigrationJson(string[] models, string[] entities, string[] measurements, string format)
         {
+            using var request = BeginRequest();
             var json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
             string fmt = string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase) ? "csv" : "markdown";
 
@@ -585,52 +589,195 @@ namespace XppVsCode.Server.MetaModel
 
         // ── SQL View generators & Markdown/CSV renderers ──
 
-        private static string BuildDerivedTableSqlView(string derivedTable, List<string> ancestors)
+        internal static string BuildDerivedTableSqlView(string derivedTable, List<string> ancestors)
         {
             var sb = new StringBuilder();
             sb.AppendLine("-- Derived table view: combines " + derivedTable + " with base table(s) synced in Fabric/Synapse Link");
-            sb.AppendLine("CREATE OR ALTER VIEW dbo.vw_" + derivedTable + " AS");
+            sb.AppendLine("CREATE OR ALTER VIEW [dbo]." + SqlName("vw_" + derivedTable) + " AS");
             sb.AppendLine("SELECT");
             sb.AppendLine("    d.*");
             for (int i = 0; i < ancestors.Count; i++)
                 sb.AppendLine("    -- , b" + i + ".<BaseColumn> -- select needed columns from " + ancestors[i]);
-            sb.AppendLine("FROM dbo." + derivedTable.ToLowerInvariant() + " AS d");
+            sb.AppendLine("FROM [dbo]." + SqlName(derivedTable.ToLowerInvariant()) + " AS d");
             for (int i = 0; i < ancestors.Count; i++)
-                sb.AppendLine("INNER JOIN dbo." + ancestors[i].ToLowerInvariant() + " AS b" + i + " ON b" + i + ".recid = d.recid AND ISNULL(b" + i + ".IsDelete, 0) = 0");
+                sb.AppendLine("INNER JOIN [dbo]." + SqlName(ancestors[i].ToLowerInvariant()) + " AS b" + i + " ON b" + i + ".recid = d.recid AND ISNULL(b" + i + ".IsDelete, 0) = 0");
             sb.AppendLine("WHERE ISNULL(d.IsDelete, 0) = 0;");
             return sb.ToString();
         }
 
-        private static string BuildEntitySqlView(AxDataEntityView entity, List<Dictionary<string, object>> dataSources, Dictionary<string, string> dsMap, List<string> computed, List<string> virtualFields)
+        internal sealed class EntityViewSource
         {
-            var sb = new StringBuilder();
-            sb.AppendLine("-- Starter Fabric Lakehouse/Warehouse view replacing entity " + entity.Name + " over synced physical tables");
-            if (computed.Count > 0) sb.AppendLine("-- TODO: Rebuild computed column(s) in SQL: " + string.Join(", ", computed.Take(10)));
-            if (virtualFields.Count > 0) sb.AppendLine("-- TODO: Rebuild virtual field(s) in SQL/Spark: " + string.Join(", ", virtualFields.Take(10)));
-            sb.AppendLine("CREATE OR ALTER VIEW dbo.vw_" + entity.Name + " AS");
-            sb.AppendLine("SELECT");
-            var cols = new List<string>();
-            foreach (object ef in Items(entity.Fields).Take(30))
+            public string Name, Table, Parent, JoinMode = "InnerJoin";
+            public bool IsTable = true, PerCompany, ParentPerCompany;
+            /// <summary>Join condition: (alias of the data source joined to, its field, this data source's field).</summary>
+            public readonly List<Tuple<string, string, string>> On = new List<Tuple<string, string, string>>();
+            public readonly List<string> Conditions = new List<string>();
+            /// <summary>Why the join couldn't be built (it's emitted as ON 1 = 0 then).</summary>
+            public string Problem;
+            public bool IsRoot;
+        }
+
+        internal sealed class EntityViewColumn
+        {
+            public string Name, DataSource, Field;
+        }
+
+        private EntityViewSource[] ResolveEntityViewSources(List<Dictionary<string, object>> dataSources)
+        {
+            var byName = dataSources.Where(d => StrVal(d, "name") != "").GroupBy(d => StrVal(d, "name"), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            var result = new List<EntityViewSource>();
+            foreach (var ds in dataSources)
             {
-                string fName = GetStringProperty(ef, "Name");
-                string dsName = GetStringProperty(ef, "DataSource");
-                string df = GetStringProperty(ef, "DataField");
-                if (!string.IsNullOrEmpty(dsName) && !string.IsNullOrEmpty(df))
-                    cols.Add("    " + dsName + "." + df.ToLowerInvariant() + " AS [" + fName + "]");
-            }
-            sb.AppendLine(cols.Count > 0 ? string.Join(",\n", cols) : "    *");
-            var root = dataSources.FirstOrDefault(d => string.IsNullOrEmpty(StrVal(d, "parent"))) ?? dataSources.FirstOrDefault();
-            if (root != null)
-            {
-                sb.AppendLine("FROM dbo." + StrVal(root, "table").ToLowerInvariant() + " AS " + StrVal(root, "name"));
-                foreach (var ds in dataSources.Where(d => d != root))
+                string table = StrVal(ds, "table");
+                var tbl = _core.MetaService.GetTable(table);
+                var src = new EntityViewSource
                 {
-                    string joinKind = StrVal(ds, "joinMode").IndexOf("Outer", StringComparison.OrdinalIgnoreCase) >= 0 ? "LEFT JOIN" : "INNER JOIN";
-                    sb.AppendLine(joinKind + " dbo." + StrVal(ds, "table").ToLowerInvariant() + " AS " + StrVal(ds, "name")
-                        + " ON /* join " + StrVal(ds, "name") + " to " + StrVal(ds, "parent") + " (add DATAAREAID + relation keys) */ 1 = 1");
+                    Name = StrVal(ds, "name"),
+                    Table = table,
+                    Parent = StrVal(ds, "parent"),
+                    JoinMode = StrVal(ds, "joinMode") == "" ? "InnerJoin" : StrVal(ds, "joinMode"),
+                    IsTable = tbl != null,
+                    PerCompany = tbl != null && !IsNo(tbl.SaveDataPerCompany.ToString()),
+                    IsRoot = StrVal(ds, "parent") == "",
+                };
+                result.Add(src);
+                if (src.IsRoot || !src.IsTable) continue;
+
+                string parentName = StrVal(ds, "parent");
+                byName.TryGetValue(parentName, out var parentDs);
+                string parentTable = StrVal(parentDs, "table");
+                var parentTbl = _core.MetaService.GetTable(parentTable);
+                src.ParentPerCompany = parentTbl != null && !IsNo(parentTbl.SaveDataPerCompany.ToString());
+
+                var joins = ListOf(ds, "joinRelations");
+                foreach (var j in joins.Where(j => StrVal(j, "field") != "" && StrVal(j, "relatedField") != ""))
+                    src.On.Add(Tuple.Create(StrVal(j, "joinDataSource") != "" ? StrVal(j, "joinDataSource") : parentName, StrVal(j, "field"), StrVal(j, "relatedField")));
+                if (src.On.Count > 0) continue;
+
+                // Named table relation, or (UseRelations) the only relation between the two tables.
+                string relName = joins.Select(j => StrVal(j, "relationName")).FirstOrDefault(n => n != "");
+                var candidates = new List<Tuple<Dictionary<string, object>, bool>>();   // relation, defined on the child table
+                foreach (var r in TableRelations(table).Where(r => string.Equals(StrVal(r, "relatedTable"), parentTable, StringComparison.OrdinalIgnoreCase)))
+                    candidates.Add(Tuple.Create(r, true));
+                foreach (var r in TableRelations(parentTable).Where(r => string.Equals(StrVal(r, "relatedTable"), table, StringComparison.OrdinalIgnoreCase)))
+                    candidates.Add(Tuple.Create(r, false));
+                if (relName != null)
+                    candidates = candidates.Where(c => string.Equals(StrVal(c.Item1, "name"), relName, StringComparison.OrdinalIgnoreCase)).ToList();
+                else if (!BoolVal(ds, "useRelations"))
+                    candidates.Clear();
+                if (candidates.Count != 1)
+                {
+                    src.Problem = candidates.Count == 0
+                        ? "no join relation found between " + parentTable + " and " + table + (relName != null ? " named " + relName : "")
+                        : candidates.Count + " relations between " + parentTable + " and " + table + "; pick one";
+                    continue;
                 }
-                sb.AppendLine("WHERE ISNULL(" + StrVal(root, "name") + ".IsDelete, 0) = 0;");
+                var rel = candidates[0].Item1;
+                bool onChild = candidates[0].Item2;
+                foreach (var c in ListOf(rel, "constraints"))
+                {
+                    string f = StrVal(c, "field"), rf = StrVal(c, "relatedField"), v = StrVal(c, "value");
+                    if (f != "" && rf != "")
+                        src.On.Add(onChild ? Tuple.Create(parentName, rf, f) : Tuple.Create(parentName, f, rf));
+                    else if (v != "")
+                        src.Conditions.Add(((f != "") == onChild ? src.Name : parentName) + "." + (f != "" ? f : rf) + " = " + v);
+                }
+                if (src.On.Count == 0) src.Problem = "relation " + StrVal(rel, "name") + " has no field pairs";
             }
+            return result.ToArray();
+        }
+
+        private List<Dictionary<string, object>> TableRelations(string tableName)
+        {
+            var table = string.IsNullOrEmpty(tableName) ? null : _core.MetaService.GetTable(tableName);
+            if (table == null) return new List<Dictionary<string, object>>();
+            var list = Items(table.Relations).Select(r => ExtractRelation(r, null)).ToList();
+            foreach (string en in GetExtensionNames(TableExtensionKeys(), table.Name))
+            {
+                var ext = _core.MetadataProvider.TableExtensions.Read(en);
+                if (ext != null) list.AddRange(Items(ext.Relations).Select(r => ExtractRelation(r, en)));
+            }
+            return list;
+        }
+
+        private static List<Dictionary<string, object>> ListOf(Dictionary<string, object> d, string key) =>
+            d != null && d.TryGetValue(key, out object v) && v is IEnumerable<Dictionary<string, object>> l ? l.ToList() : new List<Dictionary<string, object>>();
+
+        /// <summary>
+        /// Starter view of a data entity over Fabric/Synapse Link tables: its mapped fields, the joins of its data sources
+        /// (with DATAAREAID between per-company tables), exists joins as EXISTS, soft-deleted rows left out. Data sources
+        /// that aren't tables, and joins not found in metadata, are reported in the comments.
+        /// </summary>
+        internal static string BuildEntitySqlView(string entityName, IList<EntityViewSource> sources, IList<EntityViewColumn> columns, IList<string> computed, IList<string> virtualFields)
+        {
+            const int MaxColumns = 200;
+            var sb = new StringBuilder();
+            sb.AppendLine("-- Starter Fabric Lakehouse/Warehouse view replacing data entity " + entityName + " over synced physical tables. Review before use.");
+            if (computed.Count > 0) sb.AppendLine("-- TODO: rebuild computed column(s) in SQL: " + string.Join(", ", computed));
+            if (virtualFields.Count > 0) sb.AppendLine("-- TODO: rebuild virtual field(s) in SQL or Spark: " + string.Join(", ", virtualFields));
+
+            // A data source is in the view when it's a table and the data source it joins to is too.
+            var included = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var root = sources.FirstOrDefault(s => s.IsRoot);
+            if (root == null || !root.IsTable)
+            {
+                sb.AppendLine("-- The root data source " + (root?.Table ?? "(none)") + " isn't a table synced by Fabric Link: build its view first, then join this entity to it.");
+                return sb.ToString();
+            }
+            included.Add(root.Name);
+            var joins = new List<string>();
+            var exists = new List<string>();
+            foreach (var s in sources.Where(s => !s.IsRoot))
+            {
+                if (!s.IsTable)
+                {
+                    sb.AppendLine("-- Data source " + s.Name + " (" + s.Table + ") is a view or entity, not a Fabric Link table: left out with its fields.");
+                    continue;
+                }
+                if (!included.Contains(s.Parent ?? "") || s.On.Any(o => !included.Contains(o.Item1)))
+                {
+                    sb.AppendLine("-- Data source " + s.Name + " joins a data source that is left out: left out with its fields.");
+                    continue;
+                }
+                var on = new List<string>();
+                if (s.Problem != null)
+                {
+                    sb.AppendLine("-- TODO: join of " + s.Name + " not built (" + s.Problem + "): ON 1 = 0 until you add it.");
+                    on.Add("1 = 0");
+                }
+                else
+                    on.AddRange(s.On.Select(o => SqlName(s.Name) + "." + SqlName(o.Item3.ToLowerInvariant()) + " = " + SqlName(o.Item1) + "." + SqlName(o.Item2.ToLowerInvariant())));
+                if (s.PerCompany && s.ParentPerCompany && s.Problem == null)
+                {
+                    string parentAlias = s.On[0].Item1;
+                    on.Add(SqlName(s.Name) + ".[dataareaid] = " + SqlName(parentAlias) + ".[dataareaid]");
+                }
+                else if (s.PerCompany && !s.ParentPerCompany)
+                    sb.AppendLine("-- " + s.Name + " is per company but the data source it joins isn't: filter " + s.Name + ".dataareaid to the company you need.");
+                if (s.Conditions.Count > 0)
+                    sb.AppendLine("-- TODO: relation of " + s.Name + " has fixed value(s), add them to the join: " + string.Join(" AND ", s.Conditions));
+                on.Add("ISNULL(" + SqlName(s.Name) + ".[IsDelete], 0) = 0");
+                string from = "[dbo]." + SqlName(s.Table.ToLowerInvariant()) + " AS " + SqlName(s.Name);
+                if (s.JoinMode == "ExistsJoin" || s.JoinMode == "NoExistsJoin")
+                {
+                    exists.Add((s.JoinMode == "NoExistsJoin" ? "NOT EXISTS" : "EXISTS") + " (SELECT 1 FROM " + from + " WHERE " + string.Join(" AND ", on) + ")");
+                    continue;   // its fields and children aren't in the view
+                }
+                joins.Add((s.JoinMode == "OuterJoin" ? "LEFT JOIN " : "INNER JOIN ") + from + " ON " + string.Join(" AND ", on));
+                included.Add(s.Name);
+            }
+
+            var cols = columns.Where(c => included.Contains(c.DataSource) && !string.IsNullOrEmpty(c.Field)).ToList();
+            if (cols.Count > MaxColumns) sb.AppendLine("-- Only the first " + MaxColumns + " of " + cols.Count + " mapped fields are listed.");
+            sb.AppendLine("CREATE OR ALTER VIEW [dbo]." + SqlName("vw_" + entityName) + " AS");
+            sb.AppendLine("SELECT");
+            sb.AppendLine(cols.Count > 0
+                ? string.Join(",\n", cols.Take(MaxColumns).Select(c => "    " + SqlName(c.DataSource) + "." + SqlName(c.Field.ToLowerInvariant()) + " AS " + SqlName(c.Name)))
+                : "    " + SqlName(root.Name) + ".*");
+            sb.AppendLine("FROM [dbo]." + SqlName(root.Table.ToLowerInvariant()) + " AS " + SqlName(root.Name));
+            foreach (string j in joins) sb.AppendLine(j);
+            sb.AppendLine("WHERE ISNULL(" + SqlName(root.Name) + ".[IsDelete], 0) = 0" + string.Concat(exists.Select(e => "\n  AND " + e)) + ";");
             return sb.ToString();
         }
 

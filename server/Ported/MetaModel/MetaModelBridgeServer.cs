@@ -190,7 +190,7 @@ namespace XppVsCode.Server.MetaModel
                 Str(b, "modelName"), Strings(b, "tables"), Strings(b, "entities"), Strings(b, "measurements"),
                 Str(b, "language"), !"false".Equals(Str(b, "includeEnumTables"), StringComparison.OrdinalIgnoreCase), Str(b, "mode")));
             a.Add("draft_bi_security", b => _dataLineage.DraftBiSecurityJson(
-                Strings(b, "roles"), Strings(b, "tables"), Strings(b, "entities"), Str(b, "target")));
+                Strings(b, "roles"), Strings(b, "tables"), Strings(b, "entities"), Str(b, "target"), Str(b, "language"), Str(b, "mode")));
 
             // Build, best practice, packages
             a.Add("build", b => _builds.BuildJson(Str(b, "modelName"), IsProjectScope(b), Flag(b, "syncDatabase")));
