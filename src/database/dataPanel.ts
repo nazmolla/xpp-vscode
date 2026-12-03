@@ -90,6 +90,13 @@ export class DataPanel {
                 case 'openAsQuery':
                     DataPanel.openQuery(this.context, this.server, this.data, this.access, String(msg.sql ?? ''));
                     return;
+                case 'traceOrigin':
+                    if (this.mode.kind === 'table') {
+                        await vscode.commands.executeCommand('workbench.action.chat.open', {
+                            query: `Trace the data lineage of F&O table ${this.mode.table}: explain its purpose, key columns, labels, enums, joins, X++ writers and Fabric Link eligibility, and provide a tested query.`,
+                        });
+                    }
+                    return;
                 case 'openRelated':
                     DataPanel.openTable(this.context, this.server, this.data, this.access, String(msg.table), msg.filters as RelatedFilter[], msg.company || undefined);
                     return;

@@ -11,6 +11,7 @@ export * from './tests';
 export * from './data/credentials';
 export * from './data/client';
 export * from './data/insights';
+export * from './analytics/reconcile';
 export * from './environment/config';
 export * from './environment/localAos';
 export * from './environment/discovery';

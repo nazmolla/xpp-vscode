@@ -46,6 +46,8 @@ export class ErdPanel {
     private readonly details = new Map<string, ErdTable | null>();
     private readonly incoming = new Map<string, string[]>();
     private mermaid = '';
+    private sqlJoin = '';
+    private diagramTables: string[] = [];
     private last: object | undefined;
 
     private constructor(
@@ -82,6 +84,18 @@ export class ErdPanel {
                 await vscode.env.clipboard.writeText(this.mermaid);
                 vscode.window.setStatusBarMessage('$(clippy) Mermaid ER diagram copied', 4000);
                 return;
+            case 'copySqlJoin':
+                await vscode.env.clipboard.writeText(this.sqlJoin);
+                vscode.window.setStatusBarMessage('$(clippy) SQL JOIN template copied', 4000);
+                return;
+            case 'exportDictionary':
+                await vscode.commands.executeCommand('xpp.exportDataDictionary', { tables: this.diagramTables.length ? this.diagramTables : [this.table] });
+                return;
+            case 'traceOrigin':
+                await vscode.commands.executeCommand('workbench.action.chat.open', {
+                    query: `Trace the data lineage of F&O table ${this.table}: explain its purpose, key columns, labels, enums, joins, X++ writers and Fabric Link eligibility, and provide a tested query.`,
+                });
+                return;
             case 'saveMermaid':
                 return this.save(`${this.table}-erd.mmd`, { Mermaid: ['mmd', 'md'] }, uri => uri.path.endsWith('.md') ? '```mermaid\n' + this.mermaid + '```\n' : this.mermaid);
             case 'saveSvg':
@@ -103,6 +117,8 @@ export class ErdPanel {
         try {
             const data = await this.collect();
             this.mermaid = toMermaid(data.tables, data.edges, data.shownFields);
+            this.sqlJoin = toSqlJoin(this.table, data.edges);
+            this.diagramTables = data.tables.map(t => t.name);
             this.last = { type: 'diagram', root: this.table, options: this.options, ...data };
             this.panel.webview.postMessage(this.last);
         } catch (err) {
@@ -251,7 +267,7 @@ button:hover { background: var(--vscode-button-secondaryHoverBackground); }
   <label>Levels <select id="depth">${[1, 2, 3, 4, 5].map(n => `<option>${n}</option>`).join('')}</select></label>
   <label>Relations <select id="direction"><option value="outgoing">Outgoing (tables it refers to)</option><option value="incoming">Incoming (tables referring to it)</option><option value="both">Both</option></select></label>
   <label>Fields <select id="fields"><option value="keys">Keys and relation fields</option><option value="all">All fields</option></select></label>
-  <button id="svg">Export SVG…</button><button id="mmd">Export Mermaid…</button><button id="copy">Copy Mermaid</button>
+  <button id="svg">Export SVG…</button><button id="mmd">Export Mermaid…</button><button id="copy">Copy Mermaid</button><button id="sqlJoin" title="Copy T-SQL LEFT JOIN scaffold for this diagram">Copy SQL Join</button><button id="dict" title="Export reporting Data Dictionary for these tables">Data Dictionary…</button><button id="trace" title="Ask F&O BI & Fabric Analyst to trace this table">Trace Origin</button>
   <span id="status"></span>
 </div>
 <div id="canvas"></div>
@@ -284,6 +300,32 @@ function toMermaid(tables: { name: string; fields: ErdField[]; primaryKey: strin
     return lines.join('\n') + '\n';
 }
 
+function toSqlJoin(root: string, edges: { from: string; to: string; relation: string; fields: [string, string][] }[]): string {
+    const lines = [`SELECT TOP 100`, `    t0.*`, `FROM ${root} AS t0`];
+    const joined = new Set<string>([root.toLowerCase()]);
+    let idx = 1;
+    for (const e of edges) {
+        if (e.fields.length === 0) {
+            continue;
+        }
+        const fromRoot = e.from.toLowerCase() === root.toLowerCase();
+        const toRoot = e.to.toLowerCase() === root.toLowerCase();
+        if (!fromRoot && !toRoot) {
+            continue;
+        }
+        const target = fromRoot ? e.to : e.from;
+        if (joined.has(target.toLowerCase())) {
+            continue;
+        }
+        joined.add(target.toLowerCase());
+        const alias = `t${idx++}`;
+        const on = e.fields.map(([f, rf]) => fromRoot ? `${alias}.${rf} = t0.${f}` : `${alias}.${f} = t0.${rf}`).join(' AND ');
+        lines.push(`LEFT JOIN ${target} AS ${alias} ON ${on} -- ${e.relation}`);
+    }
+    lines.push(`WHERE t0.DATAAREAID = 'usmf';`);
+    return lines.join('\n') + '\n';
+}
+
 /** The webview: layout in columns by level (incoming left, outgoing right), boxes and relation curves as SVG. */
 const ErdScript = String.raw`
 const vscode = acquireVsCodeApi();
@@ -294,6 +336,9 @@ let current = null;
 const sendOptions = () => vscode.postMessage({ command: 'options', options: { depth: Number($('depth').value), direction: $('direction').value, allFields: $('fields').value === 'all' } });
 ['depth', 'direction', 'fields'].forEach(id => $(id).addEventListener('change', sendOptions));
 $('copy').addEventListener('click', () => vscode.postMessage({ command: 'copyMermaid' }));
+$('sqlJoin').addEventListener('click', () => vscode.postMessage({ command: 'copySqlJoin' }));
+$('dict').addEventListener('click', () => vscode.postMessage({ command: 'exportDictionary' }));
+$('trace').addEventListener('click', () => vscode.postMessage({ command: 'traceOrigin' }));
 $('mmd').addEventListener('click', () => vscode.postMessage({ command: 'saveMermaid' }));
 $('svg').addEventListener('click', () => vscode.postMessage({ command: 'saveSvg', svg: exportSvg() }));
 

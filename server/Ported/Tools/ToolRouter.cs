@@ -146,6 +146,13 @@ namespace XppVsCode.Server.Tools
             t.Add("xpp_compare_layout", Read, reports.HandleCompare);
             // Form patterns as templates; the bridge's apply_form_pattern is an Edit action (custom models, scope, checkpoint).
             t.Add("xpp_apply_form_pattern", Write, HandleApplyFormPattern);
+            // BI / Fabric data lineage, reporting data dictionaries, Fabric Link planner and BYOD/Entity Store assessor (read-only metadata + XRef).
+            t.Add("xpp_describe_data_model", Read, HandleDescribeDataModel);
+            t.Add("xpp_generate_data_dictionary", Read, HandleGenerateDataDictionary);
+            t.Add("xpp_plan_fabric_link", Read, HandlePlanFabricLink);
+            t.Add("xpp_assess_bi_migration", Read, HandleAssessBiMigration);
+            t.Add("xpp_generate_semantic_model", Read, HandleGenerateSemanticModel);
+            t.Add("xpp_draft_bi_security", Read, HandleDraftBiSecurity);
         }
 
         /// <summary>Lists the form patterns, or applies one to a form: the required controls, property values and field bindings.</summary>
@@ -205,6 +212,231 @@ namespace XppVsCode.Server.Tools
             }
             Lines("remaining", "The build's pattern check still reports:", 30);
             return JsonHelpers.BuildToolResult(idToken, sb.ToString());
+        }
+
+        /// <summary>Describes a table, view or data entity for BI/Fabric lineage: effective fields, localized labels, enums, relations, Fabric Link eligibility and top X++ writers.</summary>
+        private string HandleDescribeDataModel(string idToken, string json)
+        {
+            if (!_bridge.IsAvailable())
+                return JsonHelpers.BuildToolResult(idToken, "MetaModel bridge is not available.", isError: true);
+            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+            var args = serializer.DeserializeObject(JsonHelpers.ExtractToolArgumentsObject(json) ?? "{}") as Dictionary<string, object>
+                ?? new Dictionary<string, object>();
+            string Arg(string key) => args.TryGetValue(key, out object v) ? v as string : null;
+            bool includeWriters = !(args.TryGetValue("includeWriters", out object iw) && iw is bool b && !b);
+            int maxRelations = args.TryGetValue("maxRelations", out object mr) && mr != null && int.TryParse(mr.ToString(), out int rLim) ? rLim : 40;
+            string objectType = string.IsNullOrWhiteSpace(Arg("objectType")) ? "AxTable" : Arg("objectType").Trim();
+            string objectName = Arg("objectName");
+            string language = string.IsNullOrWhiteSpace(Arg("language")) ? "en-US" : Arg("language").Trim();
+
+            var body = new Dictionary<string, object>
+            {
+                ["objectType"] = objectType,
+                ["objectName"] = objectName,
+                ["language"] = language,
+                ["maxRelations"] = maxRelations,
+            };
+            var res = serializer.DeserializeObject(_bridge.Call("describe_data_model", serializer.Serialize(body))) as Dictionary<string, object>
+                ?? new Dictionary<string, object>();
+            if (!(res.TryGetValue("success", out object s) && s is bool ok && ok))
+                return JsonHelpers.BuildToolResult(idToken, res.TryGetValue("message", out object m) ? m as string : "Failed to describe data model.", isError: true);
+
+            string S(Dictionary<string, object> d, string k) => d != null && d.TryGetValue(k, out object v) && v != null ? v.ToString() : "";
+            bool B(Dictionary<string, object> d, string k) => d != null && d.TryGetValue(k, out object v) && v is bool bv && bv;
+
+            var sb = new StringBuilder();
+            string label = S(res, "label");
+            sb.AppendLine(S(res, "objectType") + " " + S(res, "name") + (string.IsNullOrEmpty(label) ? "" : " — \"" + label + "\"") + " (" + S(res, "language") + ")");
+            sb.AppendLine("Model: " + S(res, "model") + (B(res, "isCustom") ? " [custom]" : " [standard]")
+                + (string.IsNullOrEmpty(S(res, "tableGroup")) ? "" : " | TableGroup: " + S(res, "tableGroup"))
+                + (string.IsNullOrEmpty(S(res, "tableType")) ? "" : " | TableType: " + S(res, "tableType")));
+            sb.AppendLine("SaveDataPerCompany: " + (B(res, "saveDataPerCompany") ? "Yes" : "No")
+                + (string.IsNullOrEmpty(S(res, "validTimeState")) || S(res, "validTimeState") == "None" ? "" : " | ValidTimeState: " + S(res, "validTimeState"))
+                + (res.ContainsKey("allowRowVersionChangeTracking") ? " | AllowRowVersionChangeTracking: " + (B(res, "allowRowVersionChangeTracking") ? "Yes" : "No") : "")
+                + (res.ContainsKey("fabricLinkEligible") ? " | FabricLinkEligible: " + (B(res, "fabricLinkEligible") ? "Yes" : "No") : ""));
+
+            if (res.TryGetValue("primaryKey", out object pko) && pko is object[] pk && pk.Length > 0)
+                sb.AppendLine("PrimaryKey: " + string.Join(", ", pk.Select(x => x?.ToString())));
+            if (res.TryGetValue("inheritanceChain", out object ico) && ico is object[] ic && ic.Length > 0)
+                sb.AppendLine("Extends (inheritance chain): " + string.Join(" -> ", ic.Select(x => x?.ToString())));
+            if (res.TryGetValue("extensions", out object exo) && exo is object[] exts && exts.Length > 0)
+                sb.AppendLine("Extensions: " + string.Join(", ", exts.Select(x => x?.ToString())));
+            if (res.TryGetValue("fabricLinkNotes", out object fno) && fno is object[] fnotes && fnotes.Length > 0)
+                foreach (var n in fnotes) sb.AppendLine("Fabric/Synapse note: " + n);
+
+            if (res.TryGetValue("dataSources", out object dso) && dso is object[] dss && dss.Length > 0)
+            {
+                sb.AppendLine().AppendLine("Data sources (" + dss.Length + "):");
+                foreach (var ds in dss.OfType<Dictionary<string, object>>())
+                    sb.AppendLine("  " + S(ds, "name") + " -> " + S(ds, "table") + (string.IsNullOrEmpty(S(ds, "parent")) ? "" : " (" + S(ds, "joinMode") + " to " + S(ds, "parent") + ")"));
+            }
+
+            if (res.TryGetValue("fields", out object fo) && fo is object[] fields)
+            {
+                const int maxFields = 120;
+                sb.AppendLine().AppendLine("Effective fields (" + fields.Length + (fields.Length > maxFields ? ", showing first " + maxFields : "") + "):");
+                foreach (var f in fields.OfType<Dictionary<string, object>>().Take(maxFields))
+                {
+                    string meta = S(f, "type")
+                        + (string.IsNullOrEmpty(S(f, "extendedDataType")) ? "" : "/" + S(f, "extendedDataType"))
+                        + (string.IsNullOrEmpty(S(f, "enumType")) ? "" : " [Enum:" + S(f, "enumType") + "]")
+                        + (B(f, "isKey") ? " [PK]" : "")
+                        + (B(f, "mandatory") ? " [Mandatory]" : "")
+                        + (string.IsNullOrEmpty(S(f, "addedBy")) ? "" : " [Ext:" + S(f, "addedBy") + "]")
+                        + (string.IsNullOrEmpty(S(f, "computedFieldMethod")) ? "" : " [Computed:" + S(f, "computedFieldMethod") + "]")
+                        + (B(f, "isVirtual") ? " [Virtual]" : "");
+                    string fl = S(f, "label");
+                    sb.AppendLine("  " + S(f, "name") + " (" + meta + ")" + (string.IsNullOrEmpty(fl) ? "" : " — \"" + fl + "\""));
+                }
+            }
+
+            if (res.TryGetValue("enums", out object eo) && eo is Dictionary<string, object> enums && enums.Count > 0)
+            {
+                sb.AppendLine().AppendLine("Enums (" + enums.Count + "; in Fabric Link join GlobalOptionsetMetadata):");
+                foreach (var kv in enums.OrderBy(k => k.Key, StringComparer.OrdinalIgnoreCase).Take(30))
+                {
+                    if (!(kv.Value is Dictionary<string, object> ed)) continue;
+                    string extNote = B(ed, "isExtensible") ? " [extensible]" : "";
+                    var vals = (ed.TryGetValue("values", out object vo) ? vo as object[] : null) ?? new object[0];
+                    string summary = string.Join(", ", vals.OfType<Dictionary<string, object>>().Take(15).Select(v =>
+                        (v.TryGetValue("value", out object iv) && iv != null ? iv.ToString() : "ext") + "=" + S(v, "name")
+                        + (string.IsNullOrEmpty(S(v, "label")) ? "" : "(\"" + S(v, "label") + "\")")));
+                    if (vals.Length > 15) summary += ", ... +" + (vals.Length - 15);
+                    sb.AppendLine("  " + kv.Key + extNote + ": " + summary);
+                }
+            }
+
+            if (res.TryGetValue("relations", out object ro) && ro is object[] rels && rels.Length > 0)
+            {
+                sb.AppendLine().AppendLine("Outgoing relations (" + rels.Length + " of " + S(res, "totalRelations") + "):");
+                foreach (var r in rels.OfType<Dictionary<string, object>>())
+                {
+                    var cs = (r.TryGetValue("constraints", out object co) ? co as object[] : null) ?? new object[0];
+                    string on = string.Join(" AND ", cs.OfType<Dictionary<string, object>>().Select(c =>
+                        !string.IsNullOrEmpty(S(c, "relatedField")) ? S(c, "field") + "=" + S(c, "relatedField") : S(c, "field") + "=" + S(c, "value")));
+                    sb.AppendLine("  " + S(r, "name") + " -> " + S(r, "relatedTable") + " (" + S(r, "cardinality") + ") ON " + on);
+                }
+            }
+
+            if (res.TryGetValue("incomingRelations", out object iro) && iro is object[] inc && inc.Length > 0)
+                sb.AppendLine().AppendLine("Incoming relations (" + inc.Length + " of " + S(res, "totalIncomingRelations") + "): " + string.Join(", ", inc.Select(x => x?.ToString())));
+
+            if (includeWriters && string.Equals(objectType, "AxTable", StringComparison.OrdinalIgnoreCase))
+            {
+                var writers = new List<string>();
+                foreach (string method in new[] { "insert", "update", "write" })
+                {
+                    try
+                    {
+                        var xr = serializer.DeserializeObject(_xref.QueryJson("AxTable", objectName, method, 10, "MethodCall")) as Dictionary<string, object>;
+                        if (xr != null && xr.TryGetValue("references", out object refsObj) && refsObj is object[] refs)
+                        {
+                            foreach (var rf in refs.OfType<Dictionary<string, object>>())
+                            {
+                                string caller = S(rf, "sourceObject") + (string.IsNullOrEmpty(S(rf, "sourceMember")) ? "" : "." + S(rf, "sourceMember"));
+                                if (!string.IsNullOrEmpty(caller) && !writers.Contains(caller)) writers.Add(caller + " [" + method + "]");
+                            }
+                        }
+                    }
+                    catch { }
+                }
+                if (writers.Count > 0)
+                {
+                    sb.AppendLine().AppendLine("Top X++ writers (from cross-reference DB; read with xpp_read_object):");
+                    foreach (string w in writers.Take(20)) sb.AppendLine("  " + w);
+                }
+            }
+
+            return JsonHelpers.BuildToolResult(idToken, sb.ToString());
+        }
+
+        /// <summary>Generates a client-ready Markdown or CSV reporting data dictionary for tables, entities, or a model.</summary>
+        private string HandleGenerateDataDictionary(string idToken, string json)
+        {
+            if (!_bridge.IsAvailable())
+                return JsonHelpers.BuildToolResult(idToken, "MetaModel bridge is not available.", isError: true);
+            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+            string rawArgs = JsonHelpers.ExtractToolArgumentsObject(json) ?? "{}";
+            var res = serializer.DeserializeObject(_bridge.Call("generate_data_dictionary", rawArgs)) as Dictionary<string, object>
+                ?? new Dictionary<string, object>();
+            if (!(res.TryGetValue("success", out object s) && s is bool ok && ok))
+                return JsonHelpers.BuildToolResult(idToken, res.TryGetValue("message", out object m) ? m as string : "Failed to generate data dictionary.", isError: true);
+            return JsonHelpers.BuildToolResult(idToken, res.TryGetValue("content", out object c) ? c as string : "");
+        }
+
+        /// <summary>Plans Link to Microsoft Fabric or Azure Synapse Link for Dataverse: resolves physical tables, inheritance base tables, custom fields, row-version eligibility and starter SQL views.</summary>
+        private string HandlePlanFabricLink(string idToken, string json)
+        {
+            if (!_bridge.IsAvailable())
+                return JsonHelpers.BuildToolResult(idToken, "MetaModel bridge is not available.", isError: true);
+            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+            string rawArgs = JsonHelpers.ExtractToolArgumentsObject(json) ?? "{}";
+            var res = serializer.DeserializeObject(_bridge.Call("plan_fabric_link", rawArgs)) as Dictionary<string, object>
+                ?? new Dictionary<string, object>();
+            if (!(res.TryGetValue("success", out object s) && s is bool ok && ok))
+                return JsonHelpers.BuildToolResult(idToken, res.TryGetValue("message", out object m) ? m as string : "Failed to plan Fabric Link.", isError: true);
+            return JsonHelpers.BuildToolResult(idToken, res.TryGetValue("markdown", out object md) ? md as string : "");
+        }
+
+        /// <summary>Assesses BYOD (Data Entities) and Entity Store / Power BI Embedded (Aggregate Measurements) for migration to Microsoft Fabric.</summary>
+        private string HandleAssessBiMigration(string idToken, string json)
+        {
+            if (!_bridge.IsAvailable())
+                return JsonHelpers.BuildToolResult(idToken, "MetaModel bridge is not available.", isError: true);
+            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+            string rawArgs = JsonHelpers.ExtractToolArgumentsObject(json) ?? "{}";
+            var res = serializer.DeserializeObject(_bridge.Call("assess_bi_migration", rawArgs)) as Dictionary<string, object>
+                ?? new Dictionary<string, object>();
+            if (!(res.TryGetValue("success", out object s) && s is bool ok && ok))
+                return JsonHelpers.BuildToolResult(idToken, res.TryGetValue("message", out object m) ? m as string : "Failed to assess BI migration.", isError: true);
+            return JsonHelpers.BuildToolResult(idToken, res.TryGetValue("content", out object c) ? c as string : "");
+        }
+
+        /// <summary>Generates a star-schema semantic model in TMDL (model.tmdl, relationships.tmdl, expressions.tmdl, tables/*.tmdl) ready for Microsoft's Power BI Authoring MCP server.</summary>
+        private string HandleGenerateSemanticModel(string idToken, string json)
+        {
+            if (!_bridge.IsAvailable())
+                return JsonHelpers.BuildToolResult(idToken, "MetaModel bridge is not available.", isError: true);
+            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+            string rawArgs = JsonHelpers.ExtractToolArgumentsObject(json) ?? "{}";
+            var res = serializer.DeserializeObject(_bridge.Call("generate_semantic_model", rawArgs)) as Dictionary<string, object>
+                ?? new Dictionary<string, object>();
+            if (!(res.TryGetValue("success", out object s) && s is bool ok && ok))
+                return JsonHelpers.BuildToolResult(idToken, res.TryGetValue("message", out object m) ? m as string : "Failed to generate semantic model.", isError: true);
+
+            var sb = new StringBuilder();
+            sb.AppendLine(res.TryGetValue("summary", out object sum) ? sum as string : "");
+            if (res.TryGetValue("files", out object fo) && fo is Dictionary<string, object> files)
+            {
+                const int maxInlineChars = 35000;
+                int written = 0;
+                foreach (var kv in files.OrderBy(k => k.Key, StringComparer.Ordinal))
+                {
+                    string body = kv.Value as string ?? "";
+                    if (written + body.Length > maxInlineChars)
+                    {
+                        sb.AppendLine().AppendLine("... remaining TMDL files omitted from inline output (use the VS Code command 'F&O Studio: Generate Semantic Model (TMDL)…' to write all files to disk).");
+                        break;
+                    }
+                    sb.AppendLine().AppendLine("### `" + kv.Key + "`").AppendLine("```tmdl").AppendLine(body.TrimEnd()).AppendLine("```");
+                    written += body.Length;
+                }
+            }
+            return JsonHelpers.BuildToolResult(idToken, sb.ToString());
+        }
+
+        /// <summary>Drafts Power BI TMDL roles and Fabric Warehouse SQL Row-Level Security (RLS) from F&O roles, XDS security policies and synced kernel security tables.</summary>
+        private string HandleDraftBiSecurity(string idToken, string json)
+        {
+            if (!_bridge.IsAvailable())
+                return JsonHelpers.BuildToolResult(idToken, "MetaModel bridge is not available.", isError: true);
+            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+            string rawArgs = JsonHelpers.ExtractToolArgumentsObject(json) ?? "{}";
+            var res = serializer.DeserializeObject(_bridge.Call("draft_bi_security", rawArgs)) as Dictionary<string, object>
+                ?? new Dictionary<string, object>();
+            if (!(res.TryGetValue("success", out object s) && s is bool ok && ok))
+                return JsonHelpers.BuildToolResult(idToken, res.TryGetValue("message", out object m) ? m as string : "Failed to draft BI security.", isError: true);
+            return JsonHelpers.BuildToolResult(idToken, res.TryGetValue("markdown", out object md) ? md as string : "");
         }
 
         /// <summary>tools/list: the registered tools with their definitions (Resources/Tools.json).</summary>

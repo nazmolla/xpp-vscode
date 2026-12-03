@@ -48,7 +48,8 @@
                 })]));
             }
             bar.append(rowsSelect(), filterEditor(), el('button', { class: 'primary', text: 'Refresh', on: { click: browse } }), cancel,
-                el('button', { text: 'Open as SQL', title: 'Open this view as an editable SQL query', on: { click: () => send({ type: 'openAsQuery', sql: browseSql() }) } }));
+                el('button', { text: 'Open as SQL', title: 'Open this view as an editable SQL query', on: { click: () => send({ type: 'openAsQuery', sql: browseSql() }) } }),
+                el('button', { text: 'Trace Origin', title: 'Ask F&O BI & Fabric Analyst to trace this table', on: { click: () => send({ type: 'traceOrigin' }) } }));
         } else {
             const write = el('input', { type: 'checkbox', id: 'allowWrite', disabled: !state.canWrite });
             bar.append(el('button', { class: 'primary', text: 'Run (Ctrl+Enter)', on: { click: runQuery } }), cancel, rowsSelect(),

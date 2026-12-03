@@ -7,6 +7,7 @@ import { DataPanel, PanelMode } from './dataPanel';
 import { registerPanelSerializer } from '../webviewState';
 import { DataService } from './dataService';
 import { registerQueryTool } from './queryTool';
+import { registerReconcileTool, runReconciliationSuiteCommand } from './reconcileTool';
 import { openInSsms } from './ssms';
 import { Insights } from './insights';
 
@@ -18,11 +19,13 @@ export function registerDatabase(context: vscode.ExtensionContext, command: Comm
     const data = new DataService(server, access);
     context.subscriptions.push(access);
     registerQueryTool(context, access, data);
+    registerReconcileTool(context, access, data);
     registerPanelSerializer<PanelMode>(context, 'xppData', (panel, mode) => DataPanel.revive(context, server, data, access, panel, mode));
 
     command('xpp.database.requestCredentials', () => access.request());
     command('xpp.database.forgetCredentials', () => access.forget());
     command('xpp.database.newQuery', () => DataPanel.openQuery(context, server, data, access));
+    command('xpp.database.reconcileSuite', () => runReconciliationSuiteCommand(access, data));
     command('xpp.database.insights', async () => {
         const pick = await vscode.window.showQuickPick(Insights.map(i => ({ label: i.label, detail: i.detail, sql: i.sql })),
             { title: 'Database performance insights (read-only)' });

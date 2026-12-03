@@ -240,6 +240,7 @@ Custom agents shipped with the extension (`contributes.chatAgents`, one `.agent.
 | A21 | Workflow & Business Events Specialist | Developer | Done (not yet tried in a chat session) |
 | A22 | Release Manager: pre-deploy checklist, package, deploy and sync, risk summary | Developer | Done (not yet tried in a chat session) |
 | A23 | Code Archaeologist: explains legacy custom code, finds dead code and upgrade leftovers | Developer | Done (not yet tried in a chat session) |
+| A24 | BI & Fabric Analyst: table-first Fabric/Synapse Link planning, data lineage, TMDL semantic models, BYOD/Entity Store assessment, reconciliation and draft RLS | Both | Done |
 
 Handoffs: A16 → A4 → A1 → A2 → A22; A13 → A3 → A1; A14 → A1 → A6.
 
@@ -253,3 +254,17 @@ itself when that's clearly appropriate. Status: Done (`agents/fno-agents.instruc
   task (for example the Code Reviewer after a change, Functional Triage for a pasted error) and report its result.
 - **Permission still applies:** an agent started automatically follows the same rules: it changes data, setup or metadata only
   after the user allows it, and never in production.
+
+## 9. BI, Analytics & Microsoft Fabric (BI)
+
+Table-first reporting over Link to Microsoft Fabric / Synapse Link for Dataverse, keeping Entity Store (`AxDW`, Power BI Embedded only) and BYOD (`AxDataEntityView`) strictly separate.
+
+| ID | Item | Status |
+|---|---|---|
+| BI1 | Data lineage & data questions (`xpp_describe_data_model`, `bi-fabric` agent, ERD Copy SQL Join / Trace Origin, Browse Data Trace Origin) | Done (`DataLineageService.cs`, `scripts/analytics-test.js`) |
+| BI2 | Reporting data dictionary (`xpp_generate_data_dictionary`, Export Data Dictionary… Markdown/CSV) | Done (`DataLineageService.cs`, `src/d365Tools.ts`) |
+| BI3 | Fabric Link & Synapse Link planner (`xpp_plan_fabric_link`, Plan Fabric / Synapse Link…: physical tables, `Extends` base tables, custom fields, row-version eligibility, kernel tables, starter SQL views) | Done (`DataLineageService.BiPlanning.cs`, `src/d365Tools.ts`) |
+| BI4 | BYOD & Entity Store migration assessor (`xpp_assess_bi_migration`, Assess BYOD & Entity Store Migration…: Track A BYOD entities vs Track B Entity Store measurements, complexity/effort) | Done (`DataLineageService.BiPlanning.cs`, `src/d365Tools.ts`) |
+| BI5 | Semantic model generator in PBIP/TMDL (`xpp_generate_semantic_model`, Generate Semantic Model (TMDL)…, Power BI Authoring MCP handoff) | Done (`DataLineageService.SemanticAndSecurity.cs`, `src/d365Tools.ts`) |
+| BI6 | Draft BI Row-Level Security from F&O roles, XDS (`AxSecurityPolicy`) and synced kernel security tables (`xpp_draft_bi_security`, Draft BI Row-Level Security…) | Done (`DataLineageService.SemanticAndSecurity.cs`, `src/d365Tools.ts`) |
+| BI7 | Measure reconciliation engine & variance diagnostics (`core/src/analytics/reconcile.ts`, `xpp_reconcile_data`, Run Reconciliation Suite…) | Done (`core/test/reconcile.test.js`, `src/database/reconcileTool.ts`) |

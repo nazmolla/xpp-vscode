@@ -2506,6 +2506,280 @@
           "reportName"
         ]
       }
+    },
+    {
+      "name": "xpp_describe_data_model",
+      "description": "Describes a D365FO table, view or data entity for BI, analytics and Fabric/Synapse Link lineage in one bounded call: resolved business labels and HelpText in the chosen language, TableGroup, SaveDataPerCompany, ValidTimeState, Extends inheritance chain (and whether base tables must also be selected in Fabric Link), AllowRowVersionChangeTracking / Fabric Link eligibility (including Microsoft's 19 kernel tables), primary key, effective fields (base + table extensions with custom/extension origin), enum value/label maps (with extensible-enum notes and GlobalOptionsetMetadata guidance), outgoing and incoming relations, and top X++ writers (insert/update/write callers from the cross-reference database). Use this first to answer 'where does this number come from?' or plan table-first Fabric/Synapse Link reporting.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "objectName": {
+            "type": "string",
+            "description": "Exact name of the table, view or data entity (e.g. CustTable, SalesLine, DirPerson, CustCustomerV3Entity)."
+          },
+          "objectType": {
+            "type": "string",
+            "enum": [
+              "AxTable",
+              "AxView",
+              "AxDataEntityView"
+            ],
+            "description": "Default AxTable."
+          },
+          "language": {
+            "type": "string",
+            "description": "Label language code (default en-US), e.g. fr-CA."
+          },
+          "includeWriters": {
+            "type": "boolean",
+            "description": "Include top X++ insert/update/write callers from the cross-reference database (for AxTable). Default true."
+          },
+          "maxRelations": {
+            "type": "integer",
+            "description": "Max outgoing/incoming relations to return (1-200). Default 40."
+          }
+        },
+        "required": [
+          "objectName"
+        ]
+      }
+    },
+    {
+      "name": "xpp_generate_data_dictionary",
+      "description": "Generates a client-ready reporting data dictionary (Markdown or CSV) for one or more F&O tables, data entities, or a model: business names (resolved labels in the chosen language), HelpText descriptions, technical table and column names, data types and EDTs, primary keys, foreign-key relationships, enumeration values/labels (noting GlobalOptionsetMetadata for Fabric Link), SaveDataPerCompany, ValidTimeState, Fabric Link eligibility, and standard vs custom/extension origin. Capped at 50 objects per call.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tables": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Table names to include (e.g. [\"CustTable\", \"CustInvoiceJour\", \"CustInvoiceTrans\"])."
+          },
+          "entities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Data entity names to include."
+          },
+          "modelName": {
+            "type": "string",
+            "description": "Optional: include all tables and data entities in this model when tables/entities are omitted."
+          },
+          "language": {
+            "type": "string",
+            "description": "Label language code (default en-US)."
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "markdown",
+              "csv"
+            ],
+            "description": "Output format. Default markdown."
+          },
+          "includeEnums": {
+            "type": "boolean",
+            "description": "Include enumeration value sections in Markdown output. Default true."
+          },
+          "includeRelations": {
+            "type": "boolean",
+            "description": "Include relationship sections in Markdown output. Default true."
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "xpp_plan_fabric_link",
+      "description": "Plans table-first Link to Microsoft Fabric (Delta Parquet / OneLake) or Azure Synapse Link for Dataverse sync: resolves physical F&O tables from tables, data entities, forms, Entity Store aggregate measurements, or models; includes all Extends base tables required for table inheritance (Fabric Link does not export base-table columns from a derived table alone); lists custom fields from table extensions; checks Microsoft's Row Version Change Tracking eligibility (AllowRowVersionChangeTracking, Regular TableType, non-Staging, non-DEL_, 19 kernel tables with 24h refresh); flags GlobalOptionsetMetadata for enums; and generates starter Lakehouse/Warehouse SQL views for derived tables and decomposed entities.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tables": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Physical table names to sync directly (preferred reporting path)."
+          },
+          "entities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Data entities (AxDataEntityView) to decompose into physical tables + SQL views."
+          },
+          "forms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Forms (AxForm) whose data source tables should be included."
+          },
+          "measurements": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Entity Store aggregate measurements (AxAggregateMeasurement, Power BI Embedded only) to decompose into physical tables for Fabric."
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Model names whose tables, table extensions, entities and measurements should be included."
+          },
+          "target": {
+            "type": "string",
+            "enum": [
+              "fabric",
+              "synapse"
+            ],
+            "description": "Target integration: fabric (Link to Microsoft Fabric, default) or synapse (Azure Synapse Link for Dataverse)."
+          },
+          "includeViews": {
+            "type": "boolean",
+            "description": "Include starter Lakehouse/Warehouse CREATE VIEW SQL for derived tables and decomposed entities. Default true."
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "xpp_assess_bi_migration",
+      "description": "Assesses BYOD (Bring Your Own Database) and Entity Store (AxDW / Power BI Embedded) assets for migration to Microsoft Fabric, keeping the two F&O pathways strictly separate: Track A inventories DataManagementEnabled AxDataEntityViews (BYOD, SQL change tracking) with complexity/effort heuristics (postLoad, virtual/computed fields, physical table count); Track B inventories AxAggregateMeasurements and AxAggregateDimensions (Entity Store, exposed ONLY to Power BI Embedded inside F&O workspaces) and maps them to Fabric Link physical tables + Silver SQL Views + Gold TMDL Semantic Models. Outputs a deduplicated Fabric Link table list and optional live AxDB verification queries.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Models to assess. Defaults to all custom models when models, entities and measurements are omitted."
+          },
+          "entities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Specific BYOD data entities (AxDataEntityView) to assess."
+          },
+          "measurements": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Specific Entity Store aggregate measurements (AxAggregateMeasurement) to assess."
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "markdown",
+              "csv"
+            ],
+            "description": "Output format. Default markdown."
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "xpp_generate_semantic_model",
+      "description": "Generates a star-schema semantic model in Microsoft's standard PBIP/TMDL format (database.tmdl, model.tmdl, expressions.tmdl, relationships.tmdl, tables/*.tmdl) from physical F&O tables (preferred table-first Fabric Link path), data entities, or Entity Store aggregate measurements (used as design blueprints over Fabric Link tables). Classifies Fact vs Dimension tables from TableGroup, resolves localized business names and descriptions from labels, maps F&O types to Tabular types, adds a Company dimension (DATAAREA) for SaveDataPerCompany tables, emits enum lookup tables (noting GlobalOptionsetMetadata for extensible enums), and prepares a clean handoff to Microsoft's Power BI Authoring MCP server (@microsoft/powerbi-modeling-mcp).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "modelName": {
+            "type": "string",
+            "description": "Semantic model name (default FnOSemanticModel)."
+          },
+          "tables": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Physical F&O table names (preferred table-first reporting path)."
+          },
+          "entities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional data entities to decompose into physical tables."
+          },
+          "measurements": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional Entity Store aggregate measurements (used as star-schema blueprints over Fabric Link physical tables)."
+          },
+          "language": {
+            "type": "string",
+            "description": "Label language for business display names and descriptions (default en-US)."
+          },
+          "includeEnumTables": {
+            "type": "boolean",
+            "description": "Generate enum lookup tables (Enum_<Name>.tmdl). Default true."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "directLake",
+              "import"
+            ],
+            "description": "Partition storage mode: directLake (Fabric OneLake, default) or import."
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "xpp_draft_bi_security",
+      "description": "Drafts Power BI TMDL roles (roles/*.tmdl) and Microsoft Fabric Data Warehouse / SQL Analytics Endpoint Row-Level Security (CREATE SECURITY POLICY) from F&O security roles (AxSecurityRole), Extensible Data Security policies (AxSecurityPolicy / XDS), SaveDataPerCompany table flags, and Microsoft's Fabric Link synced kernel security tables (USERINFO, SECURITYROLE, SECURITYUSERROLE, USERDATAAREAFILTER, DATAAREA). Flags XDS policies that rely on TempDB My* tables and require a security bridge table in Fabric. Output is a DRAFT for security review.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "F&O security role names (e.g. [\"CustCollectionsAgent\", \"SalesClerk\"])."
+          },
+          "tables": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Physical F&O tables in the BI model to secure."
+          },
+          "entities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional data entities whose underlying tables should be secured."
+          },
+          "target": {
+            "type": "string",
+            "enum": [
+              "both",
+              "tmdl",
+              "fabricSql"
+            ],
+            "description": "Output target: both (default), tmdl, or fabricSql."
+          }
+        },
+        "required": [
+          "roles"
+        ]
+      }
     }
   ]
 }

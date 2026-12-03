@@ -2,7 +2,7 @@
   "name": "xpp-vscode",
   "displayName": "F&O Studio for VS Code",
   "description": "Dynamics 365 Finance & Operations X++ development without Visual Studio: Application Explorer, designers, X++ code intelligence, build, deploy, debugging, data, performance and trace analysis, and Copilot agent tools on the real metadata API.",
-  "version": "0.18.8",
+  "version": "0.19.0",
   "publisher": "MNazmi",
   "icon": "media/icon.png",
   "galleryBanner": {
@@ -175,6 +175,56 @@
           },
           "required": [
             "sql"
+          ]
+        }
+      },
+      {
+        "name": "xpp_reconcile_data",
+        "displayName": "Reconcile BI measures against F&O data",
+        "toolReferenceName": "xppReconcileData",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(beaker)",
+        "modelDescription": "Compares one or more BI / Power BI / Fabric measure values against authoritative read-only T-SQL SELECT queries on the active F&O environment's AxDB, computes absolute and percentage variances, and diagnoses F&O-specific causes of differences (missing DATAAREAID, 1:N join fan-out, AmountCur vs AmountMST currency mismatch, UTC timezone cutoffs, ValidTimeState, Fabric Link IsDelete/duplicates). Every query runs SELECT-only and rolled back.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "checks": {
+              "type": "array",
+              "description": "Reconciliation checks to run (max 50).",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Measure or metric name."
+                  },
+                  "fnoSql": {
+                    "type": "string",
+                    "description": "Read-only T-SQL SELECT returning a single numeric scalar aggregate from AxDB."
+                  },
+                  "expectedValue": {
+                    "type": "number",
+                    "description": "Expected measure value from Power BI / Fabric / DAX."
+                  },
+                  "toleranceAbs": {
+                    "type": "number",
+                    "description": "Absolute tolerance (default 0.01)."
+                  },
+                  "tolerancePct": {
+                    "type": "number",
+                    "description": "Optional relative tolerance as a fraction (e.g. 0.001 for 0.1%)."
+                  }
+                },
+                "required": [
+                  "name",
+                  "fnoSql",
+                  "expectedValue"
+                ]
+              }
+            }
+          },
+          "required": [
+            "checks"
           ]
         }
       }
@@ -386,6 +436,9 @@
       },
       {
         "path": "./agents/archaeologist.agent.md"
+      },
+      {
+        "path": "./agents/bi-fabric.agent.md"
       },
       {
         "path": "./agents/explainer.agent.md"
@@ -939,6 +992,42 @@
         "title": "View Entity Relationship Diagram (ERD)",
         "category": "F&O Studio",
         "icon": "$(type-hierarchy)"
+      },
+      {
+        "command": "xpp.exportDataDictionary",
+        "title": "Export Data Dictionary…",
+        "category": "F&O Studio",
+        "icon": "$(book)"
+      },
+      {
+        "command": "xpp.planFabricLink",
+        "title": "Plan Fabric / Synapse Link…",
+        "category": "F&O Studio",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "xpp.assessBiMigration",
+        "title": "Assess BYOD & Entity Store Migration…",
+        "category": "F&O Studio",
+        "icon": "$(checklist)"
+      },
+      {
+        "command": "xpp.generateSemanticModel",
+        "title": "Generate Semantic Model (TMDL)…",
+        "category": "F&O Studio",
+        "icon": "$(symbol-structure)"
+      },
+      {
+        "command": "xpp.draftBiSecurity",
+        "title": "Draft BI Row-Level Security…",
+        "category": "F&O Studio",
+        "icon": "$(shield)"
+      },
+      {
+        "command": "xpp.database.reconcileSuite",
+        "title": "Run Reconciliation Suite…",
+        "category": "F&O Studio",
+        "icon": "$(beaker)"
       },
       {
         "command": "xpp.database.browseTable",
@@ -1909,6 +1998,16 @@
           "command": "xpp.viewErd",
           "when": "(view == xpp.aot || view == xpp.project) && viewItem =~ /\\btable\\b/",
           "group": "4_refs@4"
+        },
+        {
+          "command": "xpp.exportDataDictionary",
+          "when": "(view == xpp.aot || view == xpp.project) && viewItem =~ /\\b(table|dataEntity)\\b/",
+          "group": "4_refs@5"
+        },
+        {
+          "command": "xpp.planFabricLink",
+          "when": "(view == xpp.aot || view == xpp.project) && viewItem =~ /\\b(table|dataEntity|form)\\b/",
+          "group": "4_refs@6"
         },
         {
           "command": "xpp.database.browseTable",

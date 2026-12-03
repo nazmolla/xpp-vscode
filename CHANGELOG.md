@@ -2,6 +2,18 @@
 
 Release notes of F&O Studio for VS Code. They are generated from the "What's new" sections of [docs/FEATURES.md](https://github.com/nazmolla/xpp-vscode/blob/HEAD/docs/FEATURES.md); edit them there.
 
+## 0.19
+
+### 0.19.0
+
+**BI, Analytics & Microsoft Fabric / Synapse Link suite (6 new MCP tools, `xpp_reconcile_data`, UI commands, and the `F&O BI & Fabric Analyst` agent).**
+- **Data lineage & data questions (`xpp_describe_data_model`, `F&O BI & Fabric Analyst` agent):** answer *"where does this number come from?"* in one call with effective fields (base + table extensions with custom origin), localized business labels and HelpText, enum value/label maps (`GlobalOptionsetMetadata` guidance), `Extends` table inheritance chains, Microsoft Fabric/Synapse Link `AllowRowVersionChangeTracking` eligibility (including the 19 documented kernel tables), relations and top X++ writers. ERD and Browse Data panels also add **Copy SQL Join**, **Data Dictionary…**, and **Trace Origin** actions.
+- **Fabric Link & Synapse Link planner (`xpp_plan_fabric_link`, *Plan Fabric / Synapse Link…*):** table-first planning for Link to Microsoft Fabric (Delta Parquet / OneLake) and Azure Synapse Link for Dataverse—resolves physical tables from tables, entities, forms, Entity Store measurements or models, includes all `Extends` ancestor base tables required for inheritance, lists custom extension fields, checks Row Version Change Tracking eligibility (`Ready`, `NeedsExtension`, `Ineligible`, `Kernel24h`), and emits starter Lakehouse/Warehouse SQL views.
+- **BYOD & Entity Store migration assessor (`xpp_assess_bi_migration`, *Assess BYOD & Entity Store Migration…*):** keeps the two F&O pathways strictly separate—**Track A (BYOD Data Entities, `AxDataEntityView`)** and **Track B (Entity Store / Power BI Embedded, `AxAggregateMeasurement` / `AxAggregateDimension`)**—with complexity/effort heuristics, deduplicated Fabric Link physical table lists, Markdown/CSV output, and optional live AxDB verification queries (`DMFDEFINITIONGROUPENTITY`, `BIMEASUREMENT`).
+- **Semantic model generator in PBIP/TMDL (`xpp_generate_semantic_model`, *Generate Semantic Model (TMDL)…*):** generates standard PBIP/TMDL files (`database.tmdl`, `model.tmdl`, `expressions.tmdl`, `relationships.tmdl`, `tables/*.tmdl`) with Fact/Dimension classification from `TableGroup`, localized business names, `Company` (`DATAAREA`) dimension, enum lookup tables, Direct Lake or Import partitions, and handoff guidance for Microsoft's **Power BI Authoring MCP** (`@microsoft/powerbi-modeling-mcp`).
+- **Measure reconciliation engine (`xpp_reconcile_data` / `xppReconcileData`, *Run Reconciliation Suite…*):** compares Power BI / Fabric / DAX measure values against authoritative read-only AxDB `SELECT` queries (rolled back, user-confirmed) and diagnoses F&O-specific variance causes (`DATAAREAID`, 1:N join fan-out, `AmountCur` vs `AmountMST`, UTC timezone cutoffs, `ValidTimeState`, Fabric Link `IsDelete`/duplicates).
+- **Security & handover (`xpp_draft_bi_security`, `xpp_generate_data_dictionary`, *Draft BI Row-Level Security…*, *Export Data Dictionary…*):** drafts Power BI TMDL roles and Fabric Warehouse `CREATE SECURITY POLICY` RLS from F&O roles, XDS (`AxSecurityPolicy`) and synced kernel security tables (`USERINFO`, `SECURITYUSERROLE`, `USERDATAAREAFILTER`, `DATAAREA`), and exports localized Markdown/CSV reporting data dictionaries.
+
 ## 0.18
 
 ### 0.18.8

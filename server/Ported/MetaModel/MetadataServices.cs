@@ -124,6 +124,17 @@ namespace XppVsCode.Server.MetaModel
         string TableDataShapeJson(string tableName);
     }
 
+    /// <summary>BI/Fabric data lineage (effective fields, labels, enums, inheritance, Fabric Link eligibility), data dictionaries, Fabric Link planning and BYOD/Entity Store assessment.</summary>
+    public interface IDataLineage
+    {
+        string DescribeDataModelJson(string objectType, string objectName, string language, int maxRelations);
+        string GenerateDataDictionaryJson(string[] tables, string[] entities, string modelName, string language, string format, bool includeEnums, bool includeRelations);
+        string PlanFabricLinkJson(string[] tables, string[] entities, string[] forms, string[] measurements, string[] models, string target, bool includeViews);
+        string AssessBiMigrationJson(string[] models, string[] entities, string[] measurements, string format);
+        string GenerateSemanticModelJson(string modelName, string[] tables, string[] entities, string[] measurements, string language, bool includeEnumTables, string mode);
+        string DraftBiSecurityJson(string[] roles, string[] tables, string[] entities, string target);
+    }
+
     /// <summary>Static performance findings in an element's code.</summary>
     public interface IPerformanceAnalysis
     {
@@ -178,6 +189,7 @@ namespace XppVsCode.Server.MetaModel
         public IProjectPackageService Packages { get; set; }
         public ITableRelations Relations { get; set; }
         public ITableDataShape DataShape { get; set; }
+        public IDataLineage DataLineage { get; set; }
         public IPerformanceAnalysis Performance { get; set; }
         public IExtensionCompatibility Compatibility { get; set; }
         public IReportDesigns Reports { get; set; }

@@ -103,6 +103,12 @@ const ToolsMenu: ToolNode[] = [
             { label: 'Analyze Performance…', icon: 'dashboard', command: 'xpp.analyzePerformance' },
             { label: 'Analyze Trace…', icon: 'graph-line', command: 'xpp.analyzeTrace' },
             { label: 'Telemetry Queries…', icon: 'graph', command: 'xpp.telemetryQueries' },
+            { label: 'Export Data Dictionary…', icon: 'book', command: 'xpp.exportDataDictionary', description: 'BI / Fabric' },
+            { label: 'Plan Fabric / Synapse Link…', icon: 'cloud-upload', command: 'xpp.planFabricLink', description: 'tables & views' },
+            { label: 'Assess BYOD & Entity Store Migration…', icon: 'checklist', command: 'xpp.assessBiMigration', description: 'to Fabric' },
+            { label: 'Generate Semantic Model (TMDL)…', icon: 'symbol-structure', command: 'xpp.generateSemanticModel', description: 'Power BI / Fabric' },
+            { label: 'Draft BI Row-Level Security…', icon: 'shield', command: 'xpp.draftBiSecurity', description: 'RLS / XDS' },
+            { label: 'Run Reconciliation Suite…', icon: 'beaker', command: 'xpp.database.reconcileSuite', description: 'BI vs AxDB' },
         ],
     },
     {
@@ -267,6 +273,21 @@ export function registerTools(
         if (element) {
             await ErdPanel.show(server, element.objectName);
         }
+    });
+    command('xpp.exportDataDictionary', async (arg?: TreeArg & { tables?: string[]; entities?: string[] }) => {
+        await exportDataDictionary(server, arg);
+    });
+    command('xpp.planFabricLink', async (arg?: TreeArg) => {
+        await planFabricLink(server, arg);
+    });
+    command('xpp.assessBiMigration', async (arg?: TreeArg) => {
+        await assessBiMigration(server, arg);
+    });
+    command('xpp.generateSemanticModel', async (arg?: TreeArg) => {
+        await generateSemanticModel(server, arg);
+    });
+    command('xpp.draftBiSecurity', async (arg?: TreeArg) => {
+        await draftBiSecurity(server, arg);
     });
     command('xpp.viewReferences', async (arg?: TreeArg) => {
         const element = elementOf(arg) ?? await pickElement(server, 'View references');
@@ -899,4 +920,286 @@ async function compareElements(server: XppServerClient, arg: TreeArg | undefined
     const useCode = !metadata && CodeTypes.has(left.objectType);
     const uri = (e: { objectType: string; objectName: string }) => useCode ? objectUri(e.objectType, e.objectName) : MetadataDocuments.uri(e.objectType, e.objectName);
     await vscode.commands.executeCommand('vscode.diff', uri(left), uri(right), `${left.objectName} ↔ ${right.objectName}${useCode ? '' : ' (metadata)'}`);
+}
+
+/** Generates a client-ready reporting Data Dictionary (Markdown or CSV) for selected tables, data entities, or a model. */
+async function exportDataDictionary(server: XppServerClient, arg?: TreeArg & { tables?: string[]; entities?: string[] }): Promise<void> {
+    let tables: string[] = arg?.tables ? [...arg.tables] : [];
+    let entities: string[] = arg?.entities ? [...arg.entities] : [];
+    let modelName: string | undefined;
+
+    if (tables.length === 0 && entities.length === 0) {
+        const element = elementOf(arg);
+        if (element?.objectType === 'AxTable') {
+            tables = [element.objectName];
+        } else if (element?.objectType === 'AxDataEntityView') {
+            entities = [element.objectName];
+        } else if (arg?.model?.name) {
+            modelName = arg.model.name;
+        } else {
+            const scope = await vscode.window.showQuickPick([
+                { label: 'Table(s)', description: 'Comma-separated table names (e.g. CustTable, SalesLine)', value: 'tables' },
+                { label: 'Data Entity(ies)', description: 'Comma-separated data entity names', value: 'entities' },
+                { label: 'Model', description: 'All tables and data entities in a model (up to 50)', value: 'model' },
+            ], { title: 'Export Data Dictionary: what to document?' });
+            if (!scope) {
+                return;
+            }
+            if (scope.value === 'tables') {
+                const input = await vscode.window.showInputBox({ title: 'Export Data Dictionary', prompt: 'Table name(s), comma-separated', placeHolder: 'CustTable, CustInvoiceJour, CustInvoiceTrans', ignoreFocusOut: true });
+                if (!input?.trim()) {
+                    return;
+                }
+                tables = input.split(',').map(s => s.trim()).filter(Boolean);
+            } else if (scope.value === 'entities') {
+                const input = await vscode.window.showInputBox({ title: 'Export Data Dictionary', prompt: 'Data entity name(s), comma-separated', placeHolder: 'CustCustomerV3Entity', ignoreFocusOut: true });
+                if (!input?.trim()) {
+                    return;
+                }
+                entities = input.split(',').map(s => s.trim()).filter(Boolean);
+            } else {
+                const models = await server.bridge('list_models', {});
+                const list = ((models.models as any[]) ?? []).map(m => ({ label: String(m.name), description: m.isCustom ? 'custom' : 'standard' }));
+                const picked = await vscode.window.showQuickPick(list, { title: 'Pick model for Data Dictionary' });
+                if (!picked) {
+                    return;
+                }
+                modelName = picked.label;
+            }
+        }
+    }
+
+    const fmt = await vscode.window.showQuickPick([
+        { label: 'Markdown', description: 'Client-ready tables with enums and relationships', value: 'markdown' },
+        { label: 'CSV', description: 'Flat column table for Excel / BI teams', value: 'csv' },
+    ], { title: 'Data Dictionary format' });
+    if (!fmt) {
+        return;
+    }
+
+    const language = await vscode.window.showInputBox({ title: 'Label language', value: 'en-US', prompt: 'Language code for resolved business names and descriptions (e.g. en-US, fr-CA)', ignoreFocusOut: true });
+    if (language === undefined) {
+        return;
+    }
+
+    const result = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: 'Generating F&O Data Dictionary…' },
+        () => server.bridge('generate_data_dictionary', { tables, entities, modelName, language: language.trim() || 'en-US', format: fmt.value }),
+    );
+    if (!result.success) {
+        throw new Error(result.message);
+    }
+
+    const doc = await vscode.workspace.openTextDocument({ language: fmt.value === 'csv' ? 'csv' : 'markdown', content: String(result.content ?? '') });
+    await vscode.window.showTextDocument(doc, { preview: false });
+}
+
+/** Plans table-first Link to Microsoft Fabric or Synapse Link sync (physical tables, inheritance base tables, custom fields, SQL views). */
+async function planFabricLink(server: XppServerClient, arg?: TreeArg): Promise<void> {
+    let tables: string[] = [];
+    let entities: string[] = [];
+    let forms: string[] = [];
+    let measurements: string[] = [];
+    let models: string[] = [];
+
+    const element = elementOf(arg);
+    if (element?.objectType === 'AxTable') {
+        tables = [element.objectName];
+    } else if (element?.objectType === 'AxDataEntityView') {
+        entities = [element.objectName];
+    } else if (element?.objectType === 'AxForm') {
+        forms = [element.objectName];
+    } else if (arg?.model?.name) {
+        models = [arg.model.name];
+    } else {
+        const scope = await vscode.window.showQuickPick([
+            { label: 'Physical Table(s)', description: 'Preferred for reporting: comma-separated table names', value: 'tables' },
+            { label: 'Data Entity(ies)', description: 'Decompose BYOD/OData entities to physical tables + SQL views', value: 'entities' },
+            { label: 'Entity Store Measurement(s)', description: 'Decompose Power BI Embedded AxAggregateMeasurement(s) to tables', value: 'measurements' },
+            { label: 'Form(s)', description: 'Include tables used by form data sources', value: 'forms' },
+            { label: 'Model', description: 'All tables, table extensions, entities & measurements in a model', value: 'models' },
+        ], { title: 'Plan Fabric / Synapse Link: what to include?' });
+        if (!scope) {
+            return;
+        }
+        if (scope.value === 'models') {
+            const list = ((await server.bridge('list_models', {})).models as any[] ?? []).map(m => ({ label: String(m.name), description: m.isCustom ? 'custom' : 'standard' }));
+            const picked = await vscode.window.showQuickPick(list, { title: 'Pick model for Fabric / Synapse Link plan' });
+            if (!picked) {
+                return;
+            }
+            models = [picked.label];
+        } else {
+            const input = await vscode.window.showInputBox({ title: 'Plan Fabric / Synapse Link', prompt: `${scope.label}, comma-separated`, ignoreFocusOut: true });
+            if (!input?.trim()) {
+                return;
+            }
+            const items = input.split(',').map(s => s.trim()).filter(Boolean);
+            if (scope.value === 'tables') tables = items;
+            else if (scope.value === 'entities') entities = items;
+            else if (scope.value === 'measurements') measurements = items;
+            else forms = items;
+        }
+    }
+
+    const target = await vscode.window.showQuickPick([
+        { label: 'Link to Microsoft Fabric', description: 'Recommended: no-copy Delta Parquet in OneLake', value: 'fabric' },
+        { label: 'Azure Synapse Link for Dataverse', description: 'Export to ADLS Gen2 / external data warehouse', value: 'synapse' },
+    ], { title: 'Target integration' });
+    if (!target) {
+        return;
+    }
+
+    const result = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: 'Planning Fabric / Synapse Link tables and views…' },
+        () => server.bridge('plan_fabric_link', { tables, entities, forms, measurements, models, target: target.value, includeViews: true }),
+    );
+    if (!result.success) {
+        throw new Error(result.message);
+    }
+
+    const doc = await vscode.workspace.openTextDocument({ language: 'markdown', content: String(result.markdown ?? '') });
+    await vscode.window.showTextDocument(doc, { preview: false });
+}
+
+/** Assesses BYOD (Data Entities) and Entity Store (Aggregate Measurements, Power BI Embedded only) for migration to Microsoft Fabric. */
+async function assessBiMigration(server: XppServerClient, arg?: TreeArg): Promise<void> {
+    let models: string[] = arg?.model?.name ? [arg.model.name] : [];
+    let entities: string[] = [];
+    let measurements: string[] = [];
+
+    if (models.length === 0) {
+        const scope = await vscode.window.showQuickPick([
+            { label: 'All custom models', description: 'Inventory all custom BYOD data entities and Entity Store measurements', value: 'custom' },
+            { label: 'Specific model…', description: 'Choose a custom or standard model', value: 'model' },
+            { label: 'Specific entities / measurements…', description: 'Comma-separated names', value: 'specific' },
+        ], { title: 'Assess BYOD & Entity Store Migration (to Fabric)' });
+        if (!scope) {
+            return;
+        }
+        if (scope.value === 'model') {
+            const list = ((await server.bridge('list_models', {})).models as any[] ?? []).map(m => ({ label: String(m.name), description: m.isCustom ? 'custom' : 'standard' }));
+            const picked = await vscode.window.showQuickPick(list, { title: 'Pick model to assess' });
+            if (!picked) {
+                return;
+            }
+            models = [picked.label];
+        } else if (scope.value === 'specific') {
+            const eIn = await vscode.window.showInputBox({ title: 'BYOD Data Entities (optional)', prompt: 'Comma-separated AxDataEntityView names (leave empty to skip)', ignoreFocusOut: true });
+            if (eIn === undefined) return;
+            entities = eIn.split(',').map(s => s.trim()).filter(Boolean);
+            const mIn = await vscode.window.showInputBox({ title: 'Entity Store Measurements (optional)', prompt: 'Comma-separated AxAggregateMeasurement names (leave empty to skip)', ignoreFocusOut: true });
+            if (mIn === undefined) return;
+            measurements = mIn.split(',').map(s => s.trim()).filter(Boolean);
+        }
+    }
+
+    const fmt = await vscode.window.showQuickPick([
+        { label: 'Markdown', description: 'Two-track migration assessment report (BYOD vs Entity Store)', value: 'markdown' },
+        { label: 'CSV', description: 'Spreadsheet-ready inventory and effort table', value: 'csv' },
+    ], { title: 'Assessment output format' });
+    if (!fmt) {
+        return;
+    }
+
+    const result = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: 'Assessing BYOD & Entity Store migration to Fabric…' },
+        () => server.bridge('assess_bi_migration', { models, entities, measurements, format: fmt.value }),
+    );
+    if (!result.success) {
+        throw new Error(result.message);
+    }
+
+    const doc = await vscode.workspace.openTextDocument({ language: fmt.value === 'csv' ? 'csv' : 'markdown', content: String(result.content ?? '') });
+    await vscode.window.showTextDocument(doc, { preview: false });
+}
+
+/** Generates a standard PBIP/TMDL semantic model folder from F&O tables, entities or Entity Store measurements. */
+async function generateSemanticModel(server: XppServerClient, arg?: TreeArg): Promise<void> {
+    const modelName = await vscode.window.showInputBox({ title: 'Generate Semantic Model (TMDL)', value: 'FnOSemanticModel', prompt: 'Semantic model name', ignoreFocusOut: true });
+    if (!modelName?.trim()) return;
+
+    let tables: string[] = [];
+    let entities: string[] = [];
+    const measurements: string[] = [];
+    const element = elementOf(arg);
+    if (element?.objectType === 'AxTable') tables = [element.objectName];
+    else if (element?.objectType === 'AxDataEntityView') entities = [element.objectName];
+    else {
+        const input = await vscode.window.showInputBox({ title: 'Tables for Semantic Model', prompt: 'Comma-separated F&O physical table names (preferred table-first Fabric Link path)', placeHolder: 'CustTable, CustInvoiceJour, CustInvoiceTrans', ignoreFocusOut: true });
+        if (!input?.trim()) return;
+        tables = input.split(',').map(s => s.trim()).filter(Boolean);
+    }
+
+    const mode = await vscode.window.showQuickPick([
+        { label: 'Direct Lake (Fabric OneLake)', description: 'Recommended for Link to Microsoft Fabric', value: 'directLake' },
+        { label: 'Import (SQL Analytics Endpoint)', description: 'Power Query M import partitions', value: 'import' },
+    ], { title: 'Storage mode' });
+    if (!mode) return;
+
+    const language = await vscode.window.showInputBox({ title: 'Label language', value: 'en-US', prompt: 'Language for business display names and descriptions', ignoreFocusOut: true });
+    if (language === undefined) return;
+
+    const result = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: `Generating TMDL semantic model ${modelName.trim()}…` },
+        () => server.bridge('generate_semantic_model', { modelName: modelName.trim(), tables, entities, measurements, language: language.trim() || 'en-US', mode: mode.value, includeEnumTables: true }),
+    );
+    if (!result.success) {
+        throw new Error(result.message);
+    }
+
+    const saveChoice = await vscode.window.showQuickPick([
+        { label: 'Save TMDL files to a folder…', description: `Write ${result.fileCount} .tmdl file(s) ready for PBIP / Power BI Authoring MCP`, value: 'save' },
+        { label: 'Open summary only', description: 'Preview generated model summary in an editor tab', value: 'preview' },
+    ], { title: `Semantic model '${result.modelName}' generated (${result.fileCount} files)` });
+
+    if (saveChoice?.value === 'save') {
+        const picked = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false, openLabel: 'Save TMDL here' });
+        if (picked?.[0]) {
+            const root = vscode.Uri.joinPath(picked[0], String(result.modelName));
+            const files = (result.files as Record<string, string>) ?? {};
+            for (const [rel, body] of Object.entries(files)) {
+                const targetUri = vscode.Uri.joinPath(root, ...rel.split('/'));
+                const parentDir = vscode.Uri.joinPath(targetUri, '..');
+                await vscode.workspace.fs.createDirectory(parentDir);
+                await vscode.workspace.fs.writeFile(targetUri, Buffer.from(body, 'utf8'));
+            }
+            vscode.window.showInformationMessage(`Saved ${Object.keys(files).length} TMDL file(s) to ${root.fsPath}`);
+        }
+    }
+
+    const doc = await vscode.workspace.openTextDocument({ language: 'markdown', content: String(result.summary ?? '') });
+    await vscode.window.showTextDocument(doc, { preview: false });
+}
+
+/** Drafts Power BI TMDL roles and Fabric Warehouse SQL Row-Level Security from F&O roles and XDS policies. */
+async function draftBiSecurity(server: XppServerClient, arg?: TreeArg): Promise<void> {
+    const element = elementOf(arg);
+    const defaultRoles = element?.objectType === 'AxSecurityRole' ? element.objectName : '';
+    const rolesIn = await vscode.window.showInputBox({ title: 'Draft BI Row-Level Security (RLS)', value: defaultRoles, prompt: 'Comma-separated F&O security role names', placeHolder: 'CustCollectionsAgent, SalesClerk', ignoreFocusOut: true });
+    if (!rolesIn?.trim()) return;
+    const roles = rolesIn.split(',').map(s => s.trim()).filter(Boolean);
+
+    const defaultTables = element?.objectType === 'AxTable' ? element.objectName : '';
+    const tablesIn = await vscode.window.showInputBox({ title: 'Tables to secure (optional)', value: defaultTables, prompt: 'Comma-separated physical table names', placeHolder: 'CustTable, CustInvoiceJour, SalesLine', ignoreFocusOut: true });
+    if (tablesIn === undefined) return;
+    const tables = tablesIn.split(',').map(s => s.trim()).filter(Boolean);
+
+    const target = await vscode.window.showQuickPick([
+        { label: 'Both (TMDL Roles + Fabric Warehouse SQL RLS)', value: 'both' },
+        { label: 'Power BI / TMDL Roles only', value: 'tmdl' },
+        { label: 'Fabric Warehouse / SQL Analytics Endpoint RLS only', value: 'fabricSql' },
+    ], { title: 'Target security output' });
+    if (!target) return;
+
+    const result = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: 'Drafting BI Row-Level Security from F&O roles & XDS…' },
+        () => server.bridge('draft_bi_security', { roles, tables, target: target.value }),
+    );
+    if (!result.success) {
+        throw new Error(result.message);
+    }
+
+    const doc = await vscode.workspace.openTextDocument({ language: 'markdown', content: String(result.markdown ?? '') });
+    await vscode.window.showTextDocument(doc, { preview: false });
 }

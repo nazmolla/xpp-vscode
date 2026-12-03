@@ -308,6 +308,7 @@ namespace XppVsCode.Server.Tests
                 Packages = FailingService.Of<IProjectPackageService>(),
                 Relations = FailingService.Of<ITableRelations>(),
                 DataShape = FailingService.Of<ITableDataShape>(),
+                DataLineage = FailingService.Of<IDataLineage>(),
                 Performance = FailingService.Of<IPerformanceAnalysis>(),
                 Compatibility = FailingService.Of<IExtensionCompatibility>(),
                 Reports = FailingService.Of<IReportDesigns>(),
@@ -415,6 +416,7 @@ namespace XppVsCode.Server.Tests
             Packages = FailingService.Of<IProjectPackageService>(),
             Relations = FailingService.Of<ITableRelations>(),
             DataShape = FailingService.Of<ITableDataShape>(),
+            DataLineage = FailingService.Of<IDataLineage>(),
             Performance = FailingService.Of<IPerformanceAnalysis>(),
             Compatibility = FailingService.Of<IExtensionCompatibility>(),
                 Reports = FailingService.Of<IReportDesigns>(),
@@ -667,6 +669,7 @@ namespace XppVsCode.Server.Tests
             "xpp_select_project", "xpp_build", "xpp_package", "xpp_diff_changes", "xpp_check_best_practice", "xpp_find_deprecations",
             "xpp_analyze_trace", "xpp_analyze_performance", "xpp_get_object_type_schema",
             "xpp_get_report_design", "xpp_set_report_design", "xpp_render_report", "xpp_measure_image", "xpp_compare_layout",
+            "xpp_describe_data_model", "xpp_generate_data_dictionary", "xpp_plan_fabric_link", "xpp_assess_bi_migration", "xpp_generate_semantic_model", "xpp_draft_bi_security",
         };
 
         private static Dictionary<string, object> ToolsList(ToolRouter router)
@@ -712,6 +715,7 @@ namespace XppVsCode.Server.Tests
                 "xpp_list_models", "xpp_get_environment", "xpp_get_object_type_schema", "xpp_list_project_items", "xpp_validate_object", "xpp_analyze_security",
                 "xpp_find_message_source", "xpp_get_guide", "xpp_analyze_performance", "xpp_find_deprecations", "xpp_analyze_trace",
                 "xpp_get_report_design", "xpp_render_report", "xpp_measure_image", "xpp_compare_layout",
+                "xpp_describe_data_model", "xpp_generate_data_dictionary", "xpp_plan_fabric_link", "xpp_assess_bi_migration", "xpp_generate_semantic_model", "xpp_draft_bi_security",
             };
             Assert.Equal(parallel.OrderBy(n => n), router.Tools.All.Where(t => t.Is(ToolTraits.ParallelRead)).Select(t => t.Name).OrderBy(n => n));
             Assert.All(parallel, n => Assert.True(router.IsParallelRead(n)));

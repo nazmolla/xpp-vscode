@@ -21,6 +21,7 @@ namespace XppVsCode.Server.MetaModel
         private readonly IProjectPackageService _packages;
         private readonly ITableRelations _relations;
         private readonly ITableDataShape _dataShape;
+        private readonly IDataLineage _dataLineage;
         private readonly IPerformanceAnalysis _performance;
         private readonly IExtensionCompatibility _compatibility;
         private readonly IReportDesigns _reports;
@@ -53,6 +54,7 @@ namespace XppVsCode.Server.MetaModel
             _packages = services.Packages ?? throw new ArgumentNullException(nameof(services.Packages));
             _relations = services.Relations ?? throw new ArgumentNullException(nameof(services.Relations));
             _dataShape = services.DataShape ?? throw new ArgumentNullException(nameof(services.DataShape));
+            _dataLineage = services.DataLineage ?? throw new ArgumentNullException(nameof(services.DataLineage));
             _performance = services.Performance ?? throw new ArgumentNullException(nameof(services.Performance));
             _compatibility = services.Compatibility ?? throw new ArgumentNullException(nameof(services.Compatibility));
             _reports = services.Reports ?? throw new ArgumentNullException(nameof(services.Reports));
@@ -174,6 +176,21 @@ namespace XppVsCode.Server.MetaModel
             a.Add("table_erd", b => _relations.TableErdJson(XppVsCode.Server.Tools.JsonHelpers.ExtractJsonStringArray(b, "tables")));
             a.Add("incoming_relations", b => _relations.IncomingRelationsJson(Str(b, "table"), Flag(b, "force")));
             a.Add("table_data_shape", b => _dataShape.TableDataShapeJson(Str(b, "table")));
+            a.Add("describe_data_model", b => _dataLineage.DescribeDataModelJson(Str(b, "objectType"), Str(b, "objectName"), Str(b, "language"), Int(b, "maxRelations", 40)));
+            a.Add("generate_data_dictionary", b => _dataLineage.GenerateDataDictionaryJson(
+                Strings(b, "tables"), Strings(b, "entities"), Str(b, "modelName"), Str(b, "language"), Str(b, "format"),
+                !"false".Equals(Str(b, "includeEnums"), StringComparison.OrdinalIgnoreCase),
+                !"false".Equals(Str(b, "includeRelations"), StringComparison.OrdinalIgnoreCase)));
+            a.Add("plan_fabric_link", b => _dataLineage.PlanFabricLinkJson(
+                Strings(b, "tables"), Strings(b, "entities"), Strings(b, "forms"), Strings(b, "measurements"), Strings(b, "models"),
+                Str(b, "target"), !"false".Equals(Str(b, "includeViews"), StringComparison.OrdinalIgnoreCase)));
+            a.Add("assess_bi_migration", b => _dataLineage.AssessBiMigrationJson(
+                Strings(b, "models"), Strings(b, "entities"), Strings(b, "measurements"), Str(b, "format")));
+            a.Add("generate_semantic_model", b => _dataLineage.GenerateSemanticModelJson(
+                Str(b, "modelName"), Strings(b, "tables"), Strings(b, "entities"), Strings(b, "measurements"),
+                Str(b, "language"), !"false".Equals(Str(b, "includeEnumTables"), StringComparison.OrdinalIgnoreCase), Str(b, "mode")));
+            a.Add("draft_bi_security", b => _dataLineage.DraftBiSecurityJson(
+                Strings(b, "roles"), Strings(b, "tables"), Strings(b, "entities"), Str(b, "target")));
 
             // Build, best practice, packages
             a.Add("build", b => _builds.BuildJson(Str(b, "modelName"), IsProjectScope(b), Flag(b, "syncDatabase")));

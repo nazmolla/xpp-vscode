@@ -60,6 +60,7 @@ namespace XppVsCode.Server
         {
             var labels = new LabelStore(config);
             var bridge = new MetaModelBridge(new MetadataHost(config), labels, projectFile, projectStateFile, workspaceFolders);
+            var relations = new TableRelationsService(bridge);
             var services = new BridgeServices
             {
                 Objects = bridge,
@@ -71,8 +72,9 @@ namespace XppVsCode.Server
                 Models = new ModelService(bridge),
                 Labels = new LabelService(bridge, labels),
                 Packages = new ProjectPackageService(bridge),
-                Relations = new TableRelationsService(bridge),
+                Relations = relations,
                 DataShape = new TableDataShapeService(bridge),
+                DataLineage = new DataLineageService(bridge, labels, relations),
                 Performance = new PerformanceAnalysisService(bridge),
                 Compatibility = new ExtensionCompatibilityService(bridge, bridge),
                 Reports = bridge,

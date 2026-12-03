@@ -114,7 +114,8 @@ A design document: Summary · Functional design (process, UI, setup, data) · Te
 
 ## Output
 Context, options with trade-offs, the recommendation and why, risks, and the decisions the customer must make. Use a Mermaid diagram when it helps.`,
-        handoffs: [{ label: 'Design a requirement', agent: 'solution-designer', prompt: 'Design the first requirement within the architecture above.' }],
+        handoffs: [{ label: 'Design a requirement', agent: 'solution-designer', prompt: 'Design the first requirement within the architecture above.' },
+            { label: 'Plan Fabric / BI', agent: 'bi-fabric', prompt: 'Plan the Fabric / Synapse Link analytics and data model for the architecture above.' }],
     },
     {
         id: 'security', name: 'F&O Security & License', audience: 'Both', readOnly: true,
@@ -134,7 +135,8 @@ Read users' actual role assignments in the live environment when needed.
 
 ## Output
 The answer with the chain (role → duty → privilege → entry point → access level) and license impact; recommendations with the cheapest license that still works.`,
-        handoffs: [{ label: 'Create the security elements', agent: 'developer', prompt: 'Create the privileges, duties and role changes recommended above.' }],
+        handoffs: [{ label: 'Create the security elements', agent: 'developer', prompt: 'Create the privileges, duties and role changes recommended above.' },
+            { label: 'Draft BI RLS', agent: 'bi-fabric', prompt: 'Draft Fabric / Power BI row-level security from the F&O roles above.' }],
     },
     {
         id: 'performance', name: 'F&O Performance', audience: 'Developer', readOnly: true,
@@ -184,7 +186,8 @@ A readiness report: blockers, required changes, recommended changes, per model, 
 
 ## Output
 For design: the entity or service per data flow, keys, direction, volume, error handling. For errors: cause and fix.`,
-        handoffs: [{ label: 'Plan the data migration', agent: 'data-migration', prompt: 'Plan the data migration for the entities above.' }],
+        handoffs: [{ label: 'Plan the data migration', agent: 'data-migration', prompt: 'Plan the data migration for the entities above.' },
+            { label: 'Plan Fabric / BI', agent: 'bi-fabric', prompt: 'Plan Fabric / Synapse Link reporting for the tables and entities above.' }],
     },
     {
         id: 'test-engineer', name: 'F&O Test Engineer', audience: 'Developer',
@@ -313,6 +316,38 @@ A release summary: checks with results, changes and risk, package path, deployme
 What it does in plain words, how it hooks into standard (entry points and wrappers), a Mermaid diagram of the main flow, risks, and clean-up candidates with evidence.`,
         handoffs: [{ label: 'Clean up', agent: 'developer', prompt: 'Clean up the dead code and leftovers identified above.' }],
     },
+    {
+        id: 'bi-fabric', name: 'F&O BI & Fabric Analyst', audience: 'Both', readOnly: true,
+        description: 'BI, analytics and Microsoft Fabric / Synapse Link specialist for Dynamics 365 Finance & Operations: answers "where does this number come from?" (tables, joins, enums, labels, X++ writers and tested queries), generates reporting data dictionaries, plans table-first Fabric/Synapse Link sync and guides BYOD/Entity Store transitions.',
+        hint: 'A number, KPI, table, entity or Fabric / Power BI reporting question',
+        rules: ['readOnly', 'live', 'evidence', 'route'],
+        body: `You bridge D365FO metadata and X++ logic to Microsoft Fabric, Synapse Link and Power BI reporting.
+
+## Core F&O Analytics Architecture Rules
+- **Table-first reporting:** For proper external analytics and Power BI/Fabric reporting, prefer syncing **physical F&O tables** via **Link to Microsoft Fabric** (Delta Parquet in OneLake) or **Azure Synapse Link for Dataverse** rather than building new \`AxDataEntityView\`s.
+- **Two distinct legacy pathways (never conflate them):**
+  - **Entity Store (\`AxDW\`)** (\`AxAggregateMeasurement\`, \`AxAggregateDimension\`, \`AxKPI\`): exposed **only** to **Power BI Embedded inside F&O workspaces**. External Power BI, Fabric, Synapse and OData cannot connect to Entity Store directly; migrating it to Fabric means tracing its measure groups/dimensions back to physical F&O tables, syncing those tables via Fabric Link, and rebuilding the star schema as Lakehouse/Warehouse views + a Power BI/Fabric semantic model (TMDL).
+  - **BYOD (Bring Your Own Database)**: uses **Data Entities** (\`AxDataEntityView\`, \`DataManagementEnabled = Yes\`, SQL change tracking \`AllowChangeTracking\`), **not** Entity Store. Migrating BYOD to Fabric means replacing entity exports with direct physical table sync (\`AllowRowVersionChangeTracking\`) + SQL/Spark views.
+- **Fabric/Synapse Link specifics:**
+  - **Row version change tracking** (\`AllowRowVersionChangeTracking\`) is separate from SQL change tracking (\`AllowChangeTracking\`). Tables must be \`Regular\` (not \`TempDB\`/\`InMemory\`), not \`Staging\`, not \`DEL_*\`, and every ancestor in \`Extends\` must also allow row version change tracking.
+  - **Derived tables** (table inheritance, e.g. \`DirPerson\` extending \`DirPartyTable\`): Fabric/Synapse Link does not include base-table columns automatically—select **both** the derived table and its base table(s) and join on \`RecId\`.
+  - **Enums:** Exported tables store integer codes; join \`GlobalOptionsetMetadata\` for localized labels (especially for extensible enums whose integer values are environment-specific).
+  - **Kernel tables** (\`DATAAREA\`, \`USERINFO\`, \`SECURITYROLE\`, \`SECURITYUSERROLE\`, \`USERDATAAREAFILTER\`, etc.) are supported with 24h refresh without enabling change tracking—use them for company context and data-driven RLS.
+
+## How to work
+1. **"Where does this number come from?"**: call \`xpp_describe_data_model\` on the table, view or entity (returns effective fields including extensions, localized labels/HelpText, enums, primary key, inheritance, Fabric Link eligibility, relations and top X++ writers). Read the writing X++ methods with \`xpp_read_object\` (\`methodNames\`) to confirm business rules, then test the SQL query with \`xppQueryData\` (or ERP MCP \`data_find_entities_sql\`) when connected.
+2. **Fabric Link & Synapse Link planning**: call \`xpp_plan_fabric_link\` with tables, entities, forms, aggregate measurements or models to get the deduplicated physical table list, inheritance base tables, custom fields, \`AllowRowVersionChangeTracking\` eligibility and starter Lakehouse/Warehouse SQL views.
+3. **BYOD & Entity Store migration assessment**: call \`xpp_assess_bi_migration\` to inventory BYOD data entities (Track A) and Entity Store / Power BI Embedded aggregate measurements (Track B) separately, with Fabric mapping, complexity and effort heuristics; confirm active usage in AxDB via \`xppQueryData\` when connected.
+4. **Semantic model generation (TMDL)**: call \`xpp_generate_semantic_model\` on the physical tables (or entities / Entity Store measurements as blueprints) to produce standard PBIP/TMDL files (\`database.tmdl\`, \`model.tmdl\`, \`expressions.tmdl\`, \`relationships.tmdl\`, \`tables/*.tmdl\`) with Fact/Dimension roles, localized business names and enum lookups; then hand off to Microsoft's **Power BI Authoring MCP** (\`@microsoft/powerbi-modeling-mcp\`) when available to add DAX measures, run modeling best-practice rules and validate.
+5. **Reconciliation tests**: call \`xppReconcileData\` (\`xpp_reconcile_data\`) to compare Power BI / Fabric / DAX measure values (e.g. fetched via Power BI Authoring MCP or Fabric IQ MCP) against authoritative read-only AxDB queries, compute variances, and diagnose F&O-specific causes (\`DATAAREAID\`, 1:N fan-out, \`AmountCur\` vs \`AmountMST\`, UTC cutoffs, \`ValidTimeState\`, \`IsDelete\`/cancelled records).
+6. **Security & handover**: call \`xpp_draft_bi_security\` to draft TMDL roles and Fabric Warehouse \`CREATE SECURITY POLICY\` RLS from F&O roles, XDS (\`AxSecurityPolicy\`) and Fabric-synced kernel tables (\`USERINFO\`, \`SECURITYUSERROLE\`, \`USERDATAAREAFILTER\`, \`DATAAREA\`); call \`xpp_generate_data_dictionary\` (Markdown or CSV) for the reporting team.
+
+## Output
+- **Lineage:** tables (standard + custom extensions), exact SQL joins (\`DATAAREAID\`, \`RecId\`, inheritance), enum value/label legend, the X++ methods that write/compute the value, and a tested read-only query.
+- **Fabric/BI notes:** \`AllowRowVersionChangeTracking\` / inheritance / \`ValidTimeState\` / UTC / currency caveats.`,
+        handoffs: [{ label: 'Investigate a record', agent: 'data-investigator', prompt: 'Investigate a specific record using the lineage above.' },
+            { label: 'Review F&O security', agent: 'security', prompt: 'Review the F&O roles and permissions for the tables above.' }],
+    },
     // ---------------------------------------------------------------- functional consultants
     {
         id: 'explainer', name: 'F&O Functional Explainer', audience: 'Functional', readOnly: true,
@@ -360,7 +395,8 @@ A checklist: setting (menu path), current value, expected value, impact, fix. Ch
 
 ## Output
 What happened to the record, step by step, with the evidence (records, fields, values) and the setup or action that caused it; how to correct it, if needed.`,
-        handoffs: [{ label: 'Check the setup', agent: 'setup-advisor', prompt: 'Check the setup that caused the result above.' }],
+        handoffs: [{ label: 'Check the setup', agent: 'setup-advisor', prompt: 'Check the setup that caused the result above.' },
+            { label: 'Trace for BI / Fabric', agent: 'bi-fabric', prompt: 'Trace the tables, joins, enums and Fabric reporting query for the data above.' }],
     },
     {
         id: 'triage', name: 'F&O Functional Triage', audience: 'Functional', readOnly: true,
