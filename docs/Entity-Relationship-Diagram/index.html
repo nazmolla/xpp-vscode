@@ -6446,7 +6446,7 @@
 <ul>
 <li>Tables are laid out in columns by level: the starting table in the middle, tables it refers to (outgoing) to the right, tables that refer to it (incoming) to the left. Each column is sorted by name and centred vertically.</li>
 <li>The <strong>starting table</strong> has a highlighted header. <strong>Tables of your own models</strong> have a green border.</li>
-<li>Each box lists fields with their type (EDT, enum or base type) on the right. Primary key fields are bold with a key symbol. The primary key is the fields of the table's primary index; a table without one (or with the surrogate key) shows <code>RecId</code>.</li>
+<li>Each box lists fields with their type (EDT, enum or base type) on the right. Primary key fields are bold with a key symbol. The primary key is the fields of the table's primary index; for a per-company table, <code>DataAreaId</code> is included in the displayed key. A table without a primary index (or with the surrogate key) shows <code>RecId</code>.</li>
 <li>Each curve is a relation, drawn from the field it uses in one table to the related field in the other, with an arrow at the related table. The small labels at both ends show the cardinality (<code>0..*</code>, <code>1..*</code>, <code>0..1</code>, <code>1</code>). Hover a curve to see the relation name and its field pairs, for example <code>CustTable.CustGroup → CustGroup</code> / <code>CustGroup = CustGroup.CustGroup</code>.</li>
 <li>Hover a box to see the table name and its model.</li>
 <li>The status line shows the number of tables and relations.</li>
@@ -6483,7 +6483,11 @@
 <li><strong>Export SVG…</strong> saves the diagram as a standalone SVG (the current theme's colours are written into the file, on the editor background).</li>
 <li><strong>Export Mermaid…</strong> saves a Mermaid <code>erDiagram</code> as <code>.mmd</code>, or as <code>.md</code> wrapped in a <code>```mermaid</code> block.</li>
 <li><strong>Copy Mermaid</strong> copies the Mermaid text to the clipboard.</li>
+<li><strong>Copy SQL Join</strong> copies a T-SQL <code>SELECT TOP 100</code> scaffold joining the starting table to directly related tables. If any table is per-company, it declares a <code>@dataAreaId</code> parameter; the join includes <code>DATAAREAID</code> only when both sides are per-company, and filters company-scoped rows with that parameter. Change the sample <code>@dataAreaId</code> value at the top and review the joins before using it.</li>
+<li><strong>Data Dictionary…</strong> exports a Markdown or CSV reporting dictionary for the tables in the diagram.</li>
+<li><strong>Trace Origin</strong> opens a Copilot prompt for the <a href="../Agents-for-Functional-Consultants/">F&amp;O BI &amp; Fabric Analyst</a>, seeded with the starting table. Review the agent's evidence; it does not by itself prove a KPI definition.</li>
 </ul>
+<p>The same <strong>Trace Origin</strong> action is available from the Browse Table Data toolbar. To plan Fabric or Synapse Link, assess a legacy BI migration, generate TMDL, or draft BI security, use the commands in <a href="../Command-Reference/">Command Reference</a> or the related tools on <a href="../Agent-Tools-Analysis/">Agent Tools: Analysis</a>.</p>
 <h3 id="mermaid-output">Mermaid output<a class="headerlink" href="#mermaid-output" title="Permanent link">&para;</a></h3>
 <p>The Mermaid text has one line per drawn relation and one block per table with the shown fields, marked <code>PK</code> and <code>FK</code>. A shortened example:</p>
 <pre class="mermaid"><code>erDiagram

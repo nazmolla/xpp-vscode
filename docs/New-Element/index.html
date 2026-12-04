@@ -2763,6 +2763,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#forthcoming-resources-controls-and-xds-metadata" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Forthcoming: resources, controls and XDS metadata
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#troubleshooting" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6552,6 +6563,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#forthcoming-resources-controls-and-xds-metadata" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Forthcoming: resources, controls and XDS metadata
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#troubleshooting" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6941,6 +6963,22 @@
 <li>Only the types in the picker are offered. Other types (for example workflow elements, maps, labels) are created by the wizards, by Copilot, or not at all.</li>
 <li>The <code>Report</code> entry gives an empty report; use <strong>Report (wizard)</strong> for a working report.</li>
 <li>Elements go only to your own models.</li>
+</ul>
+<h2 id="forthcoming-resources-controls-and-xds-metadata">Forthcoming: resources, controls and XDS metadata<a class="headerlink" href="#forthcoming-resources-controls-and-xds-metadata" title="Permanent link">&para;</a></h2>
+<p><strong>Unreleased; not available in v0.19.1.</strong> The following work is forthcoming; do not assume
+these entries or tools are available in the version you have installed. Check the release notes before trying them.</p>
+<ul>
+<li>Planned manual resources include individual HTML, JavaScript and CSS <code>AxResource</code> metadata elements. Their content
+  is separate from the metadata element. The planned tools are <code>xpp_read_resource</code> and <code>xpp_write_resource</code>; they
+  read or replace resource content but do not deploy it to an environment.</li>
+<li>A custom JavaScript-backed form control is a last resort: first establish that a standard/native control or an
+  existing extensible control cannot meet the requirement. The preview represents custom controls as placeholders
+  and does not execute their scripts.</li>
+<li>The forthcoming New Element UI's default for XDS (<code>AxSecurityPolicy</code>) creation is a disabled policy (<code>Enabled=No</code>),
+  with its primary table, query and context. This is the UI default, not a universal restriction: <code>xpp_create_object</code> can
+  receive <code>Enabled=Yes</code>. Creation or editing does not make the policy safe or effective: review its constrained entities
+  and query, then test effective access in a non-production environment before deployment.</li>
+<li>Native tree controls may show a sample hierarchy in the form preview, not live business data.</li>
 </ul>
 <h2 id="troubleshooting">Troubleshooting<a class="headerlink" href="#troubleshooting" title="Permanent link">&para;</a></h2>
 <table>

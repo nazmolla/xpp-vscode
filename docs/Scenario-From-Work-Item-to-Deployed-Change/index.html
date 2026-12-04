@@ -6543,7 +6543,7 @@ change needs:</p>
 <td>6-7</td>
 <td><strong>F&amp;O Release Manager</strong></td>
 <td>"Summarize the risk of this change for the sandbox release."</td>
-<td>Runs the checks, summarizes <code>xpp_diff_changes</code> with database sync and security impact; asks before <code>xpp_package</code>; never deploys to production.</td>
+<td>Runs the checks, summarizes <code>xpp_diff_changes</code> with database sync and security impact; asks before <code>xpp_package</code>; when asked, can use <code>xpp_deploy</code> for locally built packages on a connected UDE (not for sandbox or production promotion) after its resolved-plan confirmation; never deploys to production.</td>
 </tr>
 <tr>
 <td>7</td>

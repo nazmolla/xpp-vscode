@@ -6672,21 +6672,24 @@ plain Copilot agent mode and in other MCP hosts (<a href="../MCP-Server-Outside-
 <tbody>
 <tr>
 <td>MCP tools</td>
-<td>39 tools, from <code>xpp_create_object</code> to <code>xpp_compare_layout</code></td>
+<td>45 listed tools, from <code>xpp_create_object</code> to <code>xpp_compare_layout</code></td>
 <td><code>XppVsCode.Server.exe</code> over stdio</td>
 <td>Yes</td>
 </tr>
 <tr>
 <td>VS Code language model tools</td>
-<td><code>xpp_open_element</code>, <code>xpp_run_tests</code>, <code>xpp_query_data</code></td>
+<td><code>xpp_open_element</code>, <code>xpp_run_tests</code>, <code>xpp_query_data</code>, <code>xpp_reconcile_data</code>, <code>xpp_deploy</code></td>
 <td>The extension (<code>vscode.lm.registerTool</code>)</td>
 <td>No</td>
 </tr>
 </tbody>
 </table>
-<p>The three VS Code tools need the extension itself: <code>xpp_open_element</code> opens an editor, <code>xpp_run_tests</code> uses the
-extension's Dataverse sign-in, and <code>xpp_query_data</code> uses the database credentials the extension keeps. In Copilot
-chat you can reference them by name in a prompt: <code>#xppOpenElement</code>, <code>#xppRunTests</code>, <code>#xppQueryData</code>.</p>
+<p>The five VS Code tools need the extension itself: <code>xpp_open_element</code> opens an editor, <code>xpp_run_tests</code> uses the
+extension's Dataverse sign-in, and <code>xpp_query_data</code> and <code>xpp_reconcile_data</code> use its database credentials.
+<code>xpp_query_data</code> asks you to confirm its single query; <code>xpp_reconcile_data</code> shows one confirmation listing all queries
+in the suite. <code>xpp_deploy</code> resolves the local or UDE action first, then asks you to confirm that action (package(s),
+target and sync mode, or the local full sync). In Copilot chat you can reference them by name: <code>#xppOpenElement</code>,
+<code>#xppRunTests</code>, <code>#xppQueryData</code>, <code>#xppReconcileData</code>, <code>#xppDeploy</code>.</p>
 <p>The server also serves one unlisted alias, <code>xpp_update_current_object</code>. It runs the same action as
 <code>xpp_update_object</code> and is not shown in <code>tools/list</code>.</p>
 <h3 id="all-tools-at-a-glance">All tools at a glance<a class="headerlink" href="#all-tools-at-a-glance" title="Permanent link">&para;</a></h3>
@@ -6850,6 +6853,36 @@ chat you can reference them by name in a prompt: <code>#xppOpenElement</code>, <
 <td><a href="../Agent-Tools-Analysis/">Analysis</a></td>
 </tr>
 <tr>
+<td><code>xpp_describe_data_model</code></td>
+<td>Effective fields, labels, relations, inheritance, writers and Fabric Link eligibility</td>
+<td><a href="../Agent-Tools-Analysis/">Analysis</a></td>
+</tr>
+<tr>
+<td><code>xpp_generate_data_dictionary</code></td>
+<td>Reporting data dictionary in Markdown or CSV</td>
+<td><a href="../Agent-Tools-Analysis/">Analysis</a></td>
+</tr>
+<tr>
+<td><code>xpp_plan_fabric_link</code></td>
+<td>Plan physical tables, inheritance dependencies and starter SQL views for Fabric or Synapse Link</td>
+<td><a href="../Agent-Tools-Analysis/">Analysis</a></td>
+</tr>
+<tr>
+<td><code>xpp_assess_bi_migration</code></td>
+<td>Assess BYOD and Entity Store migration as separate pathways</td>
+<td><a href="../Agent-Tools-Analysis/">Analysis</a></td>
+</tr>
+<tr>
+<td><code>xpp_generate_semantic_model</code></td>
+<td>Generate a Power BI / Fabric semantic model in PBIP/TMDL</td>
+<td><a href="../Agent-Tools-Analysis/">Analysis</a></td>
+</tr>
+<tr>
+<td><code>xpp_draft_bi_security</code></td>
+<td>Draft Power BI TMDL roles and Fabric SQL row-level security</td>
+<td><a href="../Agent-Tools-Analysis/">Analysis</a></td>
+</tr>
+<tr>
 <td><code>xpp_get_report_design</code></td>
 <td>Read an SSRS report and its layout in mm</td>
 <td><a href="../Agent-Tools-Reports/">Reports</a></td>
@@ -6890,6 +6923,11 @@ chat you can reference them by name in a prompt: <code>#xppOpenElement</code>, <
 <td><a href="../Agent-Tools-Build-and-Data/">Build and Data</a></td>
 </tr>
 <tr>
+<td><code>xpp_deploy</code></td>
+<td>Deploy locally built packages to a connected UDE and/or synchronize its database (VS Code)</td>
+<td><a href="../Agent-Tools-Build-and-Data/">Build and Data</a></td>
+</tr>
+<tr>
 <td><code>xpp_diff_changes</code></td>
 <td>Elements changed in Git</td>
 <td><a href="../Agent-Tools-Build-and-Data/">Build and Data</a></td>
@@ -6902,6 +6940,11 @@ chat you can reference them by name in a prompt: <code>#xppOpenElement</code>, <
 <tr>
 <td><code>xpp_query_data</code></td>
 <td>One read-only SELECT on the business database (VS Code)</td>
+<td><a href="../Agent-Tools-Build-and-Data/">Build and Data</a></td>
+</tr>
+<tr>
+<td><code>xpp_reconcile_data</code></td>
+<td>Compare BI measures; one confirmation lists the read-only AxDB queries for the suite (VS Code)</td>
 <td><a href="../Agent-Tools-Build-and-Data/">Build and Data</a></td>
 </tr>
 <tr>
@@ -6987,7 +7030,8 @@ name scans stop after a few seconds and return partial results with a message; <
 <h3 id="no-business-data-and-no-secrets">No business data and no secrets<a class="headerlink" href="#no-business-data-and-no-secrets" title="Permanent link">&para;</a></h3>
 <p>The MCP server Copilot starts never serves business data: the data service exists only in the extension's own server
 processes, which start with <code>--allow-data</code>. <code>xpp_query_data</code> runs in the extension, asks you to confirm each query,
-and the agent never sees the connection or credentials.</p>
+and the agent never sees the connection or credentials. <code>xpp_reconcile_data</code> also runs in the extension and shows one
+confirmation listing all queries in its suite.</p>
 <h2 id="how-it-works">How it works<a class="headerlink" href="#how-it-works" title="Permanent link">&para;</a></h2>
 <h3 id="process-and-transport">Process and transport<a class="headerlink" href="#process-and-transport" title="Permanent link">&para;</a></h3>
 <p><code>XppVsCode.Server.exe</code> is a .NET Framework 4.8 x64 console program. It reads one JSON-RPC message per line on stdin
@@ -7073,8 +7117,10 @@ The log is halved when it passes 2 MB.</p>
 <li>Windows only, with a D365FO configuration whose packages are on disk.</li>
 <li>The metadata loads once per server process; the first call after a start waits for it.</li>
 <li>Where-used, message source and obsolete-API checks are only as complete as the cross-reference database.</li>
-<li><code>xpp_run_tests</code>, <code>xpp_query_data</code> and <code>xpp_open_element</code> exist only inside VS Code.</li>
-<li>The tools don't deploy or synchronize a UDE database: use <a href="../Deploy-to-Environment/">Deploy-to-Environment</a>.</li>
+<li><code>xpp_run_tests</code>, <code>xpp_query_data</code>, <code>xpp_reconcile_data</code>, <code>xpp_open_element</code> and <code>xpp_deploy</code> exist only inside VS Code.</li>
+<li>The MCP server tools don't deploy or synchronize a UDE database. <code>xpp_deploy</code> is a separate VS Code language-model
+  tool; it can upload locally built packages to a connected UDE or synchronize its database after confirmation. See
+  <a href="../Agent-Tools-Build-and-Data/">Agent Tools: Build and Data</a>.</li>
 </ul>
 <h2 id="troubleshooting">Troubleshooting<a class="headerlink" href="#troubleshooting" title="Permanent link">&para;</a></h2>
 <table>

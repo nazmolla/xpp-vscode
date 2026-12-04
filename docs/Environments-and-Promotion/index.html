@@ -6443,9 +6443,10 @@ F&amp;O Studio does in each, and where its job ends.</p>
 <li><strong>Test and sign off</strong> in the sandbox.</li>
 <li><strong>Deploy to production</strong> with the same package, through the same channel, by your change process.</li>
 </ol>
-<p>Steps 3 to 6 are not done by F&amp;O Studio. The <strong>F&amp;O Release Manager</strong> agent follows the same rule: it deploys and
-synchronizes only to development, sandbox or build environments with the user's permission, and says that production
-goes through Lifecycle Services or the Power Platform admin center by the customer's process.</p>
+<p>Steps 3 to 6 are not done by F&amp;O Studio. For development, the <strong>F&amp;O Release Manager</strong> can use <code>xpp_deploy</code> to upload
+locally built packages to the connected UDE or synchronize its database after the resolved action is confirmed. It does
+not promote packages to sandbox or production; those still go through Lifecycle Services or the Power Platform admin
+center by the customer's process.</p>
 <h2 id="deploying-to-your-ude">Deploying to your UDE<a class="headerlink" href="#deploying-to-your-ude" title="Permanent link">&para;</a></h2>
 <p><strong>Deploy Models to Environment</strong> (command palette; in the <strong>Dynamics 365</strong> view: <strong>Deploy</strong> &gt; <strong>Deploy Models to Online
 Environment…</strong>) uploads your packages as built on this machine. It is hidden on cloud-hosted and VHD environments.</p>

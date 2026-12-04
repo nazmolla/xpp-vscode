@@ -6537,8 +6537,10 @@ General group. Follow our team rules. Plan first and wait for my OK.</p>
    rules:</li>
 <li>database queries (<code>xppQueryData</code>) show the read-only SELECT and wait for your confirmation; the agent never sees
      the credentials;</li>
-<li>the deployable package tool (<code>xpp_package</code>) tells the agent to create a package only when you asked for one, and
-     it never deploys.</li>
+<li>the deployable package tool (<code>xpp_package</code>) creates a zip only when you asked; it never deploys. A separate
+     <code>xpp_deploy</code> tool can upload locally built package(s) to the connected UDE or synchronize its database, but VS Code
+     first asks you to confirm the resolved action. It uploads nothing on cloud-hosted or VHD environments; local database
+     sync is a full SyncEngine sync.</li>
 <li>If the agent runs tests or you start a check in the running app while your build is newer than the last deploy,
    F&amp;O Studio warns that the environment still runs the deployed code.</li>
 </ol>

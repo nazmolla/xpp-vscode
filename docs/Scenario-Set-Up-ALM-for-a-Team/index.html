@@ -6557,7 +6557,9 @@ for the steps and Microsoft's documentation.</p>
 <ul>
 <li>The architect is read-only: it proposes, you create the models with <strong>Create Model…</strong>.</li>
 <li>The reviewer lists changes with <code>xpp_diff_changes</code>, which needs the models in Git; run it after phase 4.</li>
-<li>The release manager asks before creating a package with <code>xpp_package</code> and never deploys to production.</li>
+<li>The release manager asks before creating a zip with <code>xpp_package</code>. When asked, it can use <code>xpp_deploy</code> for locally
+  built packages on a connected UDE after confirmation; it never deploys to production. Sandbox and production promotion
+  still follow the team's LCS or Power Platform admin center process.</li>
 </ul>
 <p>See <a href="../Copilot-Agents/">Copilot Agents</a> and <a href="../Team-Rules/">Team Rules</a>.</p>
 <h2 id="checklist">Checklist<a class="headerlink" href="#checklist" title="Permanent link">&para;</a></h2>

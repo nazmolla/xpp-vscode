@@ -6480,7 +6480,7 @@ typical entry looks like this:</p>
 <li><code>instructions</code>: the built-in agent instructions plus your team rules. Hosts that pass server instructions to the
   model give the agent the same rules Copilot gets in VS Code.</li>
 </ul>
-<p>Then <code>tools/list</code> returns the 39 tools of <code>server/Resources/Tools.json</code>, and <code>tools/call</code> runs them.</p>
+<p>Then <code>tools/list</code> returns the 45 MCP tools in the released v0.19.1 server's <code>server/Resources/Tools.json</code>, and <code>tools/call</code> runs them.</p>
 <h2 id="test-it-by-hand">Test it by hand<a class="headerlink" href="#test-it-by-hand" title="Permanent link">&para;</a></h2>
 <p>Send a few lines and read the answers, always with a timeout so no session is left waiting:</p>
 <div class="highlight"><pre><span></span><code><span class="nv">$psi</span> <span class="p">=</span> <span class="nb">New-Object</span> <span class="n">System</span><span class="p">.</span><span class="n">Diagnostics</span><span class="p">.</span><span class="n">ProcessStartInfo</span> <span class="s1">'C:\Tools\FnoStudioServer\XppVsCode.Server.exe'</span>

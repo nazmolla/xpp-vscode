@@ -6548,7 +6548,7 @@
 <p>F&amp;O Studio's developer agents are Copilot personas for X++ work: building features, reviewing changes, tracking down
 errors, tuning performance, preparing upgrades, writing tests and reports, and releasing. Each one follows its own
 working method, uses the F&amp;O Studio agent tools on the real metadata, and hands off to the next agent when its step is
-done. Four more agents (Solution Designer, Architect, Security &amp; License, Integration) serve developers and
+done. Five shared agents (Solution Designer, Architect, Security &amp; License, Integration, and BI &amp; Fabric Analyst) serve developers and
 functional consultants alike and are described here too.</p>
 <p>For how agents are picked, routed and kept under control, see <a href="../Copilot-Agents/">Copilot Agents</a>.</p>
 <h2 id="before-you-start">Before you start<a class="headerlink" href="#before-you-start" title="Permanent link">&para;</a></h2>
@@ -6663,6 +6663,12 @@ functional consultants alike and are described here too.</p>
 <td>Yes, with permission</td>
 <td>Entities, services, business events, integration errors</td>
 <td>Data Migration</td>
+</tr>
+<tr>
+<td><a href="../Agents-for-Functional-Consultants/#fo-bi-fabric-analyst">F&amp;O BI &amp; Fabric Analyst</a></td>
+<td>No</td>
+<td>Trace F&amp;O data into reporting; plan Fabric/Synapse Link, semantic models and migration</td>
+<td>Developer, Integration</td>
 </tr>
 </tbody>
 </table>
@@ -6882,9 +6888,11 @@ endpoints), and how to test.</p>
    <code>xpp_analyze_security</code> (<code>op=gaps</code>), labels.</li>
 <li>Summarizes the changes (<code>xpp_diff_changes</code>) with their risk: data model changes needing database sync, security
    changes, integrations, upgrade risks.</li>
-<li>Creates the deployable package with <code>xpp_package</code> (the tool asks you first).</li>
-<li>Deploys and syncs only to development, sandbox or build environments and only with your permission. Production
-   goes through Lifecycle Services or the Power Platform admin center by your organization's process.</li>
+<li>Creates a separate deployable zip with <code>xpp_package</code> when you ask; that tool does not deploy.</li>
+<li>When you ask to deploy or synchronize a connected UDE, uses <code>xpp_deploy</code> on locally built package(s). VS Code first
+   shows the resolved package(s), target and sync mode (or the sync scope) for your confirmation. The tool does not run
+   the X++ build; build first. Production goes through Lifecycle Services or the Power Platform admin center by your
+   organization's process.</li>
 </ol>
 <p>Output: a release summary: checks with results, changes and risk, package path, deployment steps and rollback notes.</p>
 <p>Example prompts:</p>

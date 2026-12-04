@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="F&O Studio includes nine Copilot agents written for functional consultants and key users. They answer in business terms (menu paths, fields as labelled in...">
+        <meta name="description" content="F&O Studio includes ten Copilot agents written for functional consultants and key users. They answer in business terms (menu paths, fields as labelled in...">
       
       
       
@@ -5115,6 +5115,34 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#fo-bi-fabric-analyst" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        F&amp;O BI &amp; Fabric Analyst
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="F&amp;O BI &amp; Fabric Analyst">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#how-to-work" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How to work
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#fo-test-scenarios" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6419,6 +6447,34 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#fo-bi-fabric-analyst" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        F&amp;O BI &amp; Fabric Analyst
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="F&amp;O BI &amp; Fabric Analyst">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#how-to-work" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How to work
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#fo-test-scenarios" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6513,11 +6569,11 @@
 
 
 <h1 id="agents-for-functional-consultants">Agents for Functional Consultants<a class="headerlink" href="#agents-for-functional-consultants" title="Permanent link">&para;</a></h1>
-<p>F&amp;O Studio includes nine Copilot agents written for functional consultants and key users. They answer in business
+<p>F&amp;O Studio includes ten Copilot agents written for functional consultants and key users. They answer in business
 terms (menu paths, fields as labelled in the client, setup and data) and show X++ only when you ask. They read the
 application's metadata with the F&amp;O Studio tools when a development environment is connected, and look at the running
-environment through Microsoft's Dynamics 365 ERP MCP server. Four shared agents (Solution Designer, Architect,
-Security &amp; License, Integration) also serve consultants; they are described on <a href="../Agents-for-Developers/">Agents for Developers</a>.</p>
+environment through Microsoft's Dynamics 365 ERP MCP server. Five shared agents (Solution Designer, Architect,
+Security &amp; License, Integration, and BI &amp; Fabric Analyst) also serve consultants; they are described on <a href="../Agents-for-Developers/">Agents for Developers</a>.</p>
 <p>For how agents are picked and routed, see <a href="../Copilot-Agents/">Copilot Agents</a>.</p>
 <h2 id="when-to-use-them">When to use them<a class="headerlink" href="#when-to-use-them" title="Permanent link">&para;</a></h2>
 <ul>
@@ -6644,6 +6700,12 @@ production; read only".</p>
 <td>Developer, Security &amp; License</td>
 </tr>
 <tr>
+<td><a href="#fo-bi-fabric-analyst">F&amp;O BI &amp; Fabric Analyst</a></td>
+<td>No</td>
+<td>Trace F&amp;O data into reporting; plan Fabric/Synapse Link, semantic models and migration</td>
+<td>Developer, Integration</td>
+</tr>
+<tr>
 <td><a href="#fo-test-scenarios">F&amp;O Test Scenarios</a></td>
 <td>No</td>
 <td>Write functional test cases</td>
@@ -6759,6 +6821,55 @@ conflicts and mitigations. Building new security elements goes to the F&amp;O De
 <div class="highlight"><pre><span></span><code>Can a user with TradeSalesClerk get by with a cheaper license if we remove maintain access on customer groups?
 </code></pre></div>
 <p>See also <a href="../Scenario-Design-a-Security-Role-and-Reduce-License-Cost/">Scenario: Design a Security Role and Reduce License Cost</a>.</p>
+<h2 id="fo-bi-fabric-analyst">F&amp;O BI &amp; Fabric Analyst<a class="headerlink" href="#fo-bi-fabric-analyst" title="Permanent link">&para;</a></h2>
+<p>Read-only BI, analytics and Microsoft Fabric / Synapse Link specialist for Dynamics 365 Finance &amp; Operations. It
+bridges local F&amp;O metadata and X++ writers to reporting; it does not provision cloud services or publish reports.</p>
+<p>Use it to answer questions such as "where does this measure come from?", plan table-first reporting, inventory a
+legacy BYOD or Entity Store design, generate a semantic-model starting point, prepare a data dictionary, or reconcile
+a BI total against AxDB.</p>
+<h3 id="how-to-work">How to work<a class="headerlink" href="#how-to-work" title="Permanent link">&para;</a></h3>
+<ol>
+<li><strong>Trace the source.</strong> The agent calls <code>xpp_describe_data_model</code> on the table, view or entity. It can return
+   effective fields (including table extensions and their origin), localized labels and HelpText, enums, keys,
+   inheritance, relations, Fabric Link eligibility and top X++ writers. It should read relevant writer methods and
+   state evidence and limits; a list of writers alone does not establish the business definition of a KPI.</li>
+<li><strong>Plan synchronization.</strong> <code>xpp_plan_fabric_link</code> maps selected tables, entities, forms, Entity Store measurements
+   or models to physical tables, including required inheritance base tables, custom extension fields, eligibility
+   findings and starter SQL views. Physical tables are the preferred table-first route for external reporting.</li>
+<li><strong>Assess legacy designs.</strong> <code>xpp_assess_bi_migration</code> keeps BYOD <code>AxDataEntityView</code> assets separate from Entity
+   Store <code>AxAggregateMeasurement</code>/<code>AxAggregateDimension</code> assets. The latter are for Power BI Embedded inside F&amp;O
+   workspaces; neither pathway is assumed to be active just because metadata exists. Its effort and complexity are
+   heuristics, not a migration commitment.</li>
+<li><strong>Create handover material.</strong> <code>xpp_generate_semantic_model</code> produces PBIP/TMDL starting files from selected tables,
+   entities or measurements. <code>xpp_generate_data_dictionary</code> exports localized Markdown or CSV for reporting teams.
+   Review files and model relationships before handing them to the Power BI Authoring MCP or another modeling tool.</li>
+<li><strong>Reconcile measures.</strong> It may prepare checks for <code>xpp_reconcile_data</code>; VS Code asks once for the whole suite and
+   lists every read-only AxDB query before running it. Compare the user-supplied BI value with the F&amp;O result; investigate
+   variance hints rather than treating a match as proof that the business definition is correct.</li>
+<li><strong>Security handover.</strong> <code>xpp_draft_bi_security</code> produces draft Power BI TMDL roles and/or Fabric SQL RLS, and lists
+   XDS policies and role grants as review evidence. It does not configure effective F&amp;O, Power BI or Fabric security.</li>
+</ol>
+<p><strong>Critical security caveats:</strong> regenerate all Fabric SQL RLS scripts generated by v0.19.0; the role predicate in that
+release did not filter on requested roles correctly. v0.19.1 requires an enabled, currently valid assignment of a
+requested role (or a role containing it) and respects company restriction. XDS policies are inventoried, not
+translated. Object-level security is not generated. Treat all output as a draft: have a security specialist review
+the role model, mappings, company context, synced kernel tables and SQL/TMDL, then test effective access in a
+non-production environment before use.</p>
+<p>The agent needs the F&amp;O Studio metadata tools for F&amp;O-specific table, extension, relation, label and writer analysis.
+Without a development environment it can discuss general architecture, but must say that metadata checks were not
+available. AxDB reconciliation also needs the VS Code extension and database access; it does not receive credentials.</p>
+<p>Example prompts:</p>
+<div class="highlight"><pre><span></span><code>Trace the source of the invoiced amount used in this report. Show the table fields, extension origin, joins, enum
+labels and X++ writers, and tell me what metadata or database evidence is still needed.
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>Plan a table-first Fabric Link dataset for the tables behind this report. Include inherited base tables, change
+tracking eligibility, extension fields and starter SQL views. Do not assume the plan is deployed.
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>Draft a reconciliation check for the BI total I provide against a read-only AxDB query. Show the query and wait for
+my confirmation before it runs.
+</code></pre></div>
+<p>See <a href="../Agent-Tools-Analysis/">Agent Tools: Analysis</a>, <a href="../Agent-Tools-Build-and-Data/">Agent Tools: Build and Data</a>,
+<a href="../Entity-Relationship-Diagram/">Entity Relationship Diagram</a> and <a href="../Database-Access/">Database Access</a>.</p>
 <h2 id="fo-test-scenarios">F&amp;O Test Scenarios<a class="headerlink" href="#fo-test-scenarios" title="Permanent link">&para;</a></h2>
 <p>Writes test cases a key user can run.</p>
 <p>How it works:</p>

@@ -6550,7 +6550,8 @@
 <p>F&amp;O Studio reads (and, if you ask for it, changes) the business database of your active environment. All data
 features use this access: <a href="../Browse-Table-Data/">Browse Table Data</a>, the <a href="../SQL-Query-Panel/">SQL Query Panel</a>,
 <a href="../Explain-Plan/">Explain Plan</a>, <a href="../Database-Performance-Insights/">Database Performance Insights</a>,
-<a href="../Open-in-SSMS/">Open in SSMS</a> and the agent tool <code>xpp_query_data</code>. On a cloud-hosted or VHD environment it connects to
+<a href="../Open-in-SSMS/">Open in SSMS</a>, the agent tool <code>xpp_query_data</code>, and BI measure reconciliation with <code>xpp_reconcile_data</code>.
+On a cloud-hosted or VHD environment it connects to
 the local AxDB with Windows authentication. On a unified developer environment (UDE) it requests temporary
 just-in-time (JIT) SQL credentials, the same request Visual Studio's Power Platform Tools make, and keeps them in VS
 Code's secret storage until they expire.</p>
@@ -6558,7 +6559,8 @@ Code's secret storage until they expire.</p>
 <ul>
 <li>You want to see the rows behind a form, check setup, or confirm what your code wrote.</li>
 <li>You investigate a performance problem and need query plans or the database's own statistics.</li>
-<li>A Copilot agent needs to look at real data (it asks you before each query).</li>
+<li>A Copilot agent needs to look at real data. <code>xpp_query_data</code> asks before its query; <code>xpp_reconcile_data</code> shows one
+  confirmation listing every query in the reconciliation suite.</li>
 <li>You want to open the same database in SQL Server Management Studio without copying passwords around by hand.</li>
 </ul>
 <h2 id="before-you-start">Before you start<a class="headerlink" href="#before-you-start" title="Permanent link">&para;</a></h2>
@@ -6796,15 +6798,19 @@ Cancelling (closing the tab or pressing <strong>Cancel</strong>) sends <code>can
 running SQL command.</p>
 <h3 id="separation-from-the-mcp-server">Separation from the MCP server<a class="headerlink" href="#separation-from-the-mcp-server" title="Permanent link">&para;</a></h3>
 <p>The MCP server that Copilot starts (<a href="../MCP-Agent-Tools/">MCP Agent Tools</a>) is launched without <code>--allow-data</code>. It answers
-<code>xpp/data</code> with "Method not found". Agents read data only through <code>xpp_query_data</code>, a VS Code language model tool the
-extension registers (<a href="https://github.com/nazmolla/xpp-vscode/blob/main/src/database/queryTool.ts">src/database/queryTool.ts</a>):</p>
+<code>xpp/data</code> with "Method not found". Agents read business data only through VS Code language model tools registered by
+the extension: <code>xpp_query_data</code> (<a href="https://github.com/nazmolla/xpp-vscode/blob/main/src/database/queryTool.ts">src/database/queryTool.ts</a>)
+and <code>xpp_reconcile_data</code> (<a href="https://github.com/nazmolla/xpp-vscode/blob/main/src/database/reconcileTool.ts">src/database/reconcileTool.ts</a>).</p>
 <ul>
-<li>You confirm each query; the confirmation shows the SQL.</li>
-<li>It runs read-only (never with changes allowed), 50 rows by default, at most 500.</li>
-<li>The result is tab-separated text cut at 20,000 characters.</li>
-<li>Without access it answers <code>NO DATABASE ACCESS</code> and tells the agent to ask you to run
+<li><code>xpp_query_data</code>: you confirm each query; the confirmation shows the SQL. It runs read-only (never with changes
+  allowed), 50 rows by default, at most 500. The result is tab-separated text cut at 20,000 characters.</li>
+<li><code>xpp_reconcile_data</code>: one VS Code confirmation lists all AxDB queries in the suite; after approval it compares each
+  query's numeric result with its expected value. It accepts up to 50 checks per run.</li>
+<li>Without database access, the data tool answers <code>NO DATABASE ACCESS</code> and tells the agent to ask you to run
   <strong>F&amp;O Studio: Request Database Credentials</strong>.</li>
 <li>The agent never sees the server name, user or password.</li>
+<li>Both are read-only and rolled back; the agent never receives credentials. See
+  <a href="../Agent-Tools-Build-and-Data/">Agent Tools: Build and Data</a> for reconciliation input and output details.</li>
 </ul>
 <p>See <a href="../Agent-Tools-Build-and-Data/">Agent Tools: Build and Data</a> and <a href="../Security-Model/">Security Model</a>.</p>
 <h2 id="limitations">Limitations<a class="headerlink" href="#limitations" title="Permanent link">&para;</a></h2>

@@ -588,6 +588,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Data">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#bi-command-workflows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        BI command workflows
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -6514,6 +6531,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Data">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#bi-command-workflows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        BI command workflows
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -7663,6 +7697,42 @@ editor commands, which F&amp;O Studio provides the X++ results for. See <a href=
 <td><a href="../Browse-Table-Data/">Browse-Table-Data</a></td>
 </tr>
 <tr>
+<td>Export Data Dictionary…</td>
+<td><code>xpp.exportDataDictionary</code></td>
+<td>Palette; Dynamics 365 &gt; Data; table/data-entity context</td>
+<td><a href="../Agent-Tools-Analysis/">Agent-Tools-Analysis</a></td>
+</tr>
+<tr>
+<td>Plan Fabric / Synapse Link…</td>
+<td><code>xpp.planFabricLink</code></td>
+<td>Palette; Dynamics 365 &gt; Data; table, data entity, form or model context</td>
+<td><a href="../Agent-Tools-Analysis/">Agent-Tools-Analysis</a></td>
+</tr>
+<tr>
+<td>Assess BYOD &amp; Entity Store Migration…</td>
+<td><code>xpp.assessBiMigration</code></td>
+<td>Palette; Dynamics 365 &gt; Data; model context</td>
+<td><a href="../Agent-Tools-Analysis/">Agent-Tools-Analysis</a></td>
+</tr>
+<tr>
+<td>Generate Semantic Model (TMDL)…</td>
+<td><code>xpp.generateSemanticModel</code></td>
+<td>Palette; Dynamics 365 &gt; Data; table or data entity context</td>
+<td><a href="../Agent-Tools-Analysis/">Agent-Tools-Analysis</a></td>
+</tr>
+<tr>
+<td>Draft BI Row-Level Security…</td>
+<td><code>xpp.draftBiSecurity</code></td>
+<td>Palette; Dynamics 365 &gt; Data; table or security-role context</td>
+<td><a href="../Agent-Tools-Analysis/">Agent-Tools-Analysis</a></td>
+</tr>
+<tr>
+<td>Run Reconciliation Suite…</td>
+<td><code>xpp.database.reconcileSuite</code></td>
+<td>Palette; Dynamics 365 &gt; Data</td>
+<td><a href="../Agent-Tools-Build-and-Data/">Agent-Tools-Build-and-Data</a></td>
+</tr>
+<tr>
 <td>New SQL Query</td>
 <td><code>xpp.database.newQuery</code></td>
 <td>Palette; D365 view &gt; Data; Database menu; walkthrough</td>
@@ -7727,6 +7797,23 @@ editor commands, which F&amp;O Studio provides the X++ results for. See <a href=
 <p>"Database menu" is the quick pick that <strong>Database</strong> opens: Browse Table Data…, New SQL Query, Performance Insights…,
 Test Connection, Open in SQL Server Management Studio, Copy Connection Detail…, and, on unified developer and sandbox
 environments, Request Database Credentials… and Forget Credentials.</p>
+<h3 id="bi-command-workflows">BI command workflows<a class="headerlink" href="#bi-command-workflows" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Export Data Dictionary…</strong> asks whether to document tables, data entities or a model, then asks for Markdown or
+  CSV and a label language. The generated content opens in an editor.</li>
+<li><strong>Plan Fabric / Synapse Link…</strong> starts from a table, entity, form, model or names you enter; choose Fabric or
+  Synapse Link. The report opens in an editor.</li>
+<li><strong>Assess BYOD &amp; Entity Store Migration…</strong> selects custom models, a model or specific entities/measurements, then
+  Markdown or CSV. The two legacy paths are reported separately.</li>
+<li><strong>Generate Semantic Model (TMDL)…</strong> asks for a model name, table/entity inputs, storage mode and label language.
+  Preview the summary, or choose a folder to save the generated TMDL files.</li>
+<li><strong>Draft BI Row-Level Security…</strong> asks for F&amp;O roles, optional tables and an output target. For TMDL roles, use the
+  same language and storage mode as the semantic model; you can save the TMDL files into that model folder. Review
+  the SQL/TMDL summary; this is a draft, not effective security.</li>
+<li><strong>Run Reconciliation Suite…</strong> opens a <code>.json</code> suite, checks database access and opens a Markdown result. Review
+  the suite file and queries before starting it; the separate chat tool <code>xpp_reconcile_data</code> shows one confirmation
+  listing all suite queries before running any of them.</li>
+</ul>
 <h2 id="performance">Performance<a class="headerlink" href="#performance" title="Permanent link">&para;</a></h2>
 <table>
 <thead>

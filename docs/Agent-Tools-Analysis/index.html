@@ -5094,6 +5094,45 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#bi-and-analytics-tools-v0190" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        BI and analytics tools (v0.19.0)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="BI and analytics tools (v0.19.0)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-practical-sequence" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A practical sequence
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#v0191-output-notes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        v0.19.1 output notes
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#xpp_find_references" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6286,6 +6325,45 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#bi-and-analytics-tools-v0190" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        BI and analytics tools (v0.19.0)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="BI and analytics tools (v0.19.0)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-practical-sequence" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A practical sequence
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#v0191-output-notes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        v0.19.1 output notes
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#xpp_find_references" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6516,6 +6594,90 @@ section links to it.</p>
 <li>Internet access to <code>learn.microsoft.com</code> for <code>xpp_search_docs</code>.</li>
 <li>A <code>.etl</code> file and the trace event manifests for <code>xpp_analyze_trace</code>.</li>
 </ul>
+<h2 id="bi-and-analytics-tools-v0190">BI and analytics tools (v0.19.0)<a class="headerlink" href="#bi-and-analytics-tools-v0190" title="Permanent link">&para;</a></h2>
+<p>Six read-only MCP tools connect F&amp;O metadata to reporting and Fabric planning. They inspect local metadata; they do not
+provision Fabric, configure a Link, deploy a semantic model, or grant access. Use the <code>F&amp;O BI &amp; Fabric Analyst</code> agent
+for an evidence-led workflow, or call the tools directly.</p>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>What it returns</th>
+<th>Main inputs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>xpp_describe_data_model</code></td>
+<td>A bounded description of a table, view or data entity: localized labels and HelpText, effective fields (including extension origin), primary key, enums and labels, inheritance, relations, row-version-change-tracking eligibility and, for tables, top X++ writers.</td>
+<td><code>objectName</code> (required); <code>objectType</code> (<code>AxTable</code>, <code>AxView</code>, <code>AxDataEntityView</code>; defaults to table); <code>language</code> (defaults to <code>en-US</code>); <code>includeWriters</code> (defaults true); <code>maxRelations</code> (1–200, defaults to 40).</td>
+</tr>
+<tr>
+<td><code>xpp_generate_data_dictionary</code></td>
+<td>Reporting dictionary in Markdown or CSV, including business and technical names, HelpText, types/EDTs, keys, relations, enum values, company/date-effective behavior, Fabric Link eligibility, and standard/custom origin. Up to 50 objects.</td>
+<td><code>tables</code>, <code>entities</code>, or <code>modelName</code>; optional <code>language</code>, <code>format</code> (<code>markdown</code> or <code>csv</code>), <code>includeEnums</code>, and <code>includeRelations</code>.</td>
+</tr>
+<tr>
+<td><code>xpp_plan_fabric_link</code></td>
+<td>Table-first plan for Link to Microsoft Fabric or Azure Synapse Link: resolved physical tables, inheritance base tables, custom extension fields, eligibility findings and optional starter Lakehouse/Warehouse SQL views.</td>
+<td>One or more of <code>tables</code>, <code>entities</code>, <code>forms</code>, <code>measurements</code>, <code>models</code>; <code>target</code> (<code>fabric</code> or <code>synapse</code>, default <code>fabric</code>); <code>includeViews</code> (default true).</td>
+</tr>
+<tr>
+<td><code>xpp_assess_bi_migration</code></td>
+<td>Separate inventories and effort heuristics for BYOD entities and Entity Store aggregate measurements, with a deduplicated Fabric table list and suggested AxDB verification queries.</td>
+<td><code>models</code>, <code>entities</code>, <code>measurements</code>; <code>format</code> (<code>markdown</code> or <code>csv</code>).</td>
+</tr>
+<tr>
+<td><code>xpp_generate_semantic_model</code></td>
+<td>PBIP/TMDL semantic-model files from physical tables (preferred), entities, or Entity Store measurements used as design blueprints. Includes Fact/Dimension classification, localized names, company dimension where applicable, relationships and optional enum lookups.</td>
+<td><code>modelName</code>, <code>tables</code>, <code>entities</code>, <code>measurements</code>, <code>language</code>, <code>includeEnumTables</code>, <code>mode</code> (<code>directLake</code> or <code>import</code>).</td>
+</tr>
+<tr>
+<td><code>xpp_draft_bi_security</code></td>
+<td>Draft Power BI TMDL roles (with a hidden <code>Security User Company</code> bridge table) and/or Fabric Warehouse SQL row-level security, plus an inventory of matching XDS policies and explicit role table grants for review.</td>
+<td><code>roles</code> (required); <code>tables</code>, <code>entities</code>; <code>target</code> (<code>both</code>, <code>tmdl</code>, <code>fabricSql</code>); <code>language</code> and <code>mode</code> for TMDL.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="a-practical-sequence">A practical sequence<a class="headerlink" href="#a-practical-sequence" title="Permanent link">&para;</a></h3>
+<ol>
+<li>Start with <code>xpp_describe_data_model</code> for the table or entity behind a measure. Follow its relations, extension
+   fields, enum mapping and inheritance; use the X++ writer list to find candidate logic, then read the named methods
+   before deciding which fields represent the business measure.</li>
+<li>Plan synchronization with <code>xpp_plan_fabric_link</code>. Prefer physical tables for new external reporting. Include
+   inherited base tables and check each table's eligibility rather than assuming an entity or its derived table is
+   enough.</li>
+<li>If replacing a legacy feed, use <code>xpp_assess_bi_migration</code> and keep BYOD (data entities) separate from Entity Store
+   (aggregate measurements used by Power BI Embedded in F&amp;O workspaces). Treat its complexity and effort as estimates;
+   verify actual usage and dependencies with the team.</li>
+<li>Generate a semantic-model starting point with <code>xpp_generate_semantic_model</code>, then review the TMDL and relationship
+   summary. For additional modeling and DAX work, hand it off to Microsoft's Power BI Authoring MCP when that is
+   available; F&amp;O Studio does not publish or deploy the model.</li>
+<li>Use <code>xpp_generate_data_dictionary</code> to hand reporting teams a localized Markdown or CSV inventory.</li>
+<li>If security is in scope, treat <code>xpp_draft_bi_security</code> as a draft only. Review it with a security specialist and
+   test the effective policy in a non-production environment before use.</li>
+</ol>
+<p><strong>Important security limitations:</strong> regenerate every Fabric SQL RLS script generated by v0.19.0; its role predicate
+did not correctly restrict users to the requested roles. v0.19.1 requires an enabled, currently valid assignment of a
+requested role (or a role containing it) and applies its company restriction. A draft is not effective F&amp;O security:
+it does not configure F&amp;O role assignments or secure a live Power BI/Fabric model. XDS policies (<code>AxSecurityPolicy</code>)
+are inventoried for review, not translated into BI predicates; object-level security is not generated. Review role
+inheritance, company context, synced kernel tables, data model, and the generated SQL/TMDL with your security team.</p>
+<h3 id="v0191-output-notes">v0.19.1 output notes<a class="headerlink" href="#v0191-output-notes" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Semantic-model relationships use the columns' business names. Non-unique targets become many-to-many; composite
+  and fixed-value relationships are emitted inactive on their first field, and a second filter path is inactive. The
+  summary calls out these cases. No <code>relationships.tmdl</code> is created when there are no relationships; Direct Lake
+  models omit enum import tables, <code>RecId</code> is the only key column, and relation columns are still included.</li>
+<li>Starter entity views derive joins from entity data-source relations, include <code>DATAAREAID</code> between per-company
+  tables, use <code>EXISTS</code> for exists joins, and include mapped fields. An unresolved join is emitted as <code>ON 1 = 0</code> with
+  a TODO rather than risking row multiplication.</li>
+<li>Reconciliation rejects more than 50 checks, stops on cancellation, and treats no rows or <code>NULL</code> as a failed check,
+  not zero. For an accepted run, one query confirmation shows every check's SQL; runs above the limit are refused.</li>
+</ul>
+<p>These are MCP tools available to agents. Measure reconciliation is a separate VS Code language-model tool,
+<code>xpp_reconcile_data</code>, documented under <a href="../Agent-Tools-Build-and-Data/">Agent Tools: Build and Data</a>; one confirmation
+shows all AxDB queries in the suite before it runs. See also <a href="../Database-Access/">Database Access</a> and <a href="../Entity-Relationship-Diagram/">Entity Relationship Diagram</a>.</p>
 <h2 id="xpp_find_references">xpp_find_references<a class="headerlink" href="#xpp_find_references" title="Permanent link">&para;</a></h2>
 <p>Where-used: every element and member that uses or references an element, or one method or field of it. It queries
 the cross-reference database (indexed, milliseconds). If the database is missing or incomplete, the result says exactly
