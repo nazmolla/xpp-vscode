@@ -1,6 +1,32 @@
 {
   "tools": [
     {
+      "name": "xpp_read_resource",
+      "description": "Read a page of UTF-8 HTML, JavaScript or CSS resource content and its local file path. Use nextOffset to read more; offsets and limits count UTF-16 code units.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "objectName": { "type": "string", "description": "AxResource name." },
+          "offset": { "type": "integer", "minimum": 0 },
+          "limit": { "type": "integer", "minimum": 2, "maximum": 40000, "default": 40000 }
+        },
+        "required": ["objectName"]
+      }
+    },
+    {
+      "name": "xpp_write_resource",
+      "description": "Replace the UTF-8 content of an existing HTML, JavaScript or CSS AxResource in a custom model, up to 1 MiB. This does not deploy the resource.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "objectType": { "type": "string", "enum": ["AxResource"] },
+          "objectName": { "type": "string", "description": "AxResource name." },
+          "content": { "type": "string", "description": "Complete resource file content." }
+        },
+        "required": ["objectType", "objectName", "content"]
+      }
+    },
+    {
       "name": "xpp_create_object",
       "description": "Creates a new D365FO X++ metadata object using the MetaModel API. CRITICAL: This is the ONLY correct way to create X++ objects. NEVER create metadata files directly via terminal, file writes, or Set-Content — that bypasses the MetaModel API and produces corrupted/unregistered objects. ALL parameters MUST be JSON — any XML or CDATA content will be REJECTED with an error. Use 'properties' for scalar metadata (Label, IsExtensible, TableGroup, etc.), 'enumValues' for AxEnum values, 'fields'/'indexes'/'fieldGroups'/'relations' for AxTable structure, 'entryPoints' for security types. Use xpp_read_object on existing objects to see the exact JSON format. The object is automatically added to the active VS project. EXTENSIONS: to change a standard/foreign table, enum, or EDT, create AxTableExtension / AxEnumExtension / AxEdtExtension named '<BaseObject>.<Suffix>' (e.g. 'CustTable.MyModelExtension') in your own custom model; fields/indexes/fieldGroups/relations/enumValues are added to the base object, and 'properties' become property modifications of the base object. FORM EXTENSIONS (AxFormExtension): ALWAYS call xpp_get_form_layout on the base form first, then pass 'controls' with explicit placement (parent + position, and previousSibling for position 'after') and optional 'dataSources' / 'controlModifications'. Placement is validated against the base form plus all its existing extensions before saving, and verified after saving. DATA ENTITY EXTENSIONS (AxDataEntityViewExtension '<Entity>.<Suffix>'): pass 'entityFields' (name, dataSource, dataField); each dataField must already exist on that data source's table or a table extension. The same fields are added automatically to an extension of the entity's staging table ('<StagingTable>.<Suffix>') with the source field's type/EDT, unless skipStagingTable=true. SECURITY: privileges take 'entryPoints' (objectType MenuItemDisplay/MenuItemOutput/MenuItemAction, objectName, grant e.g. 'Read' or 'Read,Update,Create,Delete' or 'Invoke') and 'dataEntityPermissions'; duties take 'privileges'; roles take 'duties' and 'privileges'. Standard privileges cannot be extended: create your own privilege and add it to a standard duty/role with AxSecurityDutyExtension / AxSecurityRoleExtension ('<Base>.<Suffix>'). EDTs: set properties.EdtType (String, Int, Int64, Real, Enum, Date, UtcDateTime, Time, Guid, Container) or properties.Extends (kind taken from the parent); then StringSize / EnumType / NoOfDecimals as needed. LABEL FILES (AxLabelFile): objectName = label file ID (e.g. 'MyModelLabels'), properties.Languages = 'en-US,fr-CA'; one label file per language is created, then add labels with xpp_create_label and reference them as '@<Id>:<LabelId>' in Label/HelpText properties. MENU EXTENSIONS (AxMenuExtension '<Menu>.<Suffix>', e.g. 'AccountsReceivable.MyModel'): pass 'menuElements' (name, menuItemName, menuItemType Display|Output|Action, parent = existing submenu, position end|begin|after, previousSibling). Tables and table extensions: every relation is checked (related table and both fields must exist) before anything is saved. The create is all-or-nothing: if any part fails, nothing is saved. The new object is added to the active project (the response says so) and the response ends with a 'Validation:' line; check it. If the call times out on your side, the server may still have completed it: check with xpp_find_object / xpp_read_object before retrying.",
       "inputSchema": {
@@ -26,6 +52,8 @@
               "AxSecurityPrivilege",
               "AxSecurityDuty",
               "AxSecurityRole",
+              "AxSecurityPolicy",
+              "AxResource",
               "AxService",
               "AxServiceGroup",
               "AxConfigurationKey",
@@ -333,7 +361,16 @@
                 },
                 "extensionProperties": {
                   "type": "object",
-                  "description": "controlType Custom only: String properties of the control extension, e.g. {\"targetControlName\":\"Grid\", \"defaultColumnName\":\"Grid_Name\", \"placeholderText\":\"\"} for a quick filter."
+                  "description": "controlType Custom only: extension property values, e.g. {\"targetControlName\":\"Grid\"}. Types default to String."
+                },
+                "extensionPropertyTypes": {
+                  "type": "object",
+                  "description": "Optional CompilerBaseType for each extension property, e.g. {\"pageSize\":\"Int32\"}; unspecified properties use String."
+                },
+                "extensionComponents": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "description": "Optional names of custom control extension components."
                 },
                 "controls": {
                   "type": "array",
@@ -889,7 +926,7 @@
             "items": {
               "type": "object"
             },
-            "description": "AxFormExtension only: controls to add — same shape as in xpp_create_object (name, controlType, parent, position end|begin|after, previousSibling, dataSource, dataField, dataGroup, label, properties, extension, extensionProperties, controls). Call xpp_get_form_layout first."
+            "description": "AxFormExtension only: controls to add — same shape as in xpp_create_object (name, controlType, parent, position end|begin|after, previousSibling, dataSource, dataField, dataGroup, label, properties, extension, extensionProperties, extensionPropertyTypes, extensionComponents, controls). Call xpp_get_form_layout first."
           },
           "controlModifications": {
             "type": "array",

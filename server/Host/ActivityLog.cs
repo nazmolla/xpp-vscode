@@ -40,6 +40,7 @@ namespace XppVsCode.Server.Host
                     old.Delete();
                 return copy;
             }
+
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
                 Log.Write("Activity snapshot failed: " + ex.Message);
@@ -47,8 +48,29 @@ namespace XppVsCode.Server.Host
             }
         }
 
+        public static string SnapshotResource(string file, string objectName)
+        {
+            if (!Enabled || string.IsNullOrEmpty(file) || !File.Exists(file)
+                || !System.Text.RegularExpressions.Regex.IsMatch(objectName ?? "", @"^\w+$")) return null;
+            try
+            {
+                string folder = Path.Combine(Folder, "snapshots");
+                Directory.CreateDirectory(folder);
+                string copy = Path.Combine(folder, DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + "_AxResourceContent_" + objectName + Path.GetExtension(file));
+                File.Copy(file, copy, true);
+                foreach (var old in new DirectoryInfo(folder).GetFiles("*_AxResourceContent_*").OrderByDescending(f => f.Name).Skip(MaxSnapshots))
+                    old.Delete();
+                return copy;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Log.Write("Resource activity snapshot failed: " + ex.Message);
+                return null;
+            }
+        }
+
         /// <param name="write">The tool changes the element (its file after the call is kept next to the one before).</param>
-        public static void Write(string tool, string arguments, long ms, bool ok, string objectType, string objectName, string snapshot, bool write)
+        public static void Write(string tool, string arguments, long ms, bool ok, string objectType, string objectName, string snapshot, bool write, string resourceFile = null)
         {
             if (!Enabled) return;
             var entry = new Dictionary<string, object>
@@ -62,7 +84,7 @@ namespace XppVsCode.Server.Host
                 ["objectName"] = objectName,
                 ["write"] = write,
                 ["before"] = snapshot,
-                ["after"] = write && ok ? ElementFile(objectType, objectName) : null,
+                ["after"] = write && ok ? (tool == "xpp_write_resource" ? resourceFile : ElementFile(objectType, objectName)) : null,
             };
             try
             {

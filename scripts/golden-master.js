@@ -9,12 +9,10 @@ const path = require('path');
 
 const [outFile, flag, baselineFile] = process.argv.slice(2);
 if (!outFile) { console.log('Usage: node scripts/golden-master.js <outputFile> [--compare <baselineFile>]'); process.exit(2); }
-const reg = execSync('reg query "HKCU\\Software\\Microsoft\\Dynamics\\AX7\\Development\\Configurations" /v CurrentMetadataConfig', { encoding: 'utf8' });
-const config = /CurrentMetadataConfig\s+REG_SZ\s+(.+)/.exec(reg)?.[1]?.trim();
+const reg = process.env.XPP_TEST_CONFIG ? '' : execSync('reg query "HKCU\\Software\\Microsoft\\Dynamics\\AX7\\Development\\Configurations" /v CurrentMetadataConfig', { encoding: 'utf8' });
+const config = process.env.XPP_TEST_CONFIG || /CurrentMetadataConfig\s+REG_SZ\s+(.+)/.exec(reg)?.[1]?.trim();
 const project = 'C:\\Users\\Mohamed Nazmi\\source\\repos\\XvsDemo\\XvsDemo.rnrproj';
-const temp = path.join(os.tmpdir(), 'xpp-golden');
-fs.rmSync(temp, { recursive: true, force: true });
-fs.mkdirSync(temp, { recursive: true });
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'xpp-golden-'));
 
 const M = 'testcust';
 const C = { objectType: 'AxClass', objectName: 'XvsGmClass' };
@@ -30,6 +28,7 @@ const loose = { loose: true };
 const repo = path.resolve(__dirname, '..');
 const referenceRoot = JSON.parse(fs.readFileSync(config, 'utf8')).ReferencePackagesPaths[0];
 const G = { objectType: 'AxClass', objectName: 'XvsGmToolClass' };
+const rejectedResourceContent = 'x'.repeat(1024 * 1024 + 1);
 const steps = [
     // MCP methods (discovery: what an agent sees before calling anything)
     m('initialize', { protocolVersion: '2025-06-18' }), m('ping', {}), m('tools/list', {}), m('no/such/method', {}),
@@ -178,6 +177,10 @@ const steps = [
     b('set_report_dataset_query', { objectType: 'AxReport', objectName: 'XvsGmBlank', dataSet: 'DataSet1', dataSourceType: 'EnumProvider', source: 'NoYes' }),
     b('get_element_tree', { objectType: 'AxReport', objectName: 'XvsGmBlank' }),
     b('delete_object', { objectType: 'AxReport', objectName: 'XvsGmBlank' }),
+    b('read_resource_content', { objectName: 'ProjBudgetBalancesCostViewJS' }),
+    b('write_resource_content', { objectType: 'AxResource', objectName: 'ProjBudgetBalancesCostViewJS', content: rejectedResourceContent }),
+    t('xpp_read_resource', { objectName: 'ProjBudgetBalancesCostViewJS' }),
+    t('xpp_write_resource', { objectType: 'AxResource', objectName: 'ProjBudgetBalancesCostViewJS', content: rejectedResourceContent }),
 ];
 
 const args = ['--config', config, '--project', project];
@@ -244,6 +247,7 @@ function normalize(value) {
     console.log(uncovered.length ? `\nNOT COVERED: ${uncovered.join(', ')}` : `\nCoverage: ${actions.length} bridge actions, ${tools.length} tools, all exercised.`);
     child.stdin.end();
     fs.writeFileSync(outFile, JSON.stringify(results, null, 1));
+    fs.rmSync(temp, { recursive: true, force: true });
     console.log(`\n${results.length} responses written to ${outFile}`);
     if (flag === '--compare') {
         const baseline = JSON.parse(fs.readFileSync(baselineFile, 'utf8'));
@@ -260,5 +264,5 @@ function normalize(value) {
         process.exit(differences || uncovered.length ? 1 : 0);
     }
     process.exit(uncovered.length ? 1 : 0);
-})().catch(e => { console.log('HARNESS ERROR ' + e.stack); child.kill(); process.exit(1); });
+})().catch(e => { console.log('HARNESS ERROR ' + e.stack); child.kill(); fs.rmSync(temp, { recursive: true, force: true }); process.exit(1); });
 setTimeout(() => { console.log('GLOBAL TIMEOUT'); child.kill(); process.exit(1); }, 1_200_000);

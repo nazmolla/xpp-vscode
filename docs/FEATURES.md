@@ -29,7 +29,7 @@ Documentation for every feature, with end-to-end scenarios: [nazmolla.github.io/
 - **BYOD & Entity Store migration assessor (`xpp_assess_bi_migration`, *Assess BYOD & Entity Store Migration…*):** keeps the two F&O pathways strictly separate—**Track A (BYOD Data Entities, `AxDataEntityView`)** and **Track B (Entity Store / Power BI Embedded, `AxAggregateMeasurement` / `AxAggregateDimension`)**—with complexity/effort heuristics, deduplicated Fabric Link physical table lists, Markdown/CSV output, and optional live AxDB verification queries (`DMFDEFINITIONGROUPENTITY`, `BIMEASUREMENT`).
 - **Semantic model generator in PBIP/TMDL (`xpp_generate_semantic_model`, *Generate Semantic Model (TMDL)…*):** generates standard PBIP/TMDL files (`database.tmdl`, `model.tmdl`, `expressions.tmdl`, `relationships.tmdl`, `tables/*.tmdl`) with Fact/Dimension classification from `TableGroup`, localized business names, `Company` (`DATAAREA`) dimension, enum lookup tables, Direct Lake or Import partitions, and handoff guidance for Microsoft's **Power BI Authoring MCP** (`@microsoft/powerbi-modeling-mcp`).
 - **Measure reconciliation engine (`xpp_reconcile_data` / `xppReconcileData`, *Run Reconciliation Suite…*):** compares Power BI / Fabric / DAX measure values against authoritative read-only AxDB `SELECT` queries (rolled back, user-confirmed) and diagnoses F&O-specific variance causes (`DATAAREAID`, 1:N join fan-out, `AmountCur` vs `AmountMST`, UTC timezone cutoffs, `ValidTimeState`, Fabric Link `IsDelete`/duplicates).
-- **Security & handover (`xpp_draft_bi_security`, `xpp_generate_data_dictionary`, *Draft BI Row-Level Security…*, *Export Data Dictionary…*):** drafts Power BI TMDL roles and Fabric Warehouse `CREATE SECURITY POLICY` RLS from F&O roles, XDS (`AxSecurityPolicy`) and synced kernel security tables (`USERINFO`, `SECURITYUSERROLE`, `USERDATAAREAFILTER`, `DATAAREA`), and exports localized Markdown/CSV reporting data dictionaries.
+- **Security & handover (`xpp_draft_bi_security`, `xpp_generate_data_dictionary`, *Draft BI Row-Level Security…*, *Export Data Dictionary…*):** drafts Power BI TMDL roles and Fabric Warehouse `CREATE SECURITY POLICY` RLS from F&O roles and synced kernel security tables, and exports localized Markdown/CSV reporting data dictionaries. XDS policies are listed for review, not translated; review and test the draft before use.
 
 ## What's new in 0.18
 
@@ -281,6 +281,7 @@ Full history: the [changelog](https://github.com/nazmolla/xpp-vscode/blob/HEAD/C
   - On your own models: Upgrade Readiness and Standard Code Drift of Wrapped Methods…
 - **Projects** (optional):
   - **Open D365FO Project…**, **Open Recent D365FO Project…**, **Create D365FO Project…** (writes `.rnrproj` and `.slnx` like Visual Studio), **Export Project…** and **Import Project…** (`.axpp`, the same format as Visual Studio).
+    Resource export follows the descriptor's content path and reports missing or unsafe paths instead of silently omitting the file.
   - Each project opens in its own workspace with its project and model folders, and the folders of its C# projects.
   - The project view shows the solution, as Solution Explorer does: the X++ project with its **References** and elements by folder, the other X++ projects of the solution, and the C# projects with their files. It follows the `.rnrproj`, so elements added by Copilot or Visual Studio show up on their own. It marks git changes.
   - **Add Reference…**, **Remove Reference**, **New C# Project…** and **Build C# Project** work on references to C# projects and assemblies.
@@ -329,6 +330,9 @@ Full history: the [changelog](https://github.com/nazmolla/xpp-vscode/blob/HEAD/C
 - **Editing:** New (any node type a folder accepts), New Method…, Override Method…, Rename…, Duplicate…, Move Up and Move Down, Delete, and **Add from Application Explorer…** (or drag and drop, with Visual Studio's drop rules). Undo with `Ctrl+Z` and redo with `Ctrl+Y`.
 - **Events:** **Copy Event Handler Method** (or double-click) puts Visual Studio's handler code on the clipboard. **Find Event Handlers** lists the existing ones.
 - **Forms:** a preview drawn like the web client: the action pane with working tabs and menu buttons, list and details views of details forms, fast tabs that open and close with their summaries, table of contents, grids and fields. Size and arrangement properties (Width, Height, DisplayLength, ArrangeMethod, Columns, VisibleRows, multi-line) show as you change them. **Show hidden controls and markers** adds controls whose Visible is No and outlines what extensions added and what a configuration key controls.
+- Native trees show a sample hierarchy, not live data; custom controls are identified as placeholders and their scripts are not executed in the preview.
+- Create individual HTML, JavaScript and CSS resources, open their content from Application Explorer, and read or write custom-model content with `xpp_read_resource` and `xpp_write_resource`. Build extensible controls manually; new JavaScript controls are a last resort after standard options.
+- Create disabled XDS policies and edit their constrained entities. Review the policy, query and effective access in a non-production environment before deployment.
 - **Extensions** show the base element's nodes; the extension's own nodes are in bold. Elements outside your models are read-only, and the editor title offers **Create Extension**.
 - **Entity relationship diagram:** choose the levels, the direction and the fields shown. Export it as SVG or Mermaid.
 - **Label editor:** search, other languages side by side, New, Edit and Delete in every language, and Copy @reference.
@@ -393,6 +397,7 @@ Turn each feature on or off with **Configure Code Intelligence…**, or with the
 - **Status bar:** project and last build result, deployed state, X++ server state (click to restart) and database.
 
 ### Data
+- BI security drafts list matching XDS policy metadata, including nested constrained entity names, context and operation. Entity names can be aliases; policies are not translated into BI security, and the inventory does not establish a user's effective access.
 - **Browse Table Data** (right-click a table, or from its designer):
   - enum names next to their values;
   - company filter, and an as-of date for date-effective tables;

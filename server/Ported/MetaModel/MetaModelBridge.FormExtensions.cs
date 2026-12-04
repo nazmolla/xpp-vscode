@@ -156,6 +156,27 @@ namespace XppVsCode.Server.MetaModel
             if (node.Control is AxFormControl ctl)
             {
                 sb.Append(" [" + ctl.Type + "]");
+                if (!string.IsNullOrEmpty(ctl.FormControlExtension?.Name))
+                {
+                    sb.Append(" extension=" + ctl.FormControlExtension.Name);
+                    var properties = ctl.FormControlExtension.ExtensionProperties;
+                    if (properties != null)
+                    {
+                        foreach (var property in properties.Take(10))
+                        {
+                            string value = (property.Value ?? "").Replace("\r", " ").Replace("\n", " ");
+                            if (value.Length > 120) value = value.Substring(0, 120) + "...";
+                            sb.Append(" " + property.Name + ":" + property.Type + "=" + value);
+                        }
+                        if (properties.Count > 10) sb.Append(" ...");
+                    }
+                    var components = ctl.FormControlExtension.ExtensionComponents;
+                    if (components != null && components.Count > 0)
+                    {
+                        sb.Append(" components=" + string.Join(",", components.Take(10).Select(c => c.Name)));
+                        if (components.Count > 10) sb.Append(",...");
+                    }
+                }
                 string ds = GetStringProperty(ctl, "DataSource");
                 string field = GetStringProperty(ctl, "DataField");
                 string group = GetStringProperty(ctl, "DataGroup");
@@ -585,8 +606,10 @@ namespace XppVsCode.Server.MetaModel
             bool isCustom = string.Equals(dto.ControlType, "Custom", StringComparison.OrdinalIgnoreCase);
             if (isCustom && string.IsNullOrWhiteSpace(dto.Extension))
                 errors.Add(label + ": a Custom control needs extension, the control extension class (e.g. QuickFilterControl).");
-            else if (!isCustom && (!string.IsNullOrWhiteSpace(dto.Extension) || dto.ExtensionProperties?.Count > 0))
-                errors.Add(label + ": extension and extensionProperties are only for controlType Custom.");
+            else if (!isCustom && (!string.IsNullOrWhiteSpace(dto.Extension) || dto.ExtensionProperties?.Count > 0
+                || dto.ExtensionPropertyTypes?.Count > 0 || dto.ExtensionComponents?.Count > 0))
+                errors.Add(label + ": extension, extensionProperties, extensionPropertyTypes and extensionComponents are only for controlType Custom.");
+            ValidateExtensionSettings(dto, errors);
 
             foreach (var child in dto.Controls)
             {
@@ -638,6 +661,20 @@ namespace XppVsCode.Server.MetaModel
 
         // ── Apply ──
 
+        private static void ValidateExtensionSettings(FormControlDto dto, List<string> errors)
+        {
+            foreach (var type in dto.ExtensionPropertyTypes ?? new Dictionary<string, string>())
+            {
+                if (!(dto.ExtensionProperties?.Keys.Any(k => string.Equals(k, type.Key, StringComparison.OrdinalIgnoreCase)) ?? false))
+                    errors.Add("Control '" + dto.Name + "': extensionPropertyTypes names a property not present in extensionProperties: " + type.Key + ".");
+                if (!Enum.GetNames(typeof(CompilerBaseType)).Any(n => string.Equals(n, type.Value, StringComparison.OrdinalIgnoreCase)))
+                    errors.Add("Control '" + dto.Name + "': invalid extension property type '" + type.Value + "' for " + type.Key + ".");
+            }
+            var components = dto.ExtensionComponents ?? new List<string>();
+            if (components.Any(string.IsNullOrWhiteSpace) || components.Distinct(StringComparer.OrdinalIgnoreCase).Count() != components.Count)
+                errors.Add("Control '" + dto.Name + "': extensionComponents must have unique, non-empty names.");
+        }
+
         private AxFormExtensionControl BuildExtensionControl(FormControlDto dto)
         {
             var position = dto.Position == "after" ? ExtensionItemPositionType.AfterItem
@@ -674,7 +711,15 @@ namespace XppVsCode.Server.MetaModel
             {
                 var extension = new AxFormControlExtension { Name = dto.Extension };
                 foreach (var kv in dto.ExtensionProperties ?? new Dictionary<string, string>())
-                    extension.ExtensionProperties.Add(new AxFormControlExtensionProperty { Name = kv.Key, Type = CompilerBaseType.String, Value = kv.Value });
+                {
+                    string type = dto.ExtensionPropertyTypes?.FirstOrDefault(p => string.Equals(p.Key, kv.Key, StringComparison.OrdinalIgnoreCase)).Value;
+                    extension.ExtensionProperties.Add(new AxFormControlExtensionProperty
+                    {
+                        Name = kv.Key, Type = string.IsNullOrEmpty(type) ? CompilerBaseType.String : (CompilerBaseType)Enum.Parse(typeof(CompilerBaseType), type, true), Value = kv.Value
+                    });
+                }
+                foreach (string name in dto.ExtensionComponents ?? new List<string>())
+                    extension.ExtensionComponents.Add(new AxFormControlExtensionComponent { Name = name });
                 control.FormControlExtension = extension;
             }
             if (control.GetType().GetProperty("Controls")?.GetValue(control) is KeyedObjectCollection<AxFormControl> children)

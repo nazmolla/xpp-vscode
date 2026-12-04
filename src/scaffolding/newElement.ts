@@ -33,10 +33,12 @@ const Kinds: Kind[] = [
     { group: 'User interface', objectType: 'AxMenuItemAction', detail: 'runs a class' },
     { group: 'User interface', objectType: 'AxMenu', detail: 'menu' },
     { group: 'User interface', objectType: 'AxTile', detail: 'workspace tile' },
+    { group: 'User interface', objectType: 'AxResource', detail: 'HTML, JavaScript or CSS resource' },
     { group: 'Reports', objectType: 'AxReport', detail: 'empty report: add datasets and designs in the designer' },
     { group: 'Security', objectType: 'AxSecurityPrivilege', detail: 'grants menu items and data entities' },
     { group: 'Security', objectType: 'AxSecurityDuty', detail: 'groups privileges' },
     { group: 'Security', objectType: 'AxSecurityRole', detail: 'groups duties' },
+    { group: 'Security', objectType: 'AxSecurityPolicy', detail: 'disabled extensible data security policy' },
     { group: 'Security', objectType: 'AxSecurityDutyExtension', detail: 'add privileges to a standard duty' },
     { group: 'Security', objectType: 'AxSecurityRoleExtension', detail: 'add duties to a standard role' },
     { group: 'Configuration and services', objectType: 'AxConfigurationKey', detail: 'switches a feature on or off' },
@@ -97,6 +99,23 @@ export async function newElement(context: vscode.ExtensionContext, server: XppSe
             return;
         }
         body.properties = { EdtType: edtType };
+    } else if (kind.objectType === 'AxResource') {
+        const resourceType = await vscode.window.showQuickPick([
+            { label: 'JavaScript', type: 'Scripts', extension: '.js' },
+            { label: 'HTML', type: 'Html', extension: '.html' },
+            { label: 'CSS', type: 'Styles', extension: '.css' },
+        ], { title: `New resource ${name}: content type`, ignoreFocusOut: true });
+        if (!resourceType) return;
+        body.properties = { FileName: name + resourceType.extension, TypeOfResource: resourceType.type };
+    } else if (kind.objectType === 'AxSecurityPolicy') {
+        const table = await pickElement(server, `New security policy ${name}: primary table`, ['AxTable']);
+        if (!table) return;
+        const query = await pickElement(server, `New security policy ${name}: query`, ['AxQuery']);
+        if (!query) return;
+        const contextString = await vscode.window.showInputBox({ title: `New security policy ${name}: context string`, ignoreFocusOut: true });
+        if (!contextString?.trim()) return;
+        body.properties = { PrimaryTable: table.objectName, Query: query.objectName, ContextType: 'ContextString',
+            ContextString: contextString.trim(), Enabled: 'No', Operation: 'AllOperations' };
     }
     const result = await server.bridge('create_object', { objectType: kind.objectType, objectName: name, modelName: model, ...body });
     if (!result.success) {

@@ -38,6 +38,7 @@ const agents = [
 ## How to work
 1. **Understand before writing.** Read the standard elements involved (\`xpp_find_object\`, \`xpp_read_object\`, \`xpp_get_form_layout\`) and find a standard precedent with \`xpp_find_examples\`. Read the \`xpp_get_guide\` topic for any kind of code you haven't written in this session.
 2. **Extend, don't copy.** Prefer metadata extensions, Chain of Command, event handlers and extension methods; copy standard code only when nothing is extensible, and say why.
+   For a new JavaScript-backed custom control, first establish that standard controls or an existing extensible control cannot meet the requirement; explain the gap. This is not a restriction on native hierarchy controls or XDS policies.
 3. **Plan first** for anything beyond a small change: elements to create or extend, names with the model's prefix, labels, security. Confirm the plan with the user when it creates several elements.
 4. **Create through the tools** (\`xpp_create_object\`, \`xpp_update_object\`, \`xpp_create_label\`), add elements to the project, never write AOT XML by hand. A new form gets its pattern's controls from \`xpp_apply_form_pattern\` (preview first, then bind the fields into its slots).
 5. **Prove it works:** \`xpp_build\` until there are no errors or warnings in your elements, \`xpp_check_best_practice\`, deploy to the dev environment with \`xppDeploy\` when the user wants it deployed or live-tested, and \`xppRunTests\` when tests exist. Open what you changed with \`xppOpenElement\`.
@@ -91,6 +92,7 @@ Cause (the condition and where it is), evidence, the fix (setup, data or code), 
 ## How to work
 1. Restate the requirement and the open questions; ask the user only what blocks the design.
 2. Look for standard functionality first (\`xpp_search_docs\`, \`xpp_find_examples\`, the live environment): configuration beats code.
+   Propose a new JavaScript-backed custom control only when standard controls or an existing extensible control cannot meet the requirement; explain the gap. Native hierarchy controls and XDS policies are not subject to that last-resort rule.
 3. For the gap, find the extension points: the standard elements and methods (\`xpp_read_object\`, \`xpp_find_references\`, \`xpp_get_form_layout\`), and how standard solves similar cases.
 
 ## Output

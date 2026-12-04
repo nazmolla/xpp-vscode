@@ -103,6 +103,8 @@ namespace XppVsCode.Server.Tools
             t.Add("xpp_validate_object", Read, HandleValidateObject);
             t.Add("xpp_get_object_type_schema", Read, HandleGetObjectTypeSchema);
             t.Add("xpp_get_form_layout", Read, HandleGetFormLayout);
+            t.Add("xpp_read_resource", Read, HandleReadResource);
+            t.Add("xpp_write_resource", Write, (id, json) => DelegateToBridge(id, json, "write_resource_content"));
             // Discovery
             t.Add("xpp_find_object", Read, HandleFindObject);
             t.Add("xpp_list_objects", Read, HandleListObjects);
@@ -153,6 +155,34 @@ namespace XppVsCode.Server.Tools
             t.Add("xpp_assess_bi_migration", Read, HandleAssessBiMigration);
             t.Add("xpp_generate_semantic_model", Read, HandleGenerateSemanticModel);
             t.Add("xpp_draft_bi_security", Read, HandleDraftBiSecurity);
+        }
+
+        private string HandleReadResource(string idToken, string request)
+        {
+            string args = JsonHelpers.ExtractToolArgumentsObject(request);
+            string offsetText = JsonHelpers.ExtractJsonValueToken(args, "offset");
+            string limitText = JsonHelpers.ExtractJsonValueToken(args, "limit");
+            int offset = 0, limit = 40000;
+            if ((offsetText != null && (!int.TryParse(offsetText, out offset) || offset < 0))
+                || (limitText != null && (!int.TryParse(limitText, out limit) || limit < 2 || limit > 40000)))
+                return JsonHelpers.BuildToolResult(idToken, "offset must be non-negative and limit must be between 2 and 40000.", isError: true);
+            if (!_bridge.IsAvailable())
+                return JsonHelpers.BuildToolResult(idToken, "MetaModel bridge is not available.", isError: true);
+            string response = _bridge.Call("read_resource_content", args);
+            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+            var result = serializer.Deserialize<Dictionary<string, object>>(response);
+            if (result == null || !result.TryGetValue("success", out object success) || !(success is bool ok) || !ok)
+                return JsonHelpers.BuildToolResult(idToken, result != null && result.TryGetValue("message", out object message) ? message?.ToString() : "Resource read failed.", isError: true);
+            string content = result["content"] as string;
+            if (content == null || offset > content.Length || (offset > 0 && offset < content.Length && char.IsHighSurrogate(content[offset - 1]) && char.IsLowSurrogate(content[offset])))
+                return JsonHelpers.BuildToolResult(idToken, "Invalid resource content or offset.", isError: true);
+            int end = Math.Min(content.Length, offset + limit);
+            if (end < content.Length && char.IsHighSurrogate(content[end - 1]) && char.IsLowSurrogate(content[end])) end--;
+            result["content"] = content.Substring(offset, end - offset);
+            result["offset"] = offset;
+            result["nextOffset"] = end < content.Length ? (object)end : null;
+            result["totalLength"] = content.Length;
+            return JsonHelpers.BuildToolResult(idToken, serializer.Serialize(result));
         }
 
         /// <summary>Lists the form patterns, or applies one to a form: the required controls, property values and field bindings.</summary>
@@ -451,11 +481,20 @@ namespace XppVsCode.Server.Tools
             string objectType = JsonHelpers.ExtractJsonString(args ?? "{}", "objectType");
             string objectName = JsonHelpers.ExtractJsonString(args ?? "{}", "objectName");
             bool write = _tools.Find(toolName)?.Is(ToolTraits.WritesElement) == true;
-            string snapshot = write ? Host.ActivityLog.Snapshot(objectType, objectName) : null;
+            string resourceFile = null;
+            if (toolName == "xpp_write_resource" && Host.ActivityLog.Enabled && _bridge.IsAvailable())
+            {
+                string resource = _bridge.Call("read_resource_content", args);
+                if (ReadBool(resource, "success") && ReadBool(resource, "editable"))
+                    resourceFile = JsonHelpers.ExtractJsonString(resource, "filePath");
+            }
+            string snapshot = toolName == "xpp_write_resource" ? Host.ActivityLog.SnapshotResource(resourceFile, objectName)
+                : write ? Host.ActivityLog.Snapshot(objectType, objectName) : null;
             var watch = System.Diagnostics.Stopwatch.StartNew();
             string response = DispatchTool(idToken, json, toolName);
-            bool failed = response == null || response.Contains("\"isError\":true") || response.Contains("\"error\":{");
-            Host.ActivityLog.Write(toolName, args, watch.ElapsedMilliseconds, !failed, objectType, objectName, snapshot, write);
+            string result = JsonHelpers.ExtractNestedObject(response, "result");
+            bool failed = response == null || JsonHelpers.ExtractNestedObject(response, "error") != null || ReadBool(result, "isError");
+            Host.ActivityLog.Write(toolName, args, watch.ElapsedMilliseconds, !failed, objectType, objectName, snapshot, write, resourceFile);
             return response;
         }
 

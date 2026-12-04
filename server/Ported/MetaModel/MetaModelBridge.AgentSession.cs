@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 using System.Xml.Serialization;
+using Microsoft.Dynamics.AX.Metadata.Core.MetaModel;
 using Microsoft.Dynamics.AX.Metadata.MetaModel;
 using Microsoft.Dynamics.AX.Metadata.Providers;
 
@@ -74,7 +75,20 @@ namespace XppVsCode.Server.MetaModel
             if (id == null || !CheckpointId.IsMatch(id) || string.IsNullOrEmpty(objectType) || string.IsNullOrEmpty(objectName)) return;
             string folder = Path.Combine(SessionFolder, "checkpoints", id);
             string file = Path.Combine(folder, SafeName(objectType) + "__" + SafeName(objectName) + ".json");
-            if (File.Exists(file)) return;
+            if (File.Exists(file))
+            {
+                if (string.Equals(objectType, "AxResource", StringComparison.OrdinalIgnoreCase))
+                {
+                    var previous = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<Dictionary<string, object>>(File.ReadAllText(file));
+                    if (previous == null || !previous.TryGetValue("existed", out object existed))
+                        throw new InvalidDataException("The resource checkpoint is invalid; the change was not made.");
+                    if (!(existed is bool wasPresent))
+                        throw new InvalidDataException("The resource checkpoint is invalid; the change was not made.");
+                    if (wasPresent && !previous.ContainsKey("resourceContent") && ResourceCheckpointNeedsContent(previous))
+                        throw new InvalidDataException("The existing checkpoint does not contain the resource content; the change was not made.");
+                }
+                return;
+            }
             Directory.CreateDirectory(folder);
             object element = ReadViaMetadataProvider(objectType, objectName, out string model);
             var entry = new Dictionary<string, object>
@@ -99,13 +113,32 @@ namespace XppVsCode.Server.MetaModel
                 }
                 catch (Exception ex)
                 {
+                    if (element is AxResource) throw new InvalidOperationException("Cannot snapshot the resource descriptor; the change was not made.", ex);
                     var causes = new List<string>();
                     for (Exception e = ex; e != null; e = e.InnerException) causes.Add(e.Message);
                     entry["snapshotError"] = string.Join(" -> ", causes);
                     LogIgnored("Checkpoint snapshot of " + objectType + " " + objectName, ex);
                 }
+                if (element is AxResource resource &&
+                    (resource.TypeOfResource == ResourceType.Html || resource.TypeOfResource == ResourceType.Scripts || resource.TypeOfResource == ResourceType.Styles))
+                {
+                    byte[] content = ReadResourceBytes(LocateWebResource(objectName));
+                    entry["resourceContent"] = content == null ? null : Convert.ToBase64String(content);
+                }
             }
             File.WriteAllText(file, new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(entry));
+        }
+
+        internal static bool ResourceCheckpointNeedsContent(Dictionary<string, object> entry)
+        {
+            if (!entry.TryGetValue("xml", out object xml) || !(xml is string text))
+                throw new InvalidDataException("The resource checkpoint descriptor is missing; the change was not made.");
+            using (var reader = new StringReader(text))
+            {
+                var resource = (AxResource)new XmlSerializer(typeof(AxResource)).Deserialize(reader);
+                return resource.TypeOfResource == ResourceType.Html || resource.TypeOfResource == ResourceType.Scripts
+                    || resource.TypeOfResource == ResourceType.Styles;
+            }
         }
 
         /// <summary>The elements a checkpoint holds: what Copilot changed since it was opened.</summary>
@@ -175,7 +208,41 @@ namespace XppVsCode.Server.MetaModel
                         failed.Add(label + ": cannot be saved through the metadata API.");
                         continue;
                     }
+                    ResourceLocation resourceLocation = null;
+                    ResourceLocation replacedResourceLocation = null;
+                    if (element is AxResource resource && e.ContainsKey("resourceContent"))
+                    {
+                        var modelInfo = MetaService.GetModel(model);
+                        string modelFolder = Path.Combine(CustomFolder, modelInfo.Module, modelInfo.Name);
+                        resourceLocation = new ResourceLocation { Resource = resource, Model = modelInfo, ModelFolder = modelFolder,
+                            Path = ProjectPackageService.ResourceContentPath(modelFolder, resource.Name, resource.FileName, resource.RelativeUriInModelStore, false) };
+                        EnsureUniqueResourceContent(resourceLocation);
+                        if (method == "Update")
+                        {
+                            var current = MetaService.GetResource(objectName);
+                            if (current.TypeOfResource != ResourceType.Html && current.TypeOfResource != ResourceType.Scripts
+                                && current.TypeOfResource != ResourceType.Styles)
+                                throw new InvalidOperationException("The resource was recreated with a non-web type; remove it before restoring the checkpoint.");
+                            var currentLocation = LocateWebResource(objectName);
+                            if (!string.Equals(currentLocation.Model.Name, model, StringComparison.OrdinalIgnoreCase)
+                                || !string.Equals(currentLocation.ModelFolder, modelFolder, StringComparison.OrdinalIgnoreCase))
+                                throw new InvalidOperationException("The resource now belongs to a different model; remove it before restoring the checkpoint.");
+                            if (!string.Equals(currentLocation.Path, resourceLocation.Path, StringComparison.OrdinalIgnoreCase))
+                            {
+                                EnsureUniqueResourceContent(currentLocation);
+                                if (File.Exists(resourceLocation.Path))
+                                    throw new IOException("The checkpoint's resource content path is already occupied; restore it manually.");
+                                replacedResourceLocation = currentLocation;
+                            }
+                        }
+                        else if (File.Exists(resourceLocation.Path))
+                            throw new IOException("The checkpoint's resource content path is already occupied; restore it manually.");
+                    }
                     save.Invoke(sub, new object[] { element, saveInfo });
+                    if (resourceLocation != null)
+                        RestoreResourceBytes(resourceLocation, e["resourceContent"] == null ? null : Convert.FromBase64String((string)e["resourceContent"]));
+                    if (replacedResourceLocation != null)
+                        RestoreResourceBytes(replacedResourceLocation, null);
                     restored.Add(label);
                 }
                 catch (Exception ex)

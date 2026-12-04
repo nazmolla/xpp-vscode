@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Web.Script.Serialization;
+using Microsoft.Dynamics.AX.Metadata.Core.MetaModel;
 using Microsoft.Dynamics.AX.Metadata.MetaModel;
 using Microsoft.Dynamics.AX.Metadata.Providers;
 using XppVsCode.Server.Host;
@@ -67,6 +68,8 @@ namespace XppVsCode.Server.MetaModel
         public string DuplicateObjectJson(string objectType, string objectName, string newName, string modelName)
         {
             var json = new JavaScriptSerializer();
+            if (string.Equals(objectType, "AxResource", StringComparison.OrdinalIgnoreCase))
+                return json.Serialize(Failure("Duplicating a resource is not supported; create a new resource and copy its content."));
             string baseType = BaseTypeOfExtension(objectType);
             string pattern = baseType != null
                 ? "^" + System.Text.RegularExpressions.Regex.Escape(objectName.Split('.')[0]) + @"\.[A-Za-z_][A-Za-z0-9_]*$"
@@ -277,7 +280,25 @@ namespace XppVsCode.Server.MetaModel
             if (checkOnly)
                 return json.Serialize(new Dictionary<string, object> { ["success"] = true, ["message"] = "Can be deleted." });
             RememberFieldsOfDeleted(objectType, objectName);
-            delete.Invoke(sub, new object[] { objectName, saveInfo });
+            var resource = objectType == "AxResource" ? MetaService.GetResource(objectName) : null;
+            bool webResource = resource != null && (resource.TypeOfResource == ResourceType.Html || resource.TypeOfResource == ResourceType.Scripts || resource.TypeOfResource == ResourceType.Styles);
+            ResourceLocation location = webResource ? LocateWebResource(objectName) : null;
+            if (location != null) EnsureUniqueResourceContent(location);
+            byte[] content = location == null ? null : ReadResourceBytes(location);
+            try
+            {
+                if (location != null) RestoreResourceBytes(location, null);
+                delete.Invoke(sub, new object[] { objectName, saveInfo });
+            }
+            catch (Exception ex)
+            {
+                if (location != null)
+                {
+                    try { RestoreResourceBytes(location, content); }
+                    catch (Exception rollback) { throw new IOException("Resource deletion failed: " + Cause(ex) + ". Content rollback also failed: " + Cause(rollback), ex); }
+                }
+                throw;
+            }
             if (labelContent != null && File.Exists(labelContent))
                 File.Delete(labelContent);
 

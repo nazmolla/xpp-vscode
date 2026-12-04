@@ -691,6 +691,12 @@
         "icon": "$(symbol-structure)"
       },
       {
+        "command": "xpp.openResourceContent",
+        "title": "Open Resource Content",
+        "category": "F&O Studio",
+        "icon": "$(file-code)"
+      },
+      {
         "command": "xpp.viewCode",
         "title": "View Code",
         "category": "F&O Studio",
@@ -1858,6 +1864,11 @@
           "command": "xpp.openDesigner",
           "when": "(view == xpp.project || view == xpp.aot) && viewItem =~ /xppElement/",
           "group": "navigation@1"
+        },
+        {
+          "command": "xpp.openResourceContent",
+          "when": "(view == xpp.project || view == xpp.aot) && viewItem =~ /\\bresource\\b/",
+          "group": "navigation@2"
         },
         {
           "command": "xpp.viewCode",

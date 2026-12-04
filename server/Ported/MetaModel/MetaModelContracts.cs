@@ -116,9 +116,11 @@ namespace XppVsCode.Server.MetaModel
         public string DataGroup { get; set; }
         public string Label { get; set; }
         public Dictionary<string, string> Properties { get; set; }
-        // Custom controls: the control extension class (e.g. QuickFilterControl) and its String properties.
+        // Custom controls: the control extension class, properties and optional property types/components.
         public string Extension { get; set; }
         public Dictionary<string, string> ExtensionProperties { get; set; }
+        public Dictionary<string, string> ExtensionPropertyTypes { get; set; }
+        public List<string> ExtensionComponents { get; set; }
         public List<FormControlDto> Controls { get; set; } = new List<FormControlDto>();
     }
 

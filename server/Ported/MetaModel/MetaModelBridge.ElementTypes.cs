@@ -55,6 +55,8 @@ namespace XppVsCode.Server.MetaModel
             Add("AxSecurityPrivilege", new ElementTypeHandler { Create = (b, r, s) => b.CreateSecurityPrivilege(r, s), Update = (b, r) => b.UpdateSecurityPrivilege(r), Read = (b, r, t, n) => b.ReadSecurityPrivilege(r, t, n), UpdateAfterCreate = true });
             Add("AxSecurityDuty", new ElementTypeHandler { Create = (b, r, s) => b.CreateSecurityDuty(r, s), Update = (b, r) => b.UpdateSecurityDuty(r), Read = (b, r, t, n) => b.ReadGenericTyped(r, t, n, b.MetaService.GetSecurityDuty(n), "SecurityDuty"), UpdateAfterCreate = true });
             Add("AxSecurityRole", new ElementTypeHandler { Create = (b, r, s) => b.CreateSecurityRole(r, s), Update = (b, r) => b.UpdateSecurityRole(r), Read = (b, r, t, n) => b.ReadGenericTyped(r, t, n, b.MetaService.GetSecurityRole(n), "SecurityRole"), UpdateAfterCreate = true });
+            Add("AxSecurityPolicy", new ElementTypeHandler { Create = (b, r, s) => b.CreateSecurityPolicy(r, s), Update = (b, r) => b.UpdateSecurityPolicy(r) });
+            Add("AxResource", new ElementTypeHandler { Create = (b, r, s) => b.CreateWebResource(r, s), Update = (b, r) => b.UpdateWebResource(r) });
             Add("AxService", new ElementTypeHandler { Create = (b, r, s) => b.CreateService(r, s), Read = (b, r, t, n) => b.ReadGenericTyped(r, t, n, b.MetaService.GetService(n), "Service") });
             Add("AxServiceGroup", new ElementTypeHandler { Create = (b, r, s) => b.CreateServiceGroup(r, s), Read = (b, r, t, n) => b.ReadGenericTyped(r, t, n, b.MetaService.GetServiceGroup(n), "ServiceGroup") });
             Add("AxTile", new ElementTypeHandler { Create = (b, r, s) => b.CreateTile(r, s), Read = (b, r, t, n) => b.ReadGenericTyped(r, t, n, b.MetaService.GetTile(n), "Tile") });

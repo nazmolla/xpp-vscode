@@ -16,6 +16,8 @@ namespace XppVsCode.Server.MetaModel
         string DeleteObjectJson(string objectType, string objectName, bool checkOnly = false);
         string DuplicateObjectJson(string objectType, string objectName, string newName, string modelName);
         string BestPracticeReport(string objectType, string objectName);
+        string ReadResourceContentJson(string name);
+        string WriteResourceContentJson(string name, string content);
     }
 
     /// <summary>Find elements and describe types, forms and the environment.</summary>

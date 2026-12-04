@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Xml.Linq;
 using Microsoft.AnalysisServices.Tabular;
 using Microsoft.SqlServer.TransactSql.ScriptDom;
 using XppVsCode.Server.MetaModel;
@@ -15,6 +16,24 @@ namespace XppVsCode.Server.Tests
     /// </summary>
     public class BiOutputParserTests
     {
+        [Fact]
+        public void XdsInventoryIncludesNestedPolymorphicEntitiesAndPolicyContext()
+        {
+            var root = XElement.Parse(@"<AxSecurityPolicy xmlns:i='http://www.w3.org/2001/XMLSchema-instance'>
+                <PrimaryTable>XvsPrimary</PrimaryTable><Query>XvsQuery</Query>
+                <ContextType>RoleName</ContextType><ContextString>XvsContext</ContextString><RoleName>XvsRole</RoleName><Operation>AllOperations</Operation>
+                <ConstrainedTables><AxSecurityPolicyConstrainedEntity i:type='AxSecurityPolicyConstrainedExpression'>
+                <Name>XvsParent</Name><ConstrainedTables><AxSecurityPolicyConstrainedEntity i:type='AxSecurityPolicyConstrainedTable'>
+                <Name>XvsChild</Name></AxSecurityPolicyConstrainedEntity></ConstrainedTables>
+                </AxSecurityPolicyConstrainedEntity></ConstrainedTables></AxSecurityPolicy>");
+            var policy = DataLineageService.ParseSecurityPolicy(root, "XvsPolicy");
+            Assert.Equal(new[] { "XvsParent", "XvsChild" }, policy.ConstrainedTables);
+            Assert.Equal("XvsContext", policy.ContextString);
+            Assert.Equal("AllOperations", policy.Operation);
+            root.Add(new XElement("Enabled", "No"));
+            Assert.Null(DataLineageService.ParseSecurityPolicy(root, "XvsPolicy"));
+        }
+
         private static Dictionary<string, object> Field(string name, string type, string label, string enumType = null) => new Dictionary<string, object>
         {
             ["name"] = name, ["type"] = type, ["label"] = label, ["enumType"] = enumType, ["helpText"] = "Help for " + name + "\nsecond line",

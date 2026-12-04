@@ -139,6 +139,12 @@ namespace XppVsCode.Server.MetaModel
             a.Add("delete_object", WriteKind.Edit, b => _objects.DeleteObjectJson(Str(b, "objectType"), Str(b, "objectName"), Flag(b, "checkOnly")));
             a.Add("duplicate_object", WriteKind.Copy, b => _objects.DuplicateObjectJson(Str(b, "objectType"), Str(b, "objectName"), Str(b, "newName"), Str(b, "modelName")));
             a.Add("validate_object", HandleValidateObject);
+            a.Add("read_resource_content", b => _objects.ReadResourceContentJson(Str(b, "objectName")));
+            a.Add("write_resource_content", WriteKind.Edit, b => Flag(b, "checkOnly")
+                ? SerializeResult(new MetaModelResult { Success = false, Message = "write_resource_content does not support checkOnly." })
+                : !string.Equals(Str(b, "objectType"), "AxResource", StringComparison.Ordinal)
+                ? SerializeResult(new MetaModelResult { Success = false, Message = "write_resource_content needs objectType AxResource and objectName." })
+                : _objects.WriteResourceContentJson(Str(b, "objectName"), FullString(b, "content")));
 
             // Discovery
             a.Add("find_object", HandleFindObject);
@@ -232,8 +238,10 @@ namespace XppVsCode.Server.MetaModel
             a.Add("get_table_fields", b => _designer.GetTableFieldsJson(Str(b, "tableName")));
             a.Add("get_element_tree", b => _designer.GetElementTreeJson(Str(b, "objectType"), Str(b, "objectName")));
             a.Add("get_element_properties", b => _designer.GetElementPropertiesJson(Str(b, "objectType"), Str(b, "objectName"), Strings(b, "path")));
-            a.Add("set_element_property", WriteKind.Edit, b => _designer.SetElementPropertyJson(Str(b, "objectType"), Str(b, "objectName"),
-                Strings(b, "path"), Str(b, "property"), Str(b, "value")));
+            a.Add("set_element_property", WriteKind.Edit, b => string.Equals(Str(b, "objectType"), "AxResource", StringComparison.OrdinalIgnoreCase)
+                && new[] { "Name", "FileName", "TypeOfResource", "RelativeUriInModelStore" }.Contains(Str(b, "property"), StringComparer.OrdinalIgnoreCase)
+                ? SerializeResult(new MetaModelResult { Success = false, Message = "A resource's name, type and content path cannot be changed here; create a new resource instead." })
+                : _designer.SetElementPropertyJson(Str(b, "objectType"), Str(b, "objectName"), Strings(b, "path"), Str(b, "property"), Str(b, "value")));
             a.Add("get_node_types", b => _designer.GetNodeTypesJson(Str(b, "objectType"), Str(b, "objectName"), Strings(b, "path")));
             a.Add("add_element_node", WriteKind.Edit, b => _designer.AddElementNodeJson(Str(b, "objectType"), Str(b, "objectName"),
                 Strings(b, "path"), Str(b, "typeName"), Str(b, "name"), ExtractJsonObject(b, "properties")));
@@ -1799,6 +1807,8 @@ namespace XppVsCode.Server.MetaModel
                     Properties = ExtractJsonObject(obj, "properties"),
                     Extension = ExtractJsonString(obj, "extension"),
                     ExtensionProperties = ExtractJsonObject(obj, "extensionProperties"),
+                    ExtensionPropertyTypes = ExtractJsonObject(obj, "extensionPropertyTypes"),
+                    ExtensionComponents = ExtractJsonStringArray(obj, "extensionComponents")?.ToList(),
                     Controls = ParseFormControls(obj, "controls") ?? new System.Collections.Generic.List<FormControlDto>()
                 });
             }

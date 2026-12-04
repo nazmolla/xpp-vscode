@@ -64,7 +64,11 @@ export class ActivityView implements vscode.TreeDataProvider<Activity>, vscode.D
         if (choice === 'View Changes') {
             await showChanges(entry);
         } else if (choice === 'Open') {
-            await vscode.commands.executeCommand('xpp.openDesigner', entry.objectType, entry.objectName);
+            if (entry.tool === 'xpp_write_resource') {
+                await vscode.commands.executeCommand('xpp.openResourceContent', entry.objectType, entry.objectName);
+            } else {
+                await vscode.commands.executeCommand('xpp.openDesigner', entry.objectType, entry.objectName);
+            }
         }
     }
 
@@ -98,9 +102,13 @@ export class ActivityView implements vscode.TreeDataProvider<Activity>, vscode.D
 /** The element file before the agent's change against its current file (a create shows the new file). */
 export async function showChanges(entry: Activity): Promise<void> {
     // The server writes element files and their snapshots; anything else in the log is not opened.
-    const isXml = (file?: string) => !!file && path.isAbsolute(file) && file.toLowerCase().endsWith('.xml');
-    const after = isXml(entry.after) ? vscode.Uri.file(entry.after!) : undefined;
-    const before = isXml(entry.before) ? vscode.Uri.file(entry.before!) : undefined;
+    const isActivityFile = (file?: string) => {
+        if (!file || !path.isAbsolute(file)) return false;
+        const ext = path.extname(file).toLowerCase();
+        return ext === '.xml' || (entry.tool === 'xpp_write_resource' && ['.js', '.css', '.htm', '.html'].includes(ext));
+    };
+    const after = isActivityFile(entry.after) ? vscode.Uri.file(entry.after!) : undefined;
+    const before = isActivityFile(entry.before) ? vscode.Uri.file(entry.before!) : undefined;
     if (before && after) {
         await vscode.commands.executeCommand('vscode.diff', before, after, `${entry.objectName} (before Copilot ↔ now)`);
     } else if (after) {

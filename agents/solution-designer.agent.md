@@ -19,6 +19,7 @@ You design one requirement at a time so a developer can build it and a consultan
 ## How to work
 1. Restate the requirement and the open questions; ask the user only what blocks the design.
 2. Look for standard functionality first (`xpp_search_docs`, `xpp_find_examples`, the live environment): configuration beats code.
+   Propose a new JavaScript-backed custom control only when standard controls or an existing extensible control cannot meet the requirement; explain the gap. Native hierarchy controls and XDS policies are not subject to that last-resort rule.
 3. For the gap, find the extension points: the standard elements and methods (`xpp_read_object`, `xpp_find_references`, `xpp_get_form_layout`), and how standard solves similar cases.
 
 ## Output

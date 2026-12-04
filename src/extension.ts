@@ -214,6 +214,24 @@ export function activate(context: vscode.ExtensionContext): void {
             ElementDesigner.open(designers, element.objectType, element.objectName);
         }
     });
+    const resourceScheme = 'xpp-resource';
+    const resourceContent = async (objectName: string) => {
+        const result = await server.bridge<{ success: boolean; message?: string; filePath?: string; content?: string; editable?: boolean }>(
+            'read_resource_content', { objectName });
+        if (!result.success || !result.filePath || result.content === undefined) throw new Error(result.message ?? 'Resource content is unavailable.');
+        return result;
+    };
+    context.subscriptions.push(vscode.workspace.registerTextDocumentContentProvider(resourceScheme, {
+        async provideTextDocumentContent(uri) { return (await resourceContent(uri.query)).content!; },
+    }));
+    command('xpp.openResourceContent', async (arg?: string | ElementRef | vscode.Uri, name?: string) => {
+        const element = elementFromArg(arg, name);
+        if (!element || element.objectType !== 'AxResource') throw new Error('Select a resource in Application Explorer or the project.');
+        const result = await resourceContent(element.objectName);
+        const uri = result.editable ? vscode.Uri.file(result.filePath!)
+            : vscode.Uri.from({ scheme: resourceScheme, path: '/' + path.basename(result.filePath!), query: element.objectName });
+        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    });
     command('xpp.openDesignerToSide', async (arg?: ElementRef) => {
         const element = elementOf(arg);
         if (element?.objectType === 'AxClass') {

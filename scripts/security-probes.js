@@ -150,13 +150,20 @@ const markup = '<?xml version="1.0"?>';
     verdict('D44', 'xpp_measure_image reads images only', /must be a PNG/i.test(t.text), t.text);
     t = await tool('xpp_measure_image', { imagePath: '\\\\127.0.0.1\\c$\\Windows\\Web\\Screen\\img100.png' });
     verdict('D45', 'xpp_measure_image refuses network paths', /network path/i.test(t.text), t.text);
-    const existingPdf = path.join(require('os').tmpdir(), 'xvs-dast-existing.pdf');
+    const pdfFolder = fs.mkdtempSync(path.join(require('os').tmpdir(), 'xvs-dast-'));
+    const existingPdf = path.join(pdfFolder, 'existing.pdf');
     fs.writeFileSync(existingPdf, 'keep');
     r = await bridge('render_report', { reportName: 'Cheque_US', pdfPath: existingPdf });
     verdict('D46', 'render_report does not overwrite an existing file unasked', !ok(r) && fs.readFileSync(existingPdf, 'utf8') === 'keep', msgOf(r));
     fs.rmSync(existingPdf, { force: true });
+    fs.rmdirSync(pdfFolder);
     r = await bridge('render_report', { reportName: 'Cheque_US', pdfPath: '\\\\127.0.0.1\\c$\\xvs.pdf' });
     verdict('D47', 'render_report refuses a network PDF path', !ok(r) && /network path/i.test(msgOf(r)), msgOf(r));
+    const oversizedResource = 'x'.repeat(1024 * 1024 + 1);
+    r = await bridge('write_resource_content', { objectType: 'AxResource', objectName: 'ProjBudgetBalancesCostViewJS', content: oversizedResource });
+    verdict('D48', 'resource writes refuse standard objects', guarded(r), msgOf(r));
+    r = await bridge('write_resource_content', { objectType: 'AxResource', objectName: 'ProjBudgetBalancesCostViewJS', content: oversizedResource, checkOnly: true });
+    verdict('D49', 'checkOnly cannot bypass resource write authorization', !ok(r) && /does not support checkOnly/i.test(msgOf(r)), msgOf(r));
 
     // Agent tools: SQL injection, regex time-outs, URL allow-list.
     t = await tool('xpp_find_references', { objectType: 'AxTable', objectName: "CustTable' OR 1=1 --" });

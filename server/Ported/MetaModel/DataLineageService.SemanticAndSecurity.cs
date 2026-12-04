@@ -588,7 +588,9 @@ namespace XppVsCode.Server.MetaModel
                     || targetTableSet.Contains(x.PrimaryTable) || x.ConstrainedTables.Any(targetTableSet.Contains)).ToList();
                 foreach (var x in xds.Take(10))
                     spec.XdsNotes.Add("XDS policy " + x.Name + " (primary table " + x.PrimaryTable + ", query " + x.Query + ", context " + x.ContextType
-                        + (x.UsesMyTempTable ? ", uses a My* TempDB table: materialize it as a bridge table in Fabric" : "") + ") is not translated.");
+                        + (x.UsesMyTempTable ? ", query or primary table starts with My*: inspect its implementation" : "") + ") is not translated.");
+                if (xds.Count > 10)
+                    spec.XdsNotes.Add((xds.Count - 10) + " additional matching XDS policies are listed in the role summary; none are translated.");
                 specs.Add(spec);
 
                 roleSummaries.Add(new Dictionary<string, object>
@@ -605,6 +607,8 @@ namespace XppVsCode.Server.MetaModel
                         ["primaryTable"] = x.PrimaryTable,
                         ["query"] = x.Query,
                         ["contextType"] = x.ContextType,
+                        ["contextString"] = x.ContextString,
+                        ["operation"] = x.Operation,
                         ["roleName"] = x.RoleName,
                         ["usesMyTempTable"] = x.UsesMyTempTable,
                         ["constrainedTables"] = x.ConstrainedTables,
@@ -855,9 +859,9 @@ namespace XppVsCode.Server.MetaModel
 
         // ── XDS policies and role privileges ──
 
-        private sealed class SecurityPolicyInfo
+        internal sealed class SecurityPolicyInfo
         {
-            public string Name, PrimaryTable, Query, RoleName, ContextType;
+            public string Name, PrimaryTable, Query, RoleName, ContextType, ContextString, Operation;
             public bool UsesMyTempTable;
             public List<string> ConstrainedTables = new List<string>();
         }
@@ -876,30 +880,35 @@ namespace XppVsCode.Server.MetaModel
                     {
                         var root = XDocument.Load(file).Root;
                         if (root == null) continue;
-                        string Val(string el) => root.Elements().FirstOrDefault(e => e.Name.LocalName == el)?.Value?.Trim() ?? "";
-                        if (string.Equals(Val("Enabled"), "No", StringComparison.OrdinalIgnoreCase)) continue;
-                        var info = new SecurityPolicyInfo
-                        {
-                            Name = name,
-                            PrimaryTable = Val("PrimaryTable"),
-                            Query = Val("Query"),
-                            RoleName = Val("RoleName"),
-                            ContextType = Val("ContextType"),
-                        };
-                        // Standard XDS policies built on TempDB tables name them My* (MyLegalEntities, MyCustomers).
-                        info.UsesMyTempTable = info.Query.StartsWith("My", StringComparison.Ordinal) || info.PrimaryTable.StartsWith("My", StringComparison.Ordinal);
-                        foreach (var ct in root.Descendants().Where(e => e.Name.LocalName == "AxSecurityPolicyConstrainedTable"))
-                        {
-                            string ctName = ct.Elements().FirstOrDefault(e => e.Name.LocalName == "Name")?.Value?.Trim();
-                            if (!string.IsNullOrEmpty(ctName)) info.ConstrainedTables.Add(ctName);
-                        }
-                        result.Add(info);
+                        var info = ParseSecurityPolicy(root, name);
+                        if (info != null) result.Add(info);
                     }
                     catch (System.Xml.XmlException) { }
                     catch (IOException) { }
                 }
             }
             return result;
+        }
+
+        internal static SecurityPolicyInfo ParseSecurityPolicy(XElement root, string name)
+        {
+            string Val(string el) => root.Elements().FirstOrDefault(e => e.Name.LocalName == el)?.Value?.Trim() ?? "";
+            if (string.Equals(Val("Enabled"), "No", StringComparison.OrdinalIgnoreCase)) return null;
+            var info = new SecurityPolicyInfo
+            {
+                Name = name, PrimaryTable = Val("PrimaryTable"), Query = Val("Query"),
+                RoleName = Val("RoleName"), ContextType = Val("ContextType"),
+                ContextString = Val("ContextString"), Operation = Val("Operation"),
+            };
+            info.UsesMyTempTable = info.Query.StartsWith("My", StringComparison.Ordinal) || info.PrimaryTable.StartsWith("My", StringComparison.Ordinal);
+            foreach (var ct in root.Descendants().Where(e => e.Name.LocalName == "AxSecurityPolicyConstrainedEntity"
+                || e.Name.LocalName == "AxSecurityPolicyConstrainedTable" || e.Name.LocalName == "AxSecurityPolicyConstrainedExpression"))
+            {
+                string ctName = ct.Elements().FirstOrDefault(e => e.Name.LocalName == "Name")?.Value?.Trim();
+                if (!string.IsNullOrEmpty(ctName) && !info.ConstrainedTables.Contains(ctName, StringComparer.OrdinalIgnoreCase))
+                    info.ConstrainedTables.Add(ctName);
+            }
+            return info;
         }
 
         private static List<SecurityAnalysis.Privilege> CollectRolePrivileges(SecurityAnalysis.Index idx, string roleName)
