@@ -2,6 +2,17 @@
 
 Release notes of F&O Studio for VS Code. They are generated from the "What's new" sections of [docs/FEATURES.md](https://github.com/nazmolla/xpp-vscode/blob/HEAD/docs/FEATURES.md); edit them there.
 
+## 0.20
+
+### 0.20.0
+
+**Extensible data security (XDS) policies, typed custom controls and native tree previews.**
+- **XDS policies (`AxSecurityPolicy`):** create and update them with `xpp_create_object` / `xpp_update_object` or **New Element**, through the metadata API. The primary table, query, role and every constrained table's relation are checked before anything is saved; constrained tables and expressions keep their concrete type, nested up to four levels. New Element creates a policy disabled. Review the policy and test effective access in a non-production environment before you enable or deploy it.
+- **Custom controls:** form controls of type Custom take typed extension properties (`extensionPropertyTypes`, a `CompilerBaseType` per property) and extension components (`extensionComponents`), and `xpp_get_form_layout` shows each custom control's extension and properties. A new JavaScript-backed control is a last resort; its HTML, JavaScript and CSS resources are created manually by the developer, and the agents describe what they must contain instead of writing them.
+- **Form preview:** native tree controls show a sample hierarchy (not live data) instead of a grid, and custom controls are labelled with their extension. Scripts are never run in the preview.
+- **BI security drafts** list matching XDS policies with nested constrained entities, context and operation; they are still listed for review, not translated.
+- **Export Project** takes a resource's content from the path its descriptor names, and reports a missing or unsafe path instead of leaving the file out.
+
 ## 0.19
 
 ### 0.19.1
