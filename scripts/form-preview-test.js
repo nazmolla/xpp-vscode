@@ -51,6 +51,8 @@ const form = {
                             field('Chars', 'Chars', { displayLength: 40 }),
                             field('Notes', 'Notes', { multiLine: true, displayHeight: 5 }),
                         ]),
+                        n('Tree', 'ExampleTree'),
+                        n('Custom', 'ExampleHierarchy', { extension: 'HierarchyViewer' }),
                     ]),
                     n('TabPage', 'Second', { label: 'Second' }, [field('H', 'H', { fastTabSummary: true })]),
                 ]),
@@ -113,6 +115,11 @@ const afterClose = () => new Promise(r => setTimeout(r, 20));
     check('Manual Width is pixels', () => Math.round(rect(byName('Wide')).width) === 400);
     check('DisplayLength widens the field', () => rect(byName('Chars')).width > rect(byName('B')).width + 100);
     check('multi-line text is DisplayHeight lines high', () => rect(byName('Notes').querySelector('.input')).height >= 100);
+    check('native tree shows a sample hierarchy, not a grid', () => {
+        const tree = byName('ExampleTree');
+        return !!tree && /not live data/.test(tree.textContent) && tree.querySelectorAll('li').length === 3 && !tree.querySelector('table');
+    });
+    check('custom control placeholder identifies its extension', () => /HierarchyViewer/.test(byName('ExampleHierarchy').textContent));
     check('selecting a control in the tree opens its closed fast tab', () => { preview.select('H'); return !!byName('H') && byName('Second').classList.contains('open'); });
     check('selecting a grid control returns to the list', () => { preview.select('Name'); return !!byName('Grid'); });
     document.getElementById('results').textContent = results.join('\\n');

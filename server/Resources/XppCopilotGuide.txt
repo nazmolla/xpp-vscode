@@ -356,6 +356,15 @@ standard code already does the same thing, and reuse it, extend it, or copy and 
      event handlers, metadata extensions) > COPY AND ADAPT (only when the logic is private/internal or
      not extensible; keep the copy minimal and say where it came from in a comment).
   4. Never invent a framework pattern that standard code already implements differently.
+  For a new JavaScript-backed custom control, first establish that standard controls or an existing
+  extensible control cannot meet the requirement and explain the gap. Native hierarchy controls and
+  XDS policies are not subject to this last-resort rule.
+  The developer builds the control chain and creates its HTML, JavaScript and CSS resources (AxResource)
+  manually; the tools don't create resources or write their content. You may create the X++ build and
+  runtime classes and the form control metadata (controlType Custom with extension, extensionProperties,
+  extensionPropertyTypes, extensionComponents), and describe what each resource must contain.
+  XDS policies use AxSecurityPolicy with PrimaryTable, Query, ContextType and a context string or role.
+  Constrained tables and expressions need their concrete $type. Test effective access before deployment.
 
 Research strategy — adapt to the task type:
   a. Read objects the user mentions by calling xpp_read_object with their file path.

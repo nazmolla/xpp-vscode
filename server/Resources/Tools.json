@@ -26,6 +26,7 @@
               "AxSecurityPrivilege",
               "AxSecurityDuty",
               "AxSecurityRole",
+              "AxSecurityPolicy",
               "AxService",
               "AxServiceGroup",
               "AxConfigurationKey",
@@ -333,7 +334,16 @@
                 },
                 "extensionProperties": {
                   "type": "object",
-                  "description": "controlType Custom only: String properties of the control extension, e.g. {\"targetControlName\":\"Grid\", \"defaultColumnName\":\"Grid_Name\", \"placeholderText\":\"\"} for a quick filter."
+                  "description": "controlType Custom only: extension property values, e.g. {\"targetControlName\":\"Grid\"}. Types default to String."
+                },
+                "extensionPropertyTypes": {
+                  "type": "object",
+                  "description": "Optional CompilerBaseType for each extension property, e.g. {\"pageSize\":\"Int32\"}; unspecified properties use String."
+                },
+                "extensionComponents": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "description": "Optional names of custom control extension components."
                 },
                 "controls": {
                   "type": "array",
@@ -889,7 +899,7 @@
             "items": {
               "type": "object"
             },
-            "description": "AxFormExtension only: controls to add — same shape as in xpp_create_object (name, controlType, parent, position end|begin|after, previousSibling, dataSource, dataField, dataGroup, label, properties, extension, extensionProperties, controls). Call xpp_get_form_layout first."
+            "description": "AxFormExtension only: controls to add — same shape as in xpp_create_object (name, controlType, parent, position end|begin|after, previousSibling, dataSource, dataField, dataGroup, label, properties, extension, extensionProperties, extensionPropertyTypes, extensionComponents, controls). Call xpp_get_form_layout first."
           },
           "controlModifications": {
             "type": "array",

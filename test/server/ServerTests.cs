@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Runtime.Remoting.Messaging;
 using System.Runtime.Remoting.Proxies;
@@ -15,6 +16,32 @@ using Xunit;
 
 namespace XppVsCode.Server.Tests
 {
+    public class ResourceExportTests
+    {
+        [Fact]
+        public void ResolvesDescriptorContentAndRejectsTraversalAndWrongFilename()
+        {
+            string root = Path.Combine(Path.GetTempPath(), "xpp-resource-test-" + Guid.NewGuid().ToString("N"));
+            string model = Path.Combine(root, "XvsModel");
+            string folder = Path.Combine(model, "AxResource", "ResourceContent", "Scripts");
+            Directory.CreateDirectory(folder);
+            try
+            {
+                string content = Path.Combine(folder, "XvsControl.js");
+                File.WriteAllText(content, "example");
+                Assert.Equal(content, ProjectPackageService.ResourceContentPath(model, "XvsDescriptor", "XvsControl.js",
+                    "XvsPackage/XvsModel/AxResource/ResourceContent/Scripts/XvsControl.js"));
+                Assert.Throws<InvalidDataException>(() => ProjectPackageService.ResourceContentPath(model, "XvsDescriptor", "XvsControl.js",
+                    "XvsModel/AxResource/ResourceContent/../Scripts/XvsControl.js"));
+                Assert.Throws<InvalidDataException>(() => ProjectPackageService.ResourceContentPath(model, "XvsDescriptor", "Other.js",
+                    "XvsModel/AxResource/ResourceContent/Scripts/XvsControl.js"));
+                Assert.Throws<FileNotFoundException>(() => ProjectPackageService.ResourceContentPath(model, "XvsDescriptor", "Missing.js",
+                    "XvsModel/AxResource/ResourceContent/Scripts/Missing.js"));
+            }
+            finally { Directory.Delete(root, true); }
+        }
+    }
+
     public class JsonEscapingTests
     {
         [Theory]
@@ -273,6 +300,63 @@ namespace XppVsCode.Server.Tests
             Assert.Equal("targetControlName", property.GetType().GetProperty("Name").GetValue(property));
             Assert.Equal("String", property.GetType().GetProperty("Type").GetValue(property).ToString());
         }
+
+        [Fact]
+        public void CustomControlPreservesPropertyTypesAndComponents()
+        {
+            var dto = new FormControlDto
+            {
+                Name = "XvsControl", ControlType = "Custom", Extension = "XvsControl",
+                ExtensionProperties = new Dictionary<string, string> { { "pageSize", "10" } },
+                ExtensionPropertyTypes = new Dictionary<string, string> { { "pageSize", "Int32" } },
+                ExtensionComponents = new List<string> { "XvsComponent" }
+            };
+            object control = typeof(MetaModelBridge).GetMethod("BuildFormControl", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, new object[] { dto });
+            object extension = control.GetType().GetProperty("FormControlExtension").GetValue(control);
+            object property = ((IEnumerable)extension.GetType().GetProperty("ExtensionProperties").GetValue(extension)).Cast<object>().Single();
+            Assert.Equal("Int32", property.GetType().GetProperty("Type").GetValue(property).ToString());
+            Assert.Equal("10", property.GetType().GetProperty("Value").GetValue(property));
+            object component = ((IEnumerable)extension.GetType().GetProperty("ExtensionComponents").GetValue(extension)).Cast<object>().Single();
+            Assert.Equal("XvsComponent", component.GetType().GetProperty("Name").GetValue(component));
+
+            dto.ExtensionPropertyTypes["missing"] = "NotAType";
+            var errors = new List<string>();
+            typeof(MetaModelBridge).GetMethod("ValidateExtensionSettings", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, new object[] { dto, errors });
+            Assert.Contains(errors, e => e.Contains("not present"));
+            Assert.Contains(errors, e => e.Contains("invalid extension property type"));
+        }
+
+        [Fact]
+        public void XdsPolicyPreservesPolymorphicEntitiesAndRejectsInvalidMetadata()
+        {
+            Type policyType = Type.GetType("Microsoft.Dynamics.AX.Metadata.MetaModel.AxSecurityPolicy, Microsoft.Dynamics.AX.Metadata", throwOnError: true);
+            object NewPolicy()
+            {
+                var p = Activator.CreateInstance(policyType);
+                policyType.GetProperty("Name").SetValue(p, "XvsPolicy");
+                return p;
+            }
+            var apply = typeof(MetaModelBridge).GetMethod("ApplySecurityPolicyRequest", BindingFlags.NonPublic | BindingFlags.Static);
+            var graph = typeof(MetaModelBridge).GetMethod("BuildFullGraphJson", BindingFlags.NonPublic | BindingFlags.Static);
+            var request = new UpdateObjectRequest
+            {
+                ObjectType = "AxSecurityPolicy", ObjectName = "XvsPolicy",
+                TypedMetadataJson = @"{""PrimaryTable"":""XvsPrimary"",""Query"":""XvsQuery"",""ContextType"":""RoleName"",""RoleName"":""XvsRole"",
+                    ""Operation"":""Select"",""ConstrainedTables"":[{""$type"":""AxSecurityPolicyConstrainedExpression"",""Name"":""XvsParent"",""Value"":""XvsParent.Id == XvsPrimary.Id"",
+                    ""ConstrainedTables"":[{""$type"":""AxSecurityPolicyConstrainedTable"",""Name"":""XvsChild"",""TableRelation"":""XvsRelation""}]}]}"
+            };
+            object policy = NewPolicy();
+            Assert.Null(apply.Invoke(null, new[] { policy, request }));
+            string json = (string)graph.Invoke(null, new[] { policy });
+            Assert.Contains("AxSecurityPolicyConstrainedExpression", json);
+            Assert.Contains("AxSecurityPolicyConstrainedTable", json);
+            Assert.Contains("XvsRelation", json);
+
+            request.TypedMetadataJson = @"{""PrimaryTable"":""XvsPrimary"",""Query"":""XvsQuery"",""ContextType"":""RoleName"",""RoleName"":""XvsRole"",""Operation"":""NoSuchOperation""}";
+            Assert.Contains("not applied", (string)apply.Invoke(null, new[] { NewPolicy(), request }));
+            request.TypedMetadataJson = @"{""PrimaryTable"":""XvsPrimary"",""Query"":""XvsQuery"",""ContextType"":""RoleName"",""RoleName"":""XvsRole"",""ConstrainedTables"":[{""Name"":""XvsChild""}]}";
+            Assert.Contains("needs $type", (string)apply.Invoke(null, new[] { NewPolicy(), request }));
+        }
     }
 
     public class WritePolicyTests
@@ -329,7 +413,7 @@ namespace XppVsCode.Server.Tests
         [InlineData("drop_on_node")]
         [InlineData("drop_on_property")]
         [InlineData("set_element_method")]
-        public void EditActionsOnStandardObjectsAreRefused(string action)
+       public void EditActionsOnStandardObjectsAreRefused(string action)
         {
             var (server, _) = Create();
             string result = server.Dispatch(action, "{\"objectType\":\"AxClass\",\"objectName\":\"Std\"}");
@@ -803,7 +887,7 @@ namespace XppVsCode.Server.Tests
         {
             "AxClass", "AxTable", "AxForm", "AxEdt", "AxEnum", "AxView", "AxQuery", "AxDataEntityView", "AxMenu", "AxTableExtension", "AxEnumExtension",
             "AxEdtExtension", "AxFormExtension", "AxSecurityPrivilege", "AxSecurityDuty", "AxSecurityRole", "AxSecurityDutyExtension",
-            "AxSecurityRoleExtension", "AxDataEntityViewExtension", "AxMenuExtension", "AxCompositeDataEntityView",
+            "AxSecurityRoleExtension", "AxDataEntityViewExtension", "AxMenuExtension", "AxCompositeDataEntityView", "AxSecurityPolicy",
         };
 
         [Fact]
@@ -813,7 +897,7 @@ namespace XppVsCode.Server.Tests
             "AxDataEntityView", "AxSecurityPrivilege", "AxSecurityDuty", "AxSecurityRole", "AxService", "AxServiceGroup", "AxMenu", "AxTile",
             "AxConfigurationKey", "AxTableExtension", "AxEnumExtension", "AxEdtExtension", "AxFormExtension", "AxSecurityDutyExtension",
             "AxSecurityRoleExtension", "AxDataEntityViewExtension", "AxLabelFile", "AxMenuExtension", "AxCompositeDataEntityView",
-            "AxWorkflowCategory", "AxWorkflowApproval", "AxWorkflowTemplate", "AxReport",
+            "AxWorkflowCategory", "AxWorkflowApproval", "AxWorkflowTemplate", "AxReport", "AxSecurityPolicy",
         }.OrderBy(n => n, StringComparer.Ordinal), With("create"));
 
         [Fact]
@@ -821,7 +905,7 @@ namespace XppVsCode.Server.Tests
 
         [Fact]
         public void CreateRunsUpdateForAllButMenuExtensions() =>
-            Assert.Equal(Updatable.Where(n => n != "AxMenuExtension").OrderBy(n => n, StringComparer.Ordinal), With("updateAfterCreate"));
+            Assert.Equal(Updatable.Where(n => n != "AxMenuExtension" && n != "AxSecurityPolicy").OrderBy(n => n, StringComparer.Ordinal), With("updateAfterCreate"));
 
         [Fact]
         public void TypesWithTheirOwnRead() => Assert.Equal(new[]

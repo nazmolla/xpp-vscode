@@ -221,7 +221,8 @@ window.XppFormPreview = function (options) {
             return page;
         }
         if (t === 'Group') return renderGroup(node, depth);
-        if (t === 'Grid' || t === 'ListView' || t === 'Tree') return renderGrid(node);
+        if (t === 'Tree') return renderTree(node);
+        if (t === 'Grid' || t === 'ListView') return renderGrid(node);
         if (t === 'ActionPane') return renderActionPane(node);
         if (t === 'ButtonGroup' || t === 'ActionPaneTab') {
             const group = decorate(el('div', 'button-row'), node);
@@ -235,10 +236,11 @@ window.XppFormPreview = function (options) {
             return button;
         }
         if (t === 'StaticText') return decorate(el('div', 'static-text', node.label || ''), node);
-        if (t === 'Custom' && /quickfilter/i.test(node.name)) return renderQuickFilter(node);
+        if (t === 'Custom' && (/quickfilter/i.test(node.extension || '') || /quickfilter/i.test(node.name))) return renderQuickFilter(node);
         if (InputTypes.has(t)) return fieldControl(node, true);
         const other = decorate(el('div', 'other'), node);
-        other.append(el('span', 'type', t), el('span', null, ' ' + caption(node)));
+        other.append(el('span', 'type', node.extension || t), el('span', null, ' ' + caption(node)));
+        if (node.extension) other.append(el('span', 'muted', ' (custom control placeholder; not executed)'));
         renderChildren(other, node, depth);
         return other;
     }
@@ -618,6 +620,20 @@ window.XppFormPreview = function (options) {
             e.style.height = `${node.height}px`;
             e.style.overflow = 'hidden';
         }
+    }
+
+    function renderTree(node) {
+        const tree = decorate(el('div', 'tree-preview'), node);
+        tree.append(el('div', 'muted', 'Sample tree (not live data)'));
+        const list = el('ul');
+        const root = el('li', null, '▾ Sample parent');
+        const children = el('ul');
+        children.append(el('li', null, 'Sample child'), el('li', null, 'Sample child'));
+        root.append(children);
+        list.append(root);
+        tree.append(list);
+        applySize(tree, node);
+        return tree;
     }
 
     function renderGrid(node) {

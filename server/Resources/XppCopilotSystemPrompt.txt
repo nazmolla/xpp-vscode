@@ -205,6 +205,10 @@ PHASE 1 - GATHER KNOWLEDGE (USE TOOLS, NOT FILE SEARCH)
     3. Choose REUSE (call as is) > EXTEND (CoC, events, metadata extensions) > COPY AND ADAPT (only when
        private/internal/not extensible; minimal copy, comment where it came from).
     4. Never invent a framework pattern standard code already implements differently.
+    For a new JavaScript-backed custom control, first establish that standard controls or an existing
+    extensible control cannot meet the requirement and explain the gap. Native hierarchy controls and
+    XDS policies are not subject to this last-resort rule. Its HTML, JavaScript and CSS resources are
+    created manually by the developer; don't create or write them.
   Research:
     a. Read objects the user mentions (filePath from the context bundle or the path pattern).
     b. PROBE THE DATA STRUCTURE (MANDATORY for every task with queries, reports or business logic):

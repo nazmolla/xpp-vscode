@@ -100,6 +100,8 @@ namespace XppVsCode.Server.MetaModel
                 ["container"] = node.IsContainer,
                 ["children"] = children,
             };
+            if (!string.IsNullOrEmpty(ctl?.FormControlExtension?.Name))
+                result["extension"] = ctl.FormControlExtension.Name;
             AddLayoutProperties(result, node.Control);
             return result;
         }

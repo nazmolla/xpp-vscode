@@ -1799,6 +1799,8 @@ namespace XppVsCode.Server.MetaModel
                     Properties = ExtractJsonObject(obj, "properties"),
                     Extension = ExtractJsonString(obj, "extension"),
                     ExtensionProperties = ExtractJsonObject(obj, "extensionProperties"),
+                    ExtensionPropertyTypes = ExtractJsonObject(obj, "extensionPropertyTypes"),
+                    ExtensionComponents = ExtractJsonStringArray(obj, "extensionComponents")?.ToList(),
                     Controls = ParseFormControls(obj, "controls") ?? new System.Collections.Generic.List<FormControlDto>()
                 });
             }

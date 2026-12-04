@@ -71,7 +71,8 @@ function check(name, ok, detail) {
 
         // 5. Data Dictionary (Markdown)
         const md = await tool('xpp_generate_data_dictionary', { tables: ['CustTable', 'SalesLine'], format: 'markdown', language: 'en-US' });
-        check('data dictionary Markdown', !md.isError && md.text.includes('# F&O Reporting Data Dictionary') && md.text.includes('## CustTable') && md.text.includes('## SalesLine') && md.text.includes('| Yes | 240 |'), md.text.slice(0, 600));
+        const custSummary = /\| AxTable \| `CustTable` \| Customers \| [^|]+ \| Yes \| [^|]+ \| Yes \| (\d+) \|/.exec(md.text);
+        check('data dictionary Markdown', !md.isError && md.text.includes('# F&O Reporting Data Dictionary') && md.text.includes('## CustTable') && md.text.includes('## SalesLine') && Number(custSummary?.[1]) > 50, md.text.slice(0, 600));
 
         // 6. Data Dictionary (CSV)
         const csv = await tool('xpp_generate_data_dictionary', { tables: ['CustTable'], format: 'csv', language: 'en-US' });

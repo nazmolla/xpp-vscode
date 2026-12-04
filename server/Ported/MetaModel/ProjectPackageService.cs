@@ -225,11 +225,37 @@ namespace XppVsCode.Server.MetaModel
             }
             else if (objectType == "AxResource")
             {
-                string folder = Path.Combine(modelFolder, "AxResource", "ResourceContent");
-                if (Directory.Exists(folder))
-                    foreach (string f in Directory.EnumerateFiles(folder, objectName + ".*"))
-                        yield return f;
+                string descriptor = Path.Combine(modelFolder, "AxResource", objectName + ".xml");
+                var root = XDocument.Load(descriptor).Root;
+                if (root == null) throw new InvalidDataException("Resource descriptor is empty: " + objectName);
+                string Val(string name) => root.Elements().FirstOrDefault(e => e.Name.LocalName == name)?.Value?.Trim();
+                string content = ResourceContentPath(modelFolder, objectName, Val("FileName"), Val("RelativeUriInModelStore"));
+                yield return content;
             }
+        }
+
+        internal static string ResourceContentPath(string modelFolder, string objectName, string fileName, string relativeUri)
+        {
+            string[] parts = (relativeUri ?? "").Split(new[] { '/', '\\' }, StringSplitOptions.None);
+            int marker = Array.FindIndex(parts, p => string.Equals(p, "AxResource", StringComparison.OrdinalIgnoreCase));
+            string model = Path.GetFileName(Path.GetFullPath(modelFolder).TrimEnd('\\'));
+            if (marker < 1 || marker + 2 >= parts.Length
+                || !string.Equals(parts[marker - 1], model, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(parts[marker + 1], "ResourceContent", StringComparison.OrdinalIgnoreCase)
+                || string.IsNullOrEmpty(fileName)
+                || !string.Equals(parts[parts.Length - 1], fileName, StringComparison.OrdinalIgnoreCase)
+                || parts.Any(p => string.IsNullOrEmpty(p) || p == "." || p == ".." || p.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0))
+                throw new InvalidDataException("Invalid content path in resource descriptor " + objectName + ".");
+            string path = Path.Combine(new[] { modelFolder, "AxResource", "ResourceContent" }.Concat(parts.Skip(marker + 2)).ToArray());
+            string current = modelFolder;
+            foreach (string part in RelativePath(path, modelFolder).Split('\\'))
+            {
+                current = Path.Combine(current, part);
+                if ((File.Exists(current) || Directory.Exists(current)) && (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidDataException("Resource content cannot pass through a symbolic link or junction: " + objectName);
+            }
+            if (!File.Exists(path)) throw new FileNotFoundException("Resource content is missing for " + objectName + ".", path);
+            return path;
         }
 
         private static string RelativePath(string file, string root)

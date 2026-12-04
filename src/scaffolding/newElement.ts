@@ -37,6 +37,7 @@ const Kinds: Kind[] = [
     { group: 'Security', objectType: 'AxSecurityPrivilege', detail: 'grants menu items and data entities' },
     { group: 'Security', objectType: 'AxSecurityDuty', detail: 'groups privileges' },
     { group: 'Security', objectType: 'AxSecurityRole', detail: 'groups duties' },
+    { group: 'Security', objectType: 'AxSecurityPolicy', detail: 'disabled extensible data security policy' },
     { group: 'Security', objectType: 'AxSecurityDutyExtension', detail: 'add privileges to a standard duty' },
     { group: 'Security', objectType: 'AxSecurityRoleExtension', detail: 'add duties to a standard role' },
     { group: 'Configuration and services', objectType: 'AxConfigurationKey', detail: 'switches a feature on or off' },
@@ -97,6 +98,15 @@ export async function newElement(context: vscode.ExtensionContext, server: XppSe
             return;
         }
         body.properties = { EdtType: edtType };
+    } else if (kind.objectType === 'AxSecurityPolicy') {
+        const table = await pickElement(server, `New security policy ${name}: primary table`, ['AxTable']);
+        if (!table) return;
+        const query = await pickElement(server, `New security policy ${name}: query`, ['AxQuery']);
+        if (!query) return;
+        const contextString = await vscode.window.showInputBox({ title: `New security policy ${name}: context string`, ignoreFocusOut: true });
+        if (!contextString?.trim()) return;
+        body.properties = { PrimaryTable: table.objectName, Query: query.objectName, ContextType: 'ContextString',
+            ContextString: contextString.trim(), Enabled: 'No', Operation: 'AllOperations' };
     }
     const result = await server.bridge('create_object', { objectType: kind.objectType, objectName: name, modelName: model, ...body });
     if (!result.success) {
