@@ -10,6 +10,7 @@ using Microsoft.Dynamics.AX.Metadata.Core.Collections;
 using Microsoft.Dynamics.AX.Metadata.Core.MetaModel;
 using Microsoft.Dynamics.AX.Metadata.Providers;
 using Microsoft.Dynamics.AX.Metadata.Service;
+using XppVsCode.Server.ElementTypes;
 using XppVsCode.Server.Host;
 
 namespace XppVsCode.Server.MetaModel
@@ -239,7 +240,14 @@ namespace XppVsCode.Server.MetaModel
 
             try
             {
-                Type metadataType = ResolveMetadataType(objectType);
+                var provider = SchemaProvider ?? (SchemaProvider = new MetadataSchemaProvider());
+                string trimmedType = objectType.Trim();
+                Type metadataType = provider.ResolveMetadataType(trimmedType) ?? ResolveMetadataType(trimmedType);
+                if (metadataType == null && trimmedType.StartsWith("AxTableStateMachine", StringComparison.OrdinalIgnoreCase))
+                {
+                    string stateMachineType = "Ax" + trimmedType.Substring("AxTable".Length);
+                    metadataType = provider.ResolveMetadataType(stateMachineType);
+                }
                 if (metadataType == null)
                 {
                     return new ObjectTypeSchemaResult
@@ -250,24 +258,18 @@ namespace XppVsCode.Server.MetaModel
                     };
                 }
 
-                var visited = new HashSet<Type>();
-                object schema = BuildTypeSchema(metadataType, 0, visited);
-
-                var serializer = new JavaScriptSerializer
-                {
-                    MaxJsonLength = int.MaxValue,
-                    RecursionLimit = 64
-                };
+                var doc = provider.GetTypeSchema(metadataType);
+                string schemaJson = SerializeSchemaWithWriteContract(doc, trimmedType, provider);
 
                 return new ObjectTypeSchemaResult
                 {
                     Success = true,
                     ObjectType = objectType,
-                    SchemaJson = serializer.Serialize(schema),
+                    SchemaJson = schemaJson,
                     Message = "Schema generated for " + metadataType.Name
                         + (metadataType == typeof(AxEdt)
                             ? ". AxEdt is abstract: create EDTs with properties.EdtType = String, Int, Int64, Real, Enum, Date, UtcDateTime, Time, Guid or Container "
-                              + "(or Extends = a parent EDT, whose kind is used). Kind-specific properties (StringSize, EnumType, NoOfDecimals, ...): request the schema of AxEdtString, AxEdtEnum, AxEdtReal, ..."
+                              + "(or Extends = a parent EDT, whose kind is used). Kind-specific properties (StringSize, EnumType, NoOfDecimals, ...) are included in $defs / oneOf."
                             : "")
                 };
             }
@@ -280,6 +282,84 @@ namespace XppVsCode.Server.MetaModel
                     Message = "Schema generation failed: " + Cause(ex)
                 };
             }
+        }
+
+        private string SerializeSchemaWithWriteContract(
+            TypeSchemaDocument doc,
+            string requestedObjectType,
+            IMetadataSchemaProvider provider)
+        {
+            var rootJson = doc.ToJsonObject();
+            StripNonInputProperties(rootJson, doc.Root);
+            if (rootJson.TryGetValue("$defs", out object defsObj) && defsObj is Dictionary<string, object> defsDict)
+            {
+                foreach (var kv in doc.Defs)
+                {
+                    if (defsDict.TryGetValue(kv.Key, out object defEntry) && defEntry is Dictionary<string, object> defJson)
+                        StripNonInputProperties(defJson, kv.Value);
+                }
+            }
+
+            var registry = ElementRegistry ?? (ElementRegistry = new ElementTypeRegistry());
+            if (registry.TryGetProviderMapping(requestedObjectType, out var mapping) && mapping != null)
+            {
+                try
+                {
+                    var contract = provider.GetWriteContract(mapping.CanonicalObjectType);
+                    if (contract != null)
+                        rootJson["writeContract"] = BuildWriteContractJson(contract, mapping);
+                }
+                catch (Exception ex)
+                {
+                    LogIgnored("GetWriteContract for " + requestedObjectType, ex);
+                }
+            }
+
+            var serializer = new JavaScriptSerializer
+            {
+                MaxJsonLength = int.MaxValue,
+                RecursionLimit = 256,
+            };
+            return serializer.Serialize(rootJson);
+        }
+
+        private static Dictionary<string, object> BuildWriteContractJson(
+            WriteContractSchema contract,
+            ProviderPropertyMapping mapping)
+        {
+            var rootProps = contract.TypedMetadataSchema?.Root?.Properties;
+            var aliasMap = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            if (contract.AliasedScalarProperties != null)
+            {
+                foreach (var kv in contract.AliasedScalarProperties)
+                {
+                    if (kv.Value == null) continue;
+                    bool sameNameOnRoot = rootProps != null
+                        && rootProps.ContainsKey(kv.Key)
+                        && string.Equals(kv.Key, kv.Value.Name, StringComparison.OrdinalIgnoreCase);
+                    if (sameNameOnRoot) continue;
+
+                    string targetType = kv.Value.PropertyInfo?.DeclaringType?.Name
+                        ?? kv.Value.PropertyInfo?.ReflectedType?.Name;
+                    if (!string.IsNullOrEmpty(targetType))
+                        aliasMap[kv.Key] = targetType;
+                }
+            }
+
+            var wc = new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                ["canonicalObjectType"] = mapping.CanonicalObjectType,
+                ["isExtension"] = contract.IsExtension,
+                ["baseObjectType"] = contract.BaseObjectType,
+                ["allowedCreateKeys"] = contract.AllowedCreateKeys,
+                ["allowedUpdateKeys"] = contract.AllowedUpdateKeys,
+            };
+
+            if (contract.IsExtension)
+                wc["allowedPropertyModifications"] = contract.AllowedExtensionModifications ?? (IReadOnlyCollection<string>)Array.Empty<string>();
+
+            wc["propertyAliases"] = aliasMap;
+            return wc;
         }
 
         public ProxyGenerationResult GenerateProxies(ProxyGenerationRequest request)
@@ -491,37 +571,26 @@ namespace XppVsCode.Server.MetaModel
 
             try
             {
-                var projectNode = GetActiveProjectNode();
-                if (projectNode == null)
-                    return Fail("No active D365FO project. Select one with xpp_select_project.");
-
-                if (!objectType.StartsWith("Ax", StringComparison.Ordinal))
+                if (string.IsNullOrEmpty(objectType) || !objectType.StartsWith("Ax", StringComparison.Ordinal))
                     return Fail("Unsupported object type for project add: " + objectType);
                 if (SubProvider(objectType, out _) != null && !ObjectExists(objectType, objectName))
                     return Fail(objectType + " '" + objectName + "' does not exist.");
 
-                // D365FO projects belong to one model; adding another model's objects causes build/designer errors.
-                var projectModel = projectNode.GetProjectsModelInfo();
+                var activeProjectNode = GetActiveProjectNode();
+                if (activeProjectNode == null && (_workspaceFolders == null || _workspaceFolders.Length == 0))
+                    return Fail("No active D365FO project. Select one with xpp_select_project.");
+
                 string objectModel = ModelOf(objectType, objectName);
-                if (projectModel != null && !string.IsNullOrEmpty(objectModel)
-                    && !string.Equals(projectModel.Name, objectModel, StringComparison.OrdinalIgnoreCase))
+                if (TryRouteObjectToProject(objectType, objectName, objectModel, isCreate: false, out string routeMsg))
                 {
-                    return Fail(objectType + " '" + objectName + "' belongs to model '" + objectModel
-                        + "', but the active project targets model '" + projectModel.Name
-                        + "'. Not added. Ask the user to set the project's Model property to '" + objectModel
-                        + "' or open a project for that model.");
+                    return new MetaModelResult
+                    {
+                        Success = true,
+                        Message = routeMsg,
+                    };
                 }
 
-                bool added = projectNode.AddItem(objectType, objectName);
-                InvalidateCaches();
-
-                return new MetaModelResult
-                {
-                    Success = true,
-                    Message = added
-                        ? "Added " + objectType + " '" + objectName + "' to project " + projectNode.Caption + "."
-                        : objectType + " '" + objectName + "' is already in project " + projectNode.Caption + "."
-                };
+                return Fail(routeMsg);
             }
             catch (Exception ex)
             {

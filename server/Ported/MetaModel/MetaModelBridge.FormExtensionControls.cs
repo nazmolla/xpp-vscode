@@ -119,8 +119,15 @@ namespace XppVsCode.Server.MetaModel
         private static bool WantsMove(FormControlDto dto) =>
             !string.IsNullOrWhiteSpace(dto.Parent) || !string.IsNullOrWhiteSpace(dto.Position) || !string.IsNullOrWhiteSpace(dto.PreviousSibling);
 
-        private void ValidateOwnControlChanges(AxFormExtension ext, EffectiveForm effective, UpdateObjectRequest req, List<string> errors)
+        private void ValidateOwnControlChanges(AxFormExtension ext, EffectiveForm effective, UpdateObjectRequest req, List<string> errors,
+            EffectiveForm placementView = null)
         {
+            if ((req.NodeMethods?.Count ?? 0) > 0 || (req.RemoveNodeMethods?.Count ?? 0) > 0)
+                errors.Add("nodeMethods and removeNodeMethods are for custom forms (AxForm). On a form extension, wrap methods with a Chain of Command class ([ExtensionOf(formDataSourceStr / formDataFieldStr / formControlStr(...))]) or use an event handler.");
+            if ((req.UpdateDataSources?.Count ?? 0) > 0 || (req.RemoveDataSources?.Count ?? 0) > 0
+                || (req.Parts?.Count ?? 0) > 0 || (req.RemoveParts?.Count ?? 0) > 0)
+                errors.Add("updateDataSources, removeDataSources, parts and removeParts are for custom forms (AxForm).");
+            placementView = placementView ?? effective;
             string extName = req.ObjectName;
             bool IsOwn(string name) => effective.ByName.TryGetValue(name ?? "", out var n)
                 && string.Equals(n.AddedBy, extName, StringComparison.OrdinalIgnoreCase);
@@ -150,7 +157,7 @@ namespace XppVsCode.Server.MetaModel
             if (removing.Count > 0)
             {
                 // Controls that stay but are anchored to a removed one would be left without a place.
-                foreach (var top in ext.Controls.Where(t => t.FormControl != null && !removing.Contains(t.FormControl.Name)))
+                foreach (var top in ext.Controls.Where(t => t.FormControl != null && !removing.Contains(t.FormControl.Name) && !movedOut.Contains(t.FormControl.Name)))
                     if (removing.Contains(top.Parent ?? "") || removing.Contains(top.PreviousSibling ?? ""))
                         errors.Add("removeControls: '" + top.FormControl.Name + "' is placed in or after a removed control; remove or move it too.");
                 foreach (string other in GetExtensionNames(MetadataProvider.FormExtensions.GetPrimaryKeys(), ExtensionBaseName(extName))
@@ -163,9 +170,16 @@ namespace XppVsCode.Server.MetaModel
                 }
             }
 
+            var addedNow = new Dictionary<string, FormControlDto>(StringComparer.OrdinalIgnoreCase);
+            FlattenControls(req.Controls, addedNow);
             foreach (var dto in req.UpdateControls ?? new List<FormControlDto>())
             {
                 string label = "updateControls '" + dto.Name + "'";
+                if (addedNow.ContainsKey(dto.Name ?? ""))
+                {
+                    errors.Add(label + ": the control is added by this request; put its properties in controls.");
+                    continue;
+                }
                 if (!IsOwn(dto.Name))
                 {
                     string owner = Owner(dto.Name);
@@ -185,7 +199,9 @@ namespace XppVsCode.Server.MetaModel
 
                 var unknown = (dto.Properties ?? new Dictionary<string, string>()).Keys
                     .Where(k => FindProperty(control.GetType(), k)?.CanWrite != true).ToList();
-                if (unknown.Count > 0)
+                if ((dto.Properties ?? new Dictionary<string, string>()).Keys.Any(k => string.Equals(k, "Name", StringComparison.OrdinalIgnoreCase)))
+                    errors.Add(label + ": renaming is not done here (code and other extensions refer to the name); keep the name, or add a new control and move the children over.");
+                else if (unknown.Count > 0)
                     errors.Add(label + ": " + control.GetType().Name + " has no property " + string.Join(", ", unknown) + ".");
 
                 string ds = dto.DataSource ?? GetStringProperty(control, "DataSource");
@@ -200,7 +216,9 @@ namespace XppVsCode.Server.MetaModel
 
                 if (WantsMove(dto))
                 {
-                    var target = ResolvePlacement(effective, dto, errors);
+                    var target = ResolvePlacement(placementView, dto, errors);
+                    if (target != null && removing.Contains(target.Name))
+                        errors.Add(label + ": its new parent '" + target.Name + "' is being removed.");
                     if (target != null)
                     {
                         var own = FindOwnControl(ext, dto.Name);
@@ -260,18 +278,8 @@ namespace XppVsCode.Server.MetaModel
 
                 if (WantsMove(dto))
                 {
-                    var position = dto.Position == "after" ? ExtensionItemPositionType.AfterItem
-                        : dto.Position == "begin" ? ExtensionItemPositionType.Begin
-                        : ExtensionItemPositionType.End;
                     Detach(ext, own);
-                    ext.Controls.Add(new AxFormExtensionControl
-                    {
-                        Name = dto.Name,
-                        FormControl = own.Control,
-                        Parent = IsDesignRoot(dto.Parent) ? null : dto.Parent,
-                        PositionType = position,
-                        PreviousSibling = position == ExtensionItemPositionType.AfterItem ? dto.PreviousSibling : null
-                    });
+                    PlaceExtensionControl(ext, own.Control, dto);
                     moved.Add(new FormControlDto { Name = dto.Name, Parent = dto.Parent, Position = dto.Position, PreviousSibling = dto.PreviousSibling });
                 }
             }
@@ -315,6 +323,38 @@ namespace XppVsCode.Server.MetaModel
         {
             if (own.ParentCollection == null) ext.Controls.Remove(own.Top);
             else own.ParentCollection.Remove(own.Control);
+        }
+
+        /// <summary>
+        /// Adds a control to the extension at the requested place. Inside a container of this extension the control is nested in
+        /// it (the build requires the parent of an extension entry to be on the base form or another extension:
+        /// ParentOfAdditionalControlNotFound); elsewhere it is an entry with parent, position and previous sibling.
+        /// </summary>
+        private static void PlaceExtensionControl(AxFormExtension ext, AxFormControl control, FormControlDto placement)
+        {
+            var container = IsDesignRoot(placement.Parent) ? null : FindOwnControl(ext, placement.Parent)?.Control;
+            if (container?.GetType().GetProperty("Controls")?.GetValue(container) is IList<AxFormControl> children)
+            {
+                int index = placement.Position == "begin" ? 0 : children.Count;
+                if (placement.Position == "after")
+                {
+                    for (int i = 0; i < children.Count; i++)
+                        if (string.Equals(children[i].Name, placement.PreviousSibling, StringComparison.OrdinalIgnoreCase)) index = i + 1;
+                }
+                children.Insert(index, control);
+                return;
+            }
+            var position = placement.Position == "after" ? ExtensionItemPositionType.AfterItem
+                : placement.Position == "begin" ? ExtensionItemPositionType.Begin
+                : ExtensionItemPositionType.End;
+            ext.Controls.Add(new AxFormExtensionControl
+            {
+                Name = control.Name,
+                FormControl = control,
+                Parent = IsDesignRoot(placement.Parent) ? null : placement.Parent,
+                PositionType = position,
+                PreviousSibling = position == ExtensionItemPositionType.AfterItem ? placement.PreviousSibling : null
+            });
         }
     }
 }

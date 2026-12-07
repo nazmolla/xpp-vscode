@@ -31,7 +31,7 @@ export function tableFormElements({ base, label, keyLabel }: TableFormInput): El
                     { name: 'Overview', fields: [id, 'Description'] },
                 ],
                 properties: {
-                    Label: label, TableGroup: 'Group', CacheLookup: 'Found', PrimaryIndex: index, ClusterIndex: index, ReplacementKey: index,
+                    Label: label, TableGroup: 'Group', CacheLookup: 'Found', PrimaryIndex: index, ClusteredIndex: index, ReplacementKey: index,
                     TitleField1: id, TitleField2: 'Description',
                 },
                 methods: [

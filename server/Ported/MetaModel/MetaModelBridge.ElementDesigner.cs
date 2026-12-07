@@ -245,14 +245,15 @@ namespace XppVsCode.Server.MetaModel
             return element;
         }
 
-        private static readonly Dictionary<string, string> ExtensionBaseTypes = new Dictionary<string, string>(StringComparer.Ordinal)
+        private static readonly Dictionary<string, string> ExtensionBaseTypes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["AxTableExtension"] = "AxTable", ["AxFormExtension"] = "AxForm", ["AxEnumExtension"] = "AxEnum", ["AxEdtExtension"] = "AxEdt",
             ["AxDataEntityViewExtension"] = "AxDataEntityView", ["AxViewExtension"] = "AxView", ["AxMapExtension"] = "AxMap",
             ["AxMenuExtension"] = "AxMenu", ["AxQuerySimpleExtension"] = "AxQuery", ["AxSecurityDutyExtension"] = "AxSecurityDuty",
             ["AxSecurityRoleExtension"] = "AxSecurityRole", ["AxMenuItemDisplayExtension"] = "AxMenuItemDisplay",
             ["AxMenuItemActionExtension"] = "AxMenuItemAction", ["AxMenuItemOutputExtension"] = "AxMenuItemOutput",
-            ["AxTileExtension"] = "AxTile", ["AxWorkflowApprovalExtension"] = "AxWorkflowApproval", ["AxWorkflowTaskExtension"] = "AxWorkflowTask",
+            ["AxSkillExtension"] = "AxSkill", ["AxWorkflowTemplateExtension"] = "AxWorkflowTemplate",
+            ["AxWorkflowApprovalExtension"] = "AxWorkflowApproval", ["AxWorkflowTaskExtension"] = "AxWorkflowTask",
         };
 
         private static string BaseTypeOfExtension(string objectType) =>

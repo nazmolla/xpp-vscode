@@ -4,6 +4,7 @@ import { BridgeResult } from '../bridgeContract';
 import { objectUri, parseObjectUri, XppScheme } from '../codeView';
 import { addCreatedToProject, listLabelFiles, targetModel } from '../d365Tools';
 import { XppDocumentSelector } from '../navigation';
+import { confirmExtensionOwnership, ensurePackageReference, ownershipWriteFlags } from '../ownershipUi';
 import { methodSpans } from '../xppSource';
 import {
     call, CommandRegistrar, findExact, headerStart, IdentifierPattern, indent, insertMethodsEdit, isWritable, lowerFirst, methodHeader,
@@ -318,6 +319,15 @@ export class XppQuickFixes implements vscode.CodeActionProvider {
         if (!model) {
             return;
         }
+        const ownership = await confirmExtensionOwnership(this.ctx.server, {
+            objectType,
+            objectName: base,
+            modelName: model,
+            extensionKind: 'coc',
+        });
+        if (!ownership.proceed) {
+            return;
+        }
         const className = await vscode.window.showInputBox({
             title: `Chain of Command wrapper for ${base}.${signature.name}`, prompt: 'Extension class (created in your model if it does not exist)',
             value: `${base}_${model}_Extension`, ignoreFocusOut: true,
@@ -325,6 +335,9 @@ export class XppQuickFixes implements vscode.CodeActionProvider {
         });
         if (!className) {
             return;
+        }
+        if (ownership.addPackageReference) {
+            await ensurePackageReference(this.ctx.server, model, ownership.addPackageReference);
         }
         const modifiers = signature.modifiers.filter(m => !['abstract', 'final', 'server', 'client'].includes(m));
         const params = signature.parameters.map(p => `${p.type} ${p.name}`).join(', ');
@@ -343,6 +356,7 @@ export class XppQuickFixes implements vscode.CodeActionProvider {
         if (existing && !existing.isCustom) {
             throw new Error(`${className} exists in ${existing.modelName}, which is not one of your models.`);
         }
+        const flags = ownershipWriteFlags(ownership);
         if (existing) {
             const read = await call<{ declaration?: string; methods?: { name: string }[] }>(this.ctx.server, 'bridge', 'read_object', { objectType: 'AxClass', objectName: className });
             if (!new RegExp(`ExtensionOf\\s*\\(\\s*\\w+\\s*\\(\\s*${base}\\s*\\)`, 'i').test(read.declaration ?? '')) {
@@ -351,12 +365,12 @@ export class XppQuickFixes implements vscode.CodeActionProvider {
             if ((read.methods ?? []).some(m => m.name.toLowerCase() === signature.name.toLowerCase())) {
                 vscode.window.showInformationMessage(`${className} already wraps ${signature.name}.`);
             } else {
-                await call(this.ctx.server, 'bridge', 'update_object', { objectType: 'AxClass', objectName: className, methods: [source], formatCode: false });
+                await call(this.ctx.server, 'bridge', 'update_object', { objectType: 'AxClass', objectName: className, methods: [source], formatCode: false, ...flags });
             }
         } else {
             const declaration = `[ExtensionOf(${intrinsic}(${base}))]\nfinal class ${className}\n{\n}`;
             await call(this.ctx.server, 'bridge', 'create_object', {
-                objectType: 'AxClass', objectName: className, modelName: model, declaration, methods: [source], formatCode: false,
+                objectType: 'AxClass', objectName: className, modelName: model, declaration, methods: [source], formatCode: false, ...flags,
             });
         }
         await addCreatedToProject(this.ctx.server, 'AxClass', className);

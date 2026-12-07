@@ -3,12 +3,12 @@
 // Starts the server several times and opens a form as its very first request (before the fix in MetadataHost.EnsureLoaded
 // this failed every time with "An item with the same key has already been added").
 const { spawn } = require('child_process');
+const path = require('path');
+const { resolveTestConfig } = require('./test-config');
 
-const [exe, config, form = 'CustTable', runs = '3'] = process.argv.slice(2);
-if (!exe || !config) {
-    console.log('usage: node scripts/cold-start-test.js <exe> <config> [form] [runs]');
-    process.exit(2);
-}
+const [exeArg, configArg, form = 'CustTable', runs = '3'] = process.argv.slice(2);
+const exe = exeArg || path.resolve(__dirname, '..', 'server', 'bin', 'XppVsCode.Server.exe');
+const config = resolveTestConfig(configArg);
 
 function coldStart() {
     return new Promise(resolve => {

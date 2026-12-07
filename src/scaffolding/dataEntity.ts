@@ -51,7 +51,7 @@ export function dataEntityElements(input: DataEntityInput): ElementSpec[] {
                 indexes: [{ name: 'StagingIdx', allowDuplicates: false, alternateKey: true, fields: ['DefinitionGroup', 'ExecutionId', ...keyFields] }],
                 properties: {
                     Label: label, TableGroup: 'Staging', TableType: 'Regular', SaveDataPerCompany: 'No',
-                    PrimaryIndex: 'StagingIdx', ClusterIndex: 'StagingIdx', ReplacementKey: 'StagingIdx',
+                    PrimaryIndex: 'StagingIdx', ClusteredIndex: 'StagingIdx', ReplacementKey: 'StagingIdx',
                     TitleField1: keyFields[0], DeveloperDocumentation: '@DMF:StagingDeveloperDocumentation',
                 },
             },

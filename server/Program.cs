@@ -2,8 +2,11 @@ using System;
 using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using XppVsCode.Server.ElementTypes;
+using XppVsCode.Server.ElementTypes.Handlers;
 using XppVsCode.Server.Host;
 using XppVsCode.Server.MetaModel;
+using XppVsCode.Server.Ownership;
 using XppVsCode.Server.Tools;
 
 namespace XppVsCode.Server
@@ -58,8 +61,51 @@ namespace XppVsCode.Server
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void Run(DynamicsMetadataConfig config, string projectFile, string projectStateFile, string[] workspaceFolders, bool allowData, string rulesFile)
         {
+            CallerKind callerKind = ActivityLog.Enabled ? CallerKind.Agent : CallerKind.ExtensionUi;
             var labels = new LabelStore(config);
             var bridge = new MetaModelBridge(new MetadataHost(config), labels, projectFile, projectStateFile, workspaceFolders);
+            var modelProfiles = new ModelProfileService(bridge);
+            var ownershipClassifier = new OwnershipClassifier(bridge, modelProfiles);
+            var ownershipPolicy = new OwnershipPolicy(callerKind, ownershipClassifier, modelProfiles);
+            var codeExtValidator = new CodeExtensionValidator(bridge, ownershipPolicy);
+
+            var elementSystem = AllElementHandlers.Compose(
+                providerAccessor: () => ((IMetadataCore)bridge).MetadataProvider,
+                codeExtensionValidator: codeExtValidator,
+                customMetadataFolderAccessor: () => config.CustomMetadataFolder,
+                assemblySearchDirsAccessor: () =>
+                {
+                    var dirs = new System.Collections.Generic.List<string>();
+                    if (!string.IsNullOrWhiteSpace(config.FrameworkDirectory))
+                        dirs.Add(Path.Combine(config.FrameworkDirectory, "bin"));
+                    if (!string.IsNullOrWhiteSpace(config.CustomMetadataFolder))
+                        dirs.Add(config.CustomMetadataFolder);
+                    return dirs;
+                },
+                onCompanionElementCreated: bridge.RecordCompanionCreated,
+                allowedSourceRootsAccessor: () =>
+                {
+                    var roots = new System.Collections.Generic.List<string>();
+                    if (!string.IsNullOrWhiteSpace(config.CustomMetadataFolder))
+                        roots.Add(config.CustomMetadataFolder);
+                    if (workspaceFolders != null)
+                        roots.AddRange(workspaceFolders);
+                    return roots;
+                });
+
+            elementSystem.Registry.VerifyPlatformCoverage(provider: null, throwOnMissing: true);
+
+            var schemaProvider = elementSystem.SchemaProvider;
+            bridge.ConfigurePhase2Services(
+                modelProfiles,
+                ownershipClassifier,
+                ownershipPolicy,
+                codeExtValidator,
+                schemaProvider,
+                elementSystem.Registry,
+                elementSystem.GraphMapper,
+                elementSystem.ValidatorRunner);
+
             var relations = new TableRelationsService(bridge);
             var services = new BridgeServices
             {
@@ -69,7 +115,7 @@ namespace XppVsCode.Server
                 Projects = bridge,
                 Builds = new BuildService(bridge),
                 Policy = bridge,
-                Models = new ModelService(bridge),
+                Models = new ModelService(bridge, modelProfiles),
                 Labels = new LabelService(bridge, labels),
                 Packages = new ProjectPackageService(bridge),
                 Relations = relations,
@@ -80,10 +126,16 @@ namespace XppVsCode.Server
                 Reports = bridge,
                 AgentWrites = ActivityLog.Enabled ? bridge : null,
                 Checkpoints = allowData ? bridge : null,
+                ModelProfiles = modelProfiles,
+                OwnershipClassifier = ownershipClassifier,
+                OwnershipPolicy = ownershipPolicy,
+                CodeExtensionValidator = codeExtValidator,
+                SchemaProvider = schemaProvider,
             };
             var bridgeServer = new MetaModelBridgeServer(services);
             var client = new BridgeClient(bridgeServer);
             var router = new ToolRouter(client);
+            router.VerifyCreateObjectEnumCoverage(elementSystem.Registry);
             router.AddXRefActions(bridgeServer.Actions);
             new McpStdioServer(router, client, Version, allowData ? new DataQueryService() : null, rulesFile).Run();
         }

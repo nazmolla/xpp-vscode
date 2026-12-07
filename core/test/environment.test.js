@@ -148,8 +148,10 @@ test('the configuration of an environment: workspace choice, then Visual Studio\
         env = await load(repoOld, undefined);
         assert.deepEqual([env.configFile, env.applicationVersion], [repo, '10.0.2790.108']);
 
-        // Without a selected environment: Visual Studio's configuration, named after its CloudInstanceURL.
-        env = await core.loadEnvironment(undefined, { configFile: repoB, readRegistry: registry(repo) });
+        // Without a selected environment: an explicit workspace configuration wins before reading the registry; otherwise Visual Studio's configuration.
+        env = await core.loadEnvironment(undefined, { configFile: repoB, readRegistry: async () => { throw new Error('registry should not be read'); } });
+        assert.deepEqual([env.configFile, env.configurationSource, env.name, env.dataverseUrl], [repoB, 'workspace', 'contoso', undefined]);
+        env = await core.loadEnvironment(undefined, { readRegistry: registry(repo) });
         assert.deepEqual([env.configFile, env.configurationSource, env.name, env.dataverseUrl], [repo, 'registry', 'contoso', undefined]);
     });
 });

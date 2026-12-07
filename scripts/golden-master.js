@@ -2,15 +2,15 @@
 // Runs a fixed set of bridge actions and agent tools (reads of standard objects; writes only on XvsGm* objects in testcust and
 // a test label that is removed again) and writes every normalized response. With --compare, prints the differences to the
 // baseline and exits 1 when there are any. Use it around refactorings that must not change behaviour.
-const { spawn, execSync } = require('child_process');
+const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { resolveTestConfig } = require('./test-config');
 
 const [outFile, flag, baselineFile] = process.argv.slice(2);
 if (!outFile) { console.log('Usage: node scripts/golden-master.js <outputFile> [--compare <baselineFile>]'); process.exit(2); }
-const reg = process.env.XPP_TEST_CONFIG ? '' : execSync('reg query "HKCU\\Software\\Microsoft\\Dynamics\\AX7\\Development\\Configurations" /v CurrentMetadataConfig', { encoding: 'utf8' });
-const config = process.env.XPP_TEST_CONFIG || /CurrentMetadataConfig\s+REG_SZ\s+(.+)/.exec(reg)?.[1]?.trim();
+const config = resolveTestConfig();
 const project = 'C:\\Users\\Mohamed Nazmi\\source\\repos\\XvsDemo\\XvsDemo.rnrproj';
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'xpp-golden-'));
 
@@ -26,7 +26,7 @@ const m = (method, params, options) => ['method', method, params, options];
 // Results that depend on the network, Git or the clock: only their shape is compared.
 const loose = { loose: true };
 const repo = path.resolve(__dirname, '..');
-const referenceRoot = JSON.parse(fs.readFileSync(config, 'utf8')).ReferencePackagesPaths[0];
+const referenceRoot = JSON.parse(fs.readFileSync(config, 'utf8').replace(/^\uFEFF/, '')).ReferencePackagesPaths[0];
 const G = { objectType: 'AxClass', objectName: 'XvsGmToolClass' };
 const steps = [
     // MCP methods (discovery: what an agent sees before calling anything)

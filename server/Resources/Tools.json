@@ -2,48 +2,92 @@
   "tools": [
     {
       "name": "xpp_create_object",
-      "description": "Creates a new D365FO X++ metadata object using the MetaModel API. CRITICAL: This is the ONLY correct way to create X++ objects. NEVER create metadata files directly via terminal, file writes, or Set-Content — that bypasses the MetaModel API and produces corrupted/unregistered objects. ALL parameters MUST be JSON — any XML or CDATA content will be REJECTED with an error. Use 'properties' for scalar metadata (Label, IsExtensible, TableGroup, etc.), 'enumValues' for AxEnum values, 'fields'/'indexes'/'fieldGroups'/'relations' for AxTable structure, 'entryPoints' for security types. Use xpp_read_object on existing objects to see the exact JSON format. The object is automatically added to the active VS project. EXTENSIONS: to change a standard/foreign table, enum, or EDT, create AxTableExtension / AxEnumExtension / AxEdtExtension named '<BaseObject>.<Suffix>' (e.g. 'CustTable.MyModelExtension') in your own custom model; fields/indexes/fieldGroups/relations/enumValues are added to the base object, and 'properties' become property modifications of the base object. FORM EXTENSIONS (AxFormExtension): ALWAYS call xpp_get_form_layout on the base form first, then pass 'controls' with explicit placement (parent + position, and previousSibling for position 'after') and optional 'dataSources' / 'controlModifications'. Placement is validated against the base form plus all its existing extensions before saving, and verified after saving. DATA ENTITY EXTENSIONS (AxDataEntityViewExtension '<Entity>.<Suffix>'): pass 'entityFields' (name, dataSource, dataField); each dataField must already exist on that data source's table or a table extension. The same fields are added automatically to an extension of the entity's staging table ('<StagingTable>.<Suffix>') with the source field's type/EDT, unless skipStagingTable=true. SECURITY: privileges take 'entryPoints' (objectType MenuItemDisplay/MenuItemOutput/MenuItemAction, objectName, grant e.g. 'Read' or 'Read,Update,Create,Delete' or 'Invoke') and 'dataEntityPermissions'; duties take 'privileges'; roles take 'duties' and 'privileges'. Standard privileges cannot be extended: create your own privilege and add it to a standard duty/role with AxSecurityDutyExtension / AxSecurityRoleExtension ('<Base>.<Suffix>'). EDTs: set properties.EdtType (String, Int, Int64, Real, Enum, Date, UtcDateTime, Time, Guid, Container) or properties.Extends (kind taken from the parent); then StringSize / EnumType / NoOfDecimals as needed. LABEL FILES (AxLabelFile): objectName = label file ID (e.g. 'MyModelLabels'), properties.Languages = 'en-US,fr-CA'; one label file per language is created, then add labels with xpp_create_label and reference them as '@<Id>:<LabelId>' in Label/HelpText properties. MENU EXTENSIONS (AxMenuExtension '<Menu>.<Suffix>', e.g. 'AccountsReceivable.MyModel'): pass 'menuElements' (name, menuItemName, menuItemType Display|Output|Action, parent = existing submenu, position end|begin|after, previousSibling). Tables and table extensions: every relation is checked (related table and both fields must exist) before anything is saved. The create is all-or-nothing: if any part fails, nothing is saved. The new object is added to the active project (the response says so) and the response ends with a 'Validation:' line; check it. If the call times out on your side, the server may still have completed it: check with xpp_find_object / xpp_read_object before retrying.",
+      "description": "Creates a new D365FO X++ metadata object using the MetaModel API. CRITICAL: This is the ONLY correct way to create X++ objects. NEVER create metadata files directly via terminal, file writes, or Set-Content — that bypasses the MetaModel API and produces corrupted/unregistered objects. ALL parameters MUST be JSON — any XML or CDATA content will be REJECTED with an error. Use 'properties' for scalar metadata (Label, IsExtensible, TableGroup, etc.), 'enumValues' for AxEnum values, 'fields'/'indexes'/'fieldGroups'/'relations' for AxTable structure, 'entryPoints' for security types. Use xpp_read_object on existing objects to see the exact JSON format. The object is automatically added to the active VS project. EXTENSIONS: to change a standard/foreign table, enum, or EDT, create AxTableExtension / AxEnumExtension / AxEdtExtension named '<BaseObject>.<Suffix>' (e.g. 'CustTable.MyModelExtension') in your own custom model; fields/indexes/fieldGroups/relations/enumValues are added to the base object, and 'properties' become property modifications of the base object. FORM EXTENSIONS (AxFormExtension): ALWAYS call xpp_get_form_layout on the base form first, then pass 'controls' with explicit placement (parent + position, and previousSibling for position 'after') and optional 'dataSources' / 'controlModifications'. Placement is validated against the base form plus all its existing extensions before saving, and verified after saving. YOUR OWN FORMS (AxForm): change them directly, never with an extension in the same model; pass 'dataSources', 'parts', 'controls' (top-level parent defaults to 'Design') and 'nodeMethods' (methods on 'DataSources/<Ds>', 'DataSources/<Ds>/Fields/<Field>' or 'Controls/<Control>'); design properties such as Caption, Pattern, Style, TitleDataSource (Label = Caption) go in 'properties' and are set on the design; later changes use xpp_update_object with controls / updateControls / removeControls / dataSources / updateDataSources / removeDataSources / parts / removeParts / nodeMethods / removeNodeMethods. DATA ENTITY EXTENSIONS (AxDataEntityViewExtension '<Entity>.<Suffix>'): pass 'entityFields' (name, dataSource, dataField); each dataField must already exist on that data source's table or a table extension. The same fields are added automatically to an extension of the entity's staging table ('<StagingTable>.<Suffix>') with the source field's type/EDT, unless skipStagingTable=true. SECURITY: privileges take 'entryPoints' (objectType MenuItemDisplay/MenuItemOutput/MenuItemAction, objectName, grant e.g. 'Read' or 'Read,Update,Create,Delete' or 'Invoke') and 'dataEntityPermissions'; duties take 'privileges'; roles take 'duties' and 'privileges'. Standard privileges cannot be extended: create your own privilege and add it to a standard duty/role with AxSecurityDutyExtension / AxSecurityRoleExtension ('<Base>.<Suffix>'). EDTs: set properties.EdtType (String, Int, Int64, Real, Enum, Date, UtcDateTime, Time, Guid, Container) or properties.Extends (kind taken from the parent); then StringSize / EnumType / NoOfDecimals as needed. LABEL FILES (AxLabelFile): objectName = label file ID (e.g. 'MyModelLabels'), properties.Languages = 'en-US,fr-CA'; one label file per language is created, then add labels with xpp_create_label and reference them as '@<Id>:<LabelId>' in Label/HelpText properties. MENU EXTENSIONS (AxMenuExtension '<Menu>.<Suffix>', e.g. 'AccountsReceivable.MyModel'): pass 'menuElements' (name, menuItemName, menuItemType Display|Output|Action, parent = existing submenu, position end|begin|after, previousSibling). Tables and table extensions: every relation is checked (related table and both fields must exist) before anything is saved. The create is all-or-nothing: if any part fails, nothing is saved. The new object is added to the active project (the response says so) and the response ends with a 'Validation:' line; check it. If the call times out on your side, the server may still have completed it: check with xpp_find_object / xpp_read_object before retrying.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "objectType": {
             "type": "string",
-            "description": "The D365FO object type to create.",
+            "description": "The D365FO object type to create (all 78 authorable root and extension types; call xpp_get_object_type_schema for the full typedMetadata schema of any type).",
             "enum": [
-              "AxClass",
               "AxTable",
               "AxView",
+              "AxMap",
               "AxDataEntityView",
+              "AxCompositeDataEntityView",
+              "AxQuery",
+              "AxTableCollection",
               "AxEdt",
               "AxEnum",
+              "AxLabelFile",
+              "AxClass",
+              "AxMacroDictionary",
+              "AxEventSubscription",
+              "AxResource",
+              "AxReference",
+              "AxSkill",
               "AxForm",
-              "AxTile",
+              "AxFormPart",
+              "AxInfoPart",
+              "AxPartCue",
+              "AxPartCueGroup",
               "AxMenu",
               "AxMenuItemDisplay",
-              "AxMenuItemOutput",
               "AxMenuItemAction",
-              "AxQuery",
+              "AxMenuItemOutput",
+              "AxTile",
               "AxSecurityPrivilege",
               "AxSecurityDuty",
               "AxSecurityRole",
               "AxSecurityPolicy",
+              "AxSecurityDirectAccessPermission",
+              "AxConfigurationKey",
+              "AxConfigurationKeyGroup",
+              "AxLicenseCode",
               "AxService",
               "AxServiceGroup",
-              "AxConfigurationKey",
-              "AxTableExtension",
-              "AxEnumExtension",
-              "AxEdtExtension",
-              "AxFormExtension",
-              "AxDataEntityViewExtension",
-              "AxSecurityDutyExtension",
-              "AxSecurityRoleExtension",
-              "AxLabelFile",
-              "AxMenuExtension",
-              "AxCompositeDataEntityView",
               "AxWorkflowCategory",
               "AxWorkflowTemplate",
               "AxWorkflowApproval",
-              "AxReport"
+              "AxWorkflowTask",
+              "AxWorkflowAutomatedTask",
+              "AxWorkflowDueDateCalculationProvider",
+              "AxWorkflowHierarchyAssignmentProvider",
+              "AxWorkflowParticipantAssignmentProvider",
+              "AxWorkflowQueueAssignmentProvider",
+              "AxKPI",
+              "AxAggregateMeasurement",
+              "AxAggregateDimension",
+              "AxAggregateDataEntity",
+              "AxAggregateCalculatedMeasureTemplate",
+              "AxAggregateCalculatedMeasureTemplateOtherPeriod",
+              "AxReport",
+              "AxReportEmbeddedImage",
+              "AxReportExternalDataSource",
+              "AxReportLayoutTemplate",
+              "AxReportListStyleTemplate",
+              "AxReportMatrixStyleTemplate",
+              "AxReportPieDoughnutChartStyleTemplate",
+              "AxReportTableStyleTemplate",
+              "AxReportXYChartStyleTemplate",
+              "AxTableExtension",
+              "AxViewExtension",
+              "AxMapExtension",
+              "AxDataEntityViewExtension",
+              "AxQuerySimpleExtension",
+              "AxEdtExtension",
+              "AxEnumExtension",
+              "AxSkillExtension",
+              "AxFormExtension",
+              "AxMenuExtension",
+              "AxMenuItemDisplayExtension",
+              "AxMenuItemActionExtension",
+              "AxMenuItemOutputExtension",
+              "AxSecurityDutyExtension",
+              "AxSecurityRoleExtension",
+              "AxWorkflowTemplateExtension",
+              "AxWorkflowApprovalExtension",
+              "AxWorkflowTaskExtension"
             ]
           },
           "objectName": {
@@ -277,7 +321,7 @@
                 "name"
               ]
             },
-            "description": "Query data sources for AxQuery. Use this to define table sources and optional ranges. For AxFormExtension: data sources to add to the form (name, table, parentDataSource = join source on the form, linkType e.g. InnerJoin/OuterJoin/ExistJoin/Delayed/Active)."
+            "description": "Query data sources for AxQuery. Use this to define table sources and optional ranges. For AxForm and AxFormExtension: data sources to add to the form (name, table, parentDataSource = join source on the form, linkType e.g. InnerJoin/OuterJoin/ExistJoin/Delayed/Active)."
           },
           "controls": {
             "type": "array",
@@ -357,7 +401,7 @@
                 "name"
               ]
             },
-            "description": "AxFormExtension only: controls to add. Survey the form with xpp_get_form_layout first and choose parent/position from it."
+            "description": "AxForm and AxFormExtension: controls to add. Survey the form with xpp_get_form_layout first and choose parent/position from it (on an AxForm a top-level control without parent goes to the design)."
           },
           "controlModifications": {
             "type": "array",
@@ -379,6 +423,69 @@
               ]
             },
             "description": "AxFormExtension only: property changes on controls of the base form or of other extensions. Allowed properties (D365FO rule): Text, Label, HelpText, Caption, Visible, Enabled, EnableFormRef, CountryRegionCodes, Pattern, PatternVersion, NeedsRecord, SaveRecord, AllowEdit, NeededPermission, Style, DataGroup; anything else fails the build with UnsupportedPropertyForModification and is rejected. Never use it for controls this extension adds: set their properties directly (controls[].properties, or updateControls later)."
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Unique part reference name on the form."
+                },
+                "menuItemName": {
+                  "type": "string",
+                  "description": "Display menu item name (AxMenuItemDisplay); defaults to name when omitted."
+                },
+                "menuItemType": {
+                  "type": "string",
+                  "enum": [
+                    "Display"
+                  ],
+                  "description": "AxFormPartReference uses Display menu items (optional; defaults to Display)."
+                },
+                "dataSource": {
+                  "type": "string",
+                  "description": "Optional form data source name to link the part to."
+                },
+                "dataSourceRelation": {
+                  "type": "string",
+                  "description": "Optional relation name or 'SelfLink' (requires dataSource)."
+                },
+                "properties": {
+                  "type": "object",
+                  "description": "Optional AxFormPartReference properties, e.g. {\"PartLocation\":\"Auto\",\"IsLinked\":\"Yes\",\"RunMode\":\"Local\",\"Visible\":\"Yes\"}."
+                }
+              },
+              "required": [
+                "name"
+              ]
+            },
+            "description": "AxForm only: FactBox / preview-pane form part references (AxFormPartReference) to add to the form."
+          },
+          "nodeMethods": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "Target form node path: 'DataSources/<DataSource>', 'DataSources/<DataSource>/Fields/<Field>', or 'Controls/<Control>'."
+                },
+                "methods": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Complete X++ method source strings to add or replace on that node (plain code only — NO XML, NO CDATA)."
+                }
+              },
+              "required": [
+                "path",
+                "methods"
+              ]
+            },
+            "description": "AxForm only: X++ method overrides/methods on form data sources ('DataSources/<Ds>'), data source fields ('DataSources/<Ds>/Fields/<Field>') or controls ('Controls/<Control>')."
           },
           "entryPoints": {
             "type": "array",
@@ -553,6 +660,18 @@
               ]
             },
             "description": "AxMenuExtension only: menu items or submenus (elementType='SubMenu', label, nested elements) to add. Menu items and parent submenus must exist."
+          },
+          "ownershipChoice": {
+            "type": "string",
+            "enum": [
+              "editOwner",
+              "extend"
+            ],
+            "description": "Required when extending an element owned by ANOTHER custom model (Cases B–D). Pass 'extend' (with ownershipReason) to create the metadata/CoC/event-handler extension in the target model (automatically adding a package reference in Case D if acyclic). Never extend an element owned by the SAME model (modify it directly with xpp_update_object)."
+          },
+          "ownershipReason": {
+            "type": "string",
+            "description": "Required with ownershipChoice when targeting an element in another custom model: brief architectural rationale explaining why extending vs editing the owner model fits the models' roles."
           }
         },
         "required": [
@@ -599,13 +718,93 @@
     },
     {
       "name": "xpp_update_object",
-      "description": "Updates an existing D365FO X++ object using the MetaModel API. CRITICAL: This is the ONLY correct way to modify X++ objects. NEVER edit metadata files directly. ALL parameters MUST be JSON — any XML or CDATA content will be REJECTED with an error. Can update declaration, add/replace/remove methods, set properties, and add enum values/fields/indexes/relations. Use xpp_read_object first to see current state. ONLY works on custom model objects. If the call times out on your side, the server may still have saved the change: read the object with xpp_read_object before retrying.",
+      "description": "Updates an existing D365FO X++ object using the MetaModel API. CRITICAL: This is the ONLY correct way to modify X++ objects. NEVER edit metadata files directly. ALL parameters MUST be JSON — any XML or CDATA content will be REJECTED with an error. Can update declaration, add/replace/remove methods, set properties, and add enum values/fields/indexes/relations. Use xpp_read_object first to see current state. ONLY works on custom model objects. YOUR OWN FORMS (AxForm): change them step by step in one atomic request — additions (dataSources, parts, controls) -> updates & moves (updateDataSources, updateControls) -> nested X++ methods (nodeMethods, removeNodeMethods on 'DataSources/<Ds>', 'DataSources/<Ds>/Fields/<Field>', or 'Controls/<Control>') -> removals (removeControls, removeDataSources, removeParts). To put controls under a new parent, add the parent in controls, move the children into it with updateControls (parent/position) and remove the old parent with removeControls. Never extend a form of your own model. If the call times out on your side, the server may still have saved the change: read the object with xpp_read_object before retrying.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "objectType": {
             "type": "string",
-            "description": "The object type (AxClass, AxTable, AxForm, AxEdt, AxEnum, AxView, AxQuery, AxDataEntityView, AxMenu, AxSecurityPrivilege, AxSecurityDuty, AxSecurityRole, AxTableExtension, AxEnumExtension, AxEdtExtension, AxFormExtension, AxDataEntityViewExtension, AxSecurityDutyExtension, AxSecurityRoleExtension, AxMenuExtension, AxCompositeDataEntityView). For extensions, 'properties' are written as property modifications of the base object."
+            "description": "The D365FO object type to update (all 78 authorable root and extension types; call xpp_get_object_type_schema for the full typedMetadata schema). For extensions, 'properties' are written as property modifications of the base object.",
+            "enum": [
+              "AxTable",
+              "AxView",
+              "AxMap",
+              "AxDataEntityView",
+              "AxCompositeDataEntityView",
+              "AxQuery",
+              "AxTableCollection",
+              "AxEdt",
+              "AxEnum",
+              "AxLabelFile",
+              "AxClass",
+              "AxMacroDictionary",
+              "AxEventSubscription",
+              "AxResource",
+              "AxReference",
+              "AxSkill",
+              "AxForm",
+              "AxFormPart",
+              "AxInfoPart",
+              "AxPartCue",
+              "AxPartCueGroup",
+              "AxMenu",
+              "AxMenuItemDisplay",
+              "AxMenuItemAction",
+              "AxMenuItemOutput",
+              "AxTile",
+              "AxSecurityPrivilege",
+              "AxSecurityDuty",
+              "AxSecurityRole",
+              "AxSecurityPolicy",
+              "AxSecurityDirectAccessPermission",
+              "AxConfigurationKey",
+              "AxConfigurationKeyGroup",
+              "AxLicenseCode",
+              "AxService",
+              "AxServiceGroup",
+              "AxWorkflowCategory",
+              "AxWorkflowTemplate",
+              "AxWorkflowApproval",
+              "AxWorkflowTask",
+              "AxWorkflowAutomatedTask",
+              "AxWorkflowDueDateCalculationProvider",
+              "AxWorkflowHierarchyAssignmentProvider",
+              "AxWorkflowParticipantAssignmentProvider",
+              "AxWorkflowQueueAssignmentProvider",
+              "AxKPI",
+              "AxAggregateMeasurement",
+              "AxAggregateDimension",
+              "AxAggregateDataEntity",
+              "AxAggregateCalculatedMeasureTemplate",
+              "AxAggregateCalculatedMeasureTemplateOtherPeriod",
+              "AxReport",
+              "AxReportEmbeddedImage",
+              "AxReportExternalDataSource",
+              "AxReportLayoutTemplate",
+              "AxReportListStyleTemplate",
+              "AxReportMatrixStyleTemplate",
+              "AxReportPieDoughnutChartStyleTemplate",
+              "AxReportTableStyleTemplate",
+              "AxReportXYChartStyleTemplate",
+              "AxTableExtension",
+              "AxViewExtension",
+              "AxMapExtension",
+              "AxDataEntityViewExtension",
+              "AxQuerySimpleExtension",
+              "AxEdtExtension",
+              "AxEnumExtension",
+              "AxSkillExtension",
+              "AxFormExtension",
+              "AxMenuExtension",
+              "AxMenuItemDisplayExtension",
+              "AxMenuItemActionExtension",
+              "AxMenuItemOutputExtension",
+              "AxSecurityDutyExtension",
+              "AxSecurityRoleExtension",
+              "AxWorkflowTemplateExtension",
+              "AxWorkflowApprovalExtension",
+              "AxWorkflowTaskExtension"
+            ]
           },
           "objectName": {
             "type": "string",
@@ -613,7 +812,7 @@
           },
           "typedMetadata": {
             "type": "object",
-            "description": "Full strongly-typed metadata graph for complete metadata updates across all object types. AxForm: each control needs Type or $type, as in xpp_create_object. Design.Controls REPLACES the whole control tree: send every control the form keeps (read it first with xpp_read_object), or omit Design.Controls to keep the controls."
+            "description": "Full strongly-typed metadata graph for complete metadata updates across all object types. AxForm: each control needs Type or $type, as in xpp_create_object. Design.Controls REPLACES the whole control tree (controls left out are deleted; an empty list is refused): prefer controls / updateControls / removeControls, which change only what they name. Design.Name is always FormDesign and is ignored."
           },
           "declaration": {
             "type": "string",
@@ -892,14 +1091,14 @@
                 "name"
               ]
             },
-            "description": "Query data sources for AxQuery updates. For AxFormExtension: data sources to add to the form (name, table, parentDataSource, linkType)."
+            "description": "Query data sources for AxQuery updates. For AxForm and AxFormExtension: data sources to add to the form (name, table, parentDataSource, linkType)."
           },
           "controls": {
             "type": "array",
             "items": {
               "type": "object"
             },
-            "description": "AxFormExtension only: controls to add — same shape as in xpp_create_object (name, controlType, parent, position end|begin|after, previousSibling, dataSource, dataField, dataGroup, label, properties, extension, extensionProperties, extensionPropertyTypes, extensionComponents, controls). Call xpp_get_form_layout first."
+            "description": "AxForm and AxFormExtension: controls to add — same shape as in xpp_create_object (name, controlType, parent, position end|begin|after, previousSibling, dataSource, dataField, dataGroup, label, properties, extension, extensionProperties, extensionPropertyTypes, extensionComponents, controls). Call xpp_get_form_layout first."
           },
           "controlModifications": {
             "type": "array",
@@ -965,14 +1164,14 @@
                 "name"
               ]
             },
-            "description": "AxFormExtension only: change controls this extension added: properties, label, binding, and placement (give parent/position/previousSibling to move). Validated before saving; moves are verified after."
+            "description": "AxFormExtension: change controls this extension added. AxForm: change any of the form's own controls. Properties, label, binding, and placement (give parent/position/previousSibling to move; the new parent may be a control added by the same request). Validated before saving; moves are verified after."
           },
           "removeControls": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "AxFormExtension only: names of controls this extension added to remove (with their children). Base-form controls cannot be removed; hide them with controlModifications Visible=No."
+            "description": "AxFormExtension: names of controls this extension added to remove (with their children); base-form controls cannot be removed, hide them with controlModifications Visible=No. AxForm: the form's own controls to remove (children moved out by updateControls in the same request are kept); refused while an extension places or modifies controls there."
           },
           "removeControlModifications": {
             "type": "array",
@@ -980,6 +1179,139 @@
               "type": "string"
             },
             "description": "AxFormExtension only: drop control modifications of this extension, as \"Control\" (all its property changes) or \"Control.Property\"."
+          },
+          "updateDataSources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Existing base-form data source name."
+                },
+                "table": {
+                  "type": "string",
+                  "description": "Optional table/view/map name."
+                },
+                "parentDataSource": {
+                  "type": "string",
+                  "description": "Optional JoinSource data source name on the form (empty string clears JoinSource)."
+                },
+                "linkType": {
+                  "type": "string",
+                  "description": "Optional LinkType: Passive, Delayed, Active, InnerJoin, OuterJoin, ExistJoin, NotExistJoin."
+                },
+                "properties": {
+                  "type": "object",
+                  "description": "Writable data source properties, e.g. {\"AllowCreate\":\"No\",\"AllowDelete\":\"No\",\"InsertIfEmpty\":\"No\",\"StartPosition\":\"Last\"}."
+                }
+              },
+              "required": [
+                "name"
+              ]
+            },
+            "description": "AxForm only: update writable properties, join source or link type on existing base-form data sources (root, derived or referenced). Validated before saving."
+          },
+          "removeDataSources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "AxForm only: base-form data source names to remove. Refused if any remaining control, Design property (DataSource/TitleDataSource/WorkflowDataSource), joined data source, part or extension still references the data source."
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Part reference name on the form."
+                },
+                "menuItemName": {
+                  "type": "string",
+                  "description": "Display menu item name (AxMenuItemDisplay); defaults to name for new parts."
+                },
+                "menuItemType": {
+                  "type": "string",
+                  "enum": [
+                    "Display"
+                  ],
+                  "description": "AxFormPartReference uses Display menu items (optional; defaults to Display)."
+                },
+                "dataSource": {
+                  "type": "string",
+                  "description": "Optional form data source name."
+                },
+                "dataSourceRelation": {
+                  "type": "string",
+                  "description": "Optional relation name or 'SelfLink' (requires dataSource)."
+                },
+                "properties": {
+                  "type": "object",
+                  "description": "Optional AxFormPartReference properties, e.g. {\"PartLocation\":\"Auto\",\"IsLinked\":\"Yes\",\"RunMode\":\"Local\",\"Visible\":\"Yes\"}."
+                }
+              },
+              "required": [
+                "name"
+              ]
+            },
+            "description": "AxForm only: add or update form part references (AxFormPartReference) in frm.Parts."
+          },
+          "removeParts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "AxForm only: names of base-form part references to remove from frm.Parts."
+          },
+          "nodeMethods": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "Target form node path: 'DataSources/<DataSource>', 'DataSources/<DataSource>/Fields/<Field>', or 'Controls/<Control>'."
+                },
+                "methods": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Complete X++ method source strings to add or replace on that node (plain code only — NO XML, NO CDATA)."
+                }
+              },
+              "required": [
+                "path",
+                "methods"
+              ]
+            },
+            "description": "AxForm only: add or replace X++ methods on form data sources ('DataSources/<Ds>'), data source fields ('DataSources/<Ds>/Fields/<Field>') or controls ('Controls/<Control>'), including controls or data sources added in the same request."
+          },
+          "removeNodeMethods": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "Target form node path: 'DataSources/<DataSource>', 'DataSources/<DataSource>/Fields/<Field>', or 'Controls/<Control>'."
+                },
+                "methodNames": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Names of methods to remove from that node."
+                }
+              },
+              "required": [
+                "path",
+                "methodNames"
+              ]
+            },
+            "description": "AxForm only: remove X++ methods by name from a form data source, data source field, or control."
           },
           "entryPoints": {
             "type": "array",
@@ -1098,6 +1430,18 @@
               "type": "object"
             },
             "description": "AxCompositeDataEntityView only: the full reference tree (replaces the current one), same shape as in xpp_create_object."
+          },
+          "ownershipChoice": {
+            "type": "string",
+            "enum": [
+              "editOwner",
+              "extend"
+            ],
+            "description": "Required when modifying an element owned by ANOTHER custom model (Cases B–D) or adding a cross-custom-model CoC/event-handler on AxClass. Pass 'editOwner' (with ownershipReason) to modify the element directly in its owner model, or 'extend' when updating a cross-custom-model code extension class."
+          },
+          "ownershipReason": {
+            "type": "string",
+            "description": "Required with ownershipChoice: brief architectural rationale explaining why editing the owner model (or extending in the target model) fits the models' descriptions and roles."
           }
         },
         "required": [
@@ -1409,7 +1753,7 @@
     },
     {
       "name": "xpp_get_model_info",
-      "description": "Returns information about a D365FO model: name, publisher, version, layer, dependencies.",
+      "description": "Returns information about a D365FO model: name, publisher, version, layer, package, dependencies, and (for custom models) description, customization level, InternalsVisibleTo friend packages, dependent custom packages, and architectural role summary.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1522,6 +1866,18 @@
               ]
             },
             "description": "Several labels in one call (instead of labelId/text)."
+          },
+          "ownershipChoice": {
+            "type": "string",
+            "enum": [
+              "editOwner",
+              "extend"
+            ],
+            "description": "Required when modifying a label file owned by ANOTHER custom model (Cases B–D). Pass 'editOwner' (with ownershipReason) to modify the label file directly in its owner model."
+          },
+          "ownershipReason": {
+            "type": "string",
+            "description": "Required with ownershipChoice: brief architectural rationale explaining why editing the owner model fits the models' descriptions and roles."
           }
         },
         "required": [
@@ -1902,6 +2258,18 @@
           "preview": {
             "type": "boolean",
             "description": "true = save nothing; show the changes, slots and remaining findings (the form need not exist yet)."
+          },
+          "ownershipChoice": {
+            "type": "string",
+            "enum": [
+              "editOwner",
+              "extend"
+            ],
+            "description": "Required when applying a form pattern to an AxForm owned by ANOTHER custom model (Cases B–D). Pass 'editOwner' (with ownershipReason) to modify the form directly in its owner model."
+          },
+          "ownershipReason": {
+            "type": "string",
+            "description": "Required with ownershipChoice: brief architectural rationale explaining why editing the owner model fits the models' descriptions and roles."
           }
         },
         "required": []
@@ -2249,6 +2617,18 @@
           "title": {
             "type": "string",
             "description": "With fromAutoDesign when creating the auto design: report title label (e.g. '@MyLabels:MyReportTitle') shown in the generated page header."
+          },
+          "ownershipChoice": {
+            "type": "string",
+            "enum": [
+              "editOwner",
+              "extend"
+            ],
+            "description": "Required when modifying an AxReport owned by ANOTHER custom model (Cases B–D). Pass 'editOwner' (with ownershipReason) to modify the report directly in its owner model."
+          },
+          "ownershipReason": {
+            "type": "string",
+            "description": "Required with ownershipChoice: brief architectural rationale explaining why editing the owner model fits the models' descriptions and roles."
           }
         },
         "required": [

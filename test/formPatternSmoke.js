@@ -5,7 +5,8 @@ const vscode = require('vscode');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execSync, spawn } = require('child_process');
+const { spawn } = require('child_process');
+const { resolveTestConfig } = require('../scripts/test-config');
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const Form = 'XvsSmokePatForm';
@@ -40,8 +41,7 @@ async function run() {
         save();
     };
 
-    const reg = execSync('reg query "HKCU\\Software\\Microsoft\\Dynamics\\AX7\\Development\\Configurations" /v CurrentMetadataConfig', { encoding: 'utf8' });
-    const config = /CurrentMetadataConfig\s+REG_SZ\s+(.+)/.exec(reg)[1].trim();
+    const config = resolveTestConfig();
     const store = JSON.parse(fs.readFileSync(config, 'utf8')).ModelStoreFolder;
     const formFile = path.join(store, 'testcust', 'testcust', 'AxForm', `${Form}.xml`);
     const ext = vscode.extensions.getExtension('MNazmi.xpp-vscode');

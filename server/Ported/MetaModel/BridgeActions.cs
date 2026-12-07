@@ -54,7 +54,7 @@ namespace XppVsCode.Server.MetaModel
 
         public void Add(string name, WriteKind write, Func<string, string> handler) => Add(new BridgeAction(name, write, handler));
 
-        public void Add(string name, Func<string, string> handler) => Add(new BridgeAction(name, WriteKind.Read, handler));
+        public void Add(string name, Func<string, string> handler, bool usesMetadata = true) => Add(new BridgeAction(name, WriteKind.Read, handler, usesMetadata));
 
         /// <summary>The action, or null when there is none of that name.</summary>
         public BridgeAction Find(string name) => name != null && _actions.TryGetValue(name, out var action) ? action : null;

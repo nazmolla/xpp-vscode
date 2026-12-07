@@ -19,12 +19,26 @@ namespace XppVsCode.Server.MetaModel
         private static PatternFactory _patternFactory;
         private static PatternFactory Patterns => _patternFactory ?? (_patternFactory = new PatternFactory(true));
 
+        /// <summary>Where pattern values are set: a preview of the effective form and the unsaved control with a given name.</summary>
+        private sealed class PatternTarget
+        {
+            public Func<EffectiveForm> Preview;
+            public Func<string, AxFormControl> Find;
+        }
+
         /// <summary>
         /// Sets property values required by the form's patterns (Equals restrictions) on the controls this request adds.
         /// Works on the unsaved extension; returns one line per value set.
         /// </summary>
         private List<string> ApplyPatternRequiredProperties(string baseForm, AxFormExtension ext, ICollection<string> newControls,
-            ICollection<string> updatedControls = null)
+            ICollection<string> updatedControls = null) =>
+            ApplyPatternRequiredValues(new PatternTarget
+            {
+                Preview = () => BuildEffectiveForm(baseForm, ObjectCloner.MakeCopy(ext)),
+                Find = name => FindOwnControl(ext, name)?.Control,
+            }, newControls, updatedControls);
+
+        private List<string> ApplyPatternRequiredValues(PatternTarget target, ICollection<string> newControls, ICollection<string> updatedControls)
         {
             var applied = new List<string>();
             var added = new HashSet<string>(newControls ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
@@ -34,8 +48,7 @@ namespace XppVsCode.Server.MetaModel
             // A pattern name with a missing or unknown version gets the pattern's latest version.
             foreach (string name in wanted)
             {
-                var own = FindOwnControl(ext, name);
-                if (!(own?.Control is IPatternable p) || string.IsNullOrEmpty(p.Pattern)
+                if (!(target.Find(name) is IPatternable p) || string.IsNullOrEmpty(p.Pattern)
                     || string.Equals(p.Pattern, "Custom", StringComparison.OrdinalIgnoreCase)) continue;
                 Pattern exact = null;
                 try { exact = string.IsNullOrEmpty(p.PatternVersion) ? null : Patterns.GetPatternByName(p.Pattern, p.PatternVersion, false); }
@@ -52,19 +65,19 @@ namespace XppVsCode.Server.MetaModel
 
             for (int round = 0; round < 2; round++)
             {
-                RunPatternPasses(baseForm, ext, wanted, added, settled, applied);
+                RunPatternPasses(target, wanted, added, settled, applied);
                 // A new FastTab outside any pattern's reach (e.g. SalesTable's LineDetailsTab) still needs a pattern of its
                 // own, or the build warns ErrorFormControlPatternUnspecified.
-                if (round > 0 || !AssignFallbackFastTabPatterns(baseForm, ext, added, applied)) break;
+                if (round > 0 || !AssignFallbackFastTabPatterns(target, added, applied)) break;
             }
             return applied;
         }
 
         private static readonly string[] FastTabFallbackPatterns = { "FieldsFieldGroups", "ToolbarFields", "ToolbarList", "FillText", "TabularFields" };
 
-        private bool AssignFallbackFastTabPatterns(string baseForm, AxFormExtension ext, HashSet<string> added, List<string> applied)
+        private bool AssignFallbackFastTabPatterns(PatternTarget target, HashSet<string> added, List<string> applied)
         {
-            var preview = BuildEffectiveForm(baseForm, ObjectCloner.MakeCopy(ext));
+            var preview = target.Preview();
             if (preview == null) return false;
             bool any = false;
             foreach (string name in added)
@@ -74,8 +87,7 @@ namespace XppVsCode.Server.MetaModel
                 bool siblingsPatterned = node.Parent.Children.Any(c => c != node && c.Control is AxFormTabPageControl sp
                     && !string.IsNullOrEmpty(sp.Pattern) && !string.Equals(sp.Pattern, "Custom", StringComparison.OrdinalIgnoreCase));
                 if (tab.Style != TabStyle.FastTabs && !siblingsPatterned) continue;
-                var own = FindOwnControl(ext, name);
-                if (!(own?.Control is AxFormTabPageControl page) || !string.IsNullOrEmpty(page.Pattern)) continue;
+                if (!(target.Find(name) is AxFormTabPageControl page) || !string.IsNullOrEmpty(page.Pattern)) continue;
                 var best = BestSubPattern(page, FastTabFallbackPatterns);
                 if (best == null) continue;
                 page.Pattern = best.Name;
@@ -87,12 +99,12 @@ namespace XppVsCode.Server.MetaModel
             return any;
         }
 
-        private void RunPatternPasses(string baseForm, AxFormExtension ext, HashSet<string> wanted, HashSet<string> added,
+        private void RunPatternPasses(PatternTarget target, HashSet<string> wanted, HashSet<string> added,
             HashSet<string> settled, List<string> applied)
         {
             for (int pass = 0; pass < 3; pass++)
             {
-                var preview = BuildEffectiveForm(baseForm, ObjectCloner.MakeCopy(ext));
+                var preview = target.Preview();
                 if (preview == null) break;
                 var fixes = new List<Tuple<string, string, string, string>>();   // control, property, value, pattern
                 var visited = new HashSet<object>();
@@ -112,13 +124,13 @@ namespace XppVsCode.Server.MetaModel
                 foreach (var fix in fixes.GroupBy(f => f.Item1 + "|" + f.Item2, StringComparer.OrdinalIgnoreCase).Select(g => g.First()))
                 {
                     if (!settled.Add(fix.Item1 + "|" + fix.Item2)) continue;   // set in an earlier pass: never flip it back
-                    var own = FindOwnControl(ext, fix.Item1);
-                    if (own == null) continue;
-                    var prop = FindProperty(own.Control.GetType(), fix.Item2);
+                    var control = target.Find(fix.Item1);
+                    if (control == null) continue;
+                    var prop = FindProperty(control.GetType(), fix.Item2);
                     if (prop == null || !prop.CanWrite) continue;
-                    string before = Convert.ToString(prop.GetValue(own.Control));
-                    ApplyProperties(own.Control, new Dictionary<string, string> { { fix.Item2, fix.Item3 } });
-                    string after = Convert.ToString(prop.GetValue(own.Control));
+                    string before = Convert.ToString(prop.GetValue(control));
+                    ApplyProperties(control, new Dictionary<string, string> { { fix.Item2, fix.Item3 } });
+                    string after = Convert.ToString(prop.GetValue(control));
                     if (string.Equals(before, after, StringComparison.OrdinalIgnoreCase)) continue;
                     applied.Add(fix.Item1 + "." + fix.Item2 + " = " + (fix.Item3 == "" ? "(empty)" : fix.Item3) + " (pattern " + fix.Item4 + ")");
                     changed = true;

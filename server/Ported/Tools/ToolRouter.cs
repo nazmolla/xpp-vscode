@@ -87,6 +87,42 @@ namespace XppVsCode.Server.Tools
         /// <summary>The agent tools: handlers, traits and definitions.</summary>
         internal McpToolRegistry Tools => _tools;
 
+        /// <summary>Verifies at startup that Tools.json xpp_create_object.inputSchema.properties.objectType.enum lists all 78 canonical authorable types.</summary>
+        internal void VerifyCreateObjectEnumCoverage(ElementTypes.IElementTypeRegistry registry)
+        {
+            if (registry == null) throw new ArgumentNullException(nameof(registry));
+            var createTool = _tools.Find("xpp_create_object");
+            if (createTool?.Definition == null
+                || !createTool.Definition.TryGetValue("inputSchema", out object schemaObj)
+                || !(schemaObj is Dictionary<string, object> schemaDict)
+                || !schemaDict.TryGetValue("properties", out object propsObj)
+                || !(propsObj is Dictionary<string, object> propsDict)
+                || !propsDict.TryGetValue("objectType", out object objTypeObj)
+                || !(objTypeObj is Dictionary<string, object> objTypeDict)
+                || !objTypeDict.TryGetValue("enum", out object enumObj)
+                || !(enumObj is System.Collections.IEnumerable enumSeq))
+            {
+                throw new InvalidOperationException("Tools.json xpp_create_object is missing inputSchema.properties.objectType.enum.");
+            }
+
+            var declaredEnum = new HashSet<string>(
+                enumSeq.Cast<object>().Where(x => x != null).Select(x => x.ToString()),
+                StringComparer.Ordinal);
+
+            var missing = registry.AuthorableProviderMappings
+                .Select(m => m.CanonicalObjectType)
+                .Where(t => !declaredEnum.Contains(t))
+                .OrderBy(t => t, StringComparer.Ordinal)
+                .ToList();
+
+            if (missing.Count > 0)
+            {
+                throw new InvalidOperationException(
+                    "Tools.json xpp_create_object.objectType.enum is missing " + missing.Count + " canonical authorable type(s): "
+                    + string.Join(", ", missing) + ".");
+            }
+        }
+
         /// <summary>Read-only tools run in parallel with other requests.</summary>
         public bool IsParallelRead(string toolName) => _tools.Find(toolName)?.Is(ToolTraits.ParallelRead) == true;
 
@@ -186,6 +222,10 @@ namespace XppVsCode.Server.Tools
                 ["checkOnly"] = args.TryGetValue("preview", out object pv) && pv is bool preview && preview,
             };
             if (args.TryGetValue("bindings", out object bindings)) body["bindings"] = bindings;
+            if (!string.IsNullOrEmpty(Arg("ownershipChoice"))) body["ownershipChoice"] = Arg("ownershipChoice");
+            if (!string.IsNullOrEmpty(Arg("ownershipReason"))) body["ownershipReason"] = Arg("ownershipReason");
+            if (args.TryGetValue("confirmSameModelExtension", out object csme) && csme is bool csmeFlag && csmeFlag)
+                body["confirmSameModelExtension"] = true;
             var result = serializer.DeserializeObject(_bridge.Call("apply_form_pattern", serializer.Serialize(body))) as Dictionary<string, object>
                 ?? new Dictionary<string, object>();
             bool success = result.TryGetValue("success", out object s) && s is bool ok && ok;
@@ -627,7 +667,7 @@ namespace XppVsCode.Server.Tools
                 sb.AppendLine(layout);
 
             // Append matches/objects/items/labels if present
-            AppendArrayField(sb, bridgeResponse, "matches", "objectType", "objectName", "modelName", "isCustom", "label");
+            AppendArrayField(sb, bridgeResponse, "matches", "objectType", "objectName", "modelName", "isCustom", "ownership", "label");
             AppendArrayField(sb, bridgeResponse, "objects", "objectType", "objectName", "modelName", "isCustom");
             AppendArrayField(sb, bridgeResponse, "models", "name", "displayName", "isCustom");
             AppendArrayField(sb, bridgeResponse, "labels", "id", "text");
@@ -644,7 +684,7 @@ namespace XppVsCode.Server.Tools
             if (action == "read_object" || action == "read_object_by_path")
             {
                 AppendMethods(sb, bridgeResponse, JsonHelpers.ExtractJsonStringArray(argsJson, "methodNames"));
-                AppendGenericMetadata(sb, bridgeResponse);
+                AppendGenericMetadata(sb, bridgeResponse, argsJson);
             }
             if (action == "find_references")
                 AppendReferences(sb, bridgeResponse);
@@ -655,13 +695,15 @@ namespace XppVsCode.Server.Tools
             string objectType = JsonHelpers.ExtractJsonString(bridgeResponse, "objectType");
             string objectName = JsonHelpers.ExtractJsonString(bridgeResponse, "objectName");
             string modelName = JsonHelpers.ExtractJsonString(bridgeResponse, "modelName");
+            string ownershipSummary = JsonHelpers.ExtractJsonString(bridgeResponse, "ownershipSummary");
             string isCustom = ReadBool(bridgeResponse, "isCustom") ? "true" : "false";
             bool hasEditability = JsonHelpers.ExtractJsonValueToken(bridgeResponse, "isCustom") != null;
 
             if (!string.IsNullOrEmpty(objectType))
                 sb.Insert(0, "ObjectType: " + objectType + "\nName: " + objectName
                     + "\nModel: " + modelName
-                    + (hasEditability ? "\nEditable: " + (isCustom == "true" ? "YES" : "NO") : "") + "\n\n");
+                    + (hasEditability ? "\nEditable: " + (isCustom == "true" ? "YES" : "NO") : "")
+                    + (!string.IsNullOrEmpty(ownershipSummary) ? "\nOwnership: " + ownershipSummary : "") + "\n\n");
 
             // Environment info
             string customFolder = JsonHelpers.ExtractJsonString(bridgeResponse, "customMetadataFolder");
@@ -681,7 +723,7 @@ namespace XppVsCode.Server.Tools
 
             if (action == "get_model_info" && isSuccess)
             {
-                foreach (string key in new[] { "name", "displayName", "publisher", "version", "layer", "modelId", "package", "dependencies" })
+                foreach (string key in new[] { "name", "displayName", "publisher", "version", "layer", "modelId", "package", "customization", "description", "dependencies", "internalsVisibleTo", "dependentCustomPackages", "profileSummary" })
                 {
                     string value = JsonHelpers.ExtractJsonString(bridgeResponse, key)
                         ?? JsonHelpers.ExtractJsonValueToken(bridgeResponse, key);
@@ -801,12 +843,26 @@ namespace XppVsCode.Server.Tools
                 "AxTableExtension", "AxEnumExtension", "AxEdtExtension", "AxFormExtension"
             };
 
-        private static void AppendGenericMetadata(StringBuilder sb, string bridgeResponse)
+        private static void AppendGenericMetadata(StringBuilder sb, string bridgeResponse, string argsJson = null)
         {
             string readType = JsonHelpers.ExtractJsonString(bridgeResponse, "objectType") ?? "";
             bool compositeQuery = readType == "AxQuery"
                 && !string.IsNullOrEmpty(JsonHelpers.ExtractJsonString(JsonHelpers.ExtractNestedObject(bridgeResponse, "properties") ?? "{}", "Query"));
-            if (TypesWithDedicatedOutput.Contains(readType) && !compositeQuery) return;
+            bool explicitlyRequested = false;
+            if (!string.IsNullOrEmpty(argsJson))
+            {
+                var secArgs = JsonHelpers.ExtractJsonStringArray(argsJson, "sections")
+                    ?? JsonHelpers.ExtractArgString(argsJson, "sections")?.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                if (secArgs != null)
+                {
+                    explicitlyRequested = secArgs.Any(s =>
+                    {
+                        string norm = new string((s ?? "").Where(char.IsLetter).ToArray()).ToLowerInvariant();
+                        return norm == "typedmetadata" || norm == "metadata";
+                    });
+                }
+            }
+            if (TypesWithDedicatedOutput.Contains(readType) && !compositeQuery && !explicitlyRequested) return;
 
             string typed = JsonHelpers.ExtractNestedObject(bridgeResponse, "typedMetadata");
             if (string.IsNullOrEmpty(typed) || typed.Length < 3) return;
@@ -886,8 +942,14 @@ namespace XppVsCode.Server.Tools
             // Otherwise use typed API
             if (!string.IsNullOrEmpty(objectType) && !string.IsNullOrEmpty(objectName))
             {
-                var sections = JsonHelpers.ExtractJsonStringArray(argsJson, "sections")
-                    ?? JsonHelpers.ExtractArgString(argsJson, "sections")?.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                var sections = (JsonHelpers.ExtractJsonStringArray(argsJson, "sections")
+                    ?? JsonHelpers.ExtractArgString(argsJson, "sections")?.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+                    ?.Select(s =>
+                    {
+                        string norm = new string((s ?? "").Where(char.IsLetter).ToArray()).ToLowerInvariant();
+                        return norm == "typedmetadata" ? "metadata" : s;
+                    })
+                    .ToArray();
                 bool methodsAsked = (JsonHelpers.ExtractJsonStringArray(argsJson, "methodNames")?.Length ?? 0) > 0;
                 // A form's design (controls) can be thousands of nodes: xpp_get_form_layout returns it bounded by depth.
                 string formHint = objectType == "AxForm"
@@ -935,6 +997,7 @@ namespace XppVsCode.Server.Tools
             }
 
             var requested = (wanted ?? new string[0]).Select(w => new string(w.Where(char.IsLetter).ToArray()).ToLowerInvariant())
+                .Select(w => w == "typedmetadata" ? "metadata" : w)
                 .Where(w => w.Length > 0).ToList();
             if (methodsAsked && requested.Count > 0 && !requested.Contains("methods")) requested.Add("methods");
             if (methodsAsked && requested.Count == 0 && text.Length > ReadSummaryThreshold) requested.Add("methods");
@@ -1364,7 +1427,30 @@ namespace XppVsCode.Server.Tools
                 return JsonHelpers.BuildToolResult(idToken,
                     "Parameter 'objectType' is required.", isError: true);
 
-            return DelegateToBridge(idToken, json, "get_object_type_schema");
+            if (!_bridge.IsAvailable())
+                return JsonHelpers.BuildToolResult(idToken,
+                    "MetaModel bridge is not available. Check that the active D365FO configuration points to an extracted PackagesLocalDirectory.",
+                    isError: true);
+
+            string bridgeResponse = _bridge.Call("get_object_type_schema", argsJson);
+            bool isSuccess = ReadBool(bridgeResponse, "success");
+            string message = JsonHelpers.ExtractJsonString(bridgeResponse, "message");
+            if (!isSuccess)
+                return JsonHelpers.BuildToolResult(idToken, message ?? "Schema generation failed.", isError: true);
+
+            string resolvedType = JsonHelpers.ExtractJsonString(bridgeResponse, "objectType") ?? objectType;
+            string schemaObj = JsonHelpers.ExtractNestedObject(bridgeResponse, "schema");
+            var sb = new StringBuilder();
+            sb.AppendLine("ObjectType: " + resolvedType);
+            if (!string.IsNullOrEmpty(message))
+                sb.AppendLine(message);
+            if (!string.IsNullOrEmpty(schemaObj))
+            {
+                sb.AppendLine();
+                sb.AppendLine("=== Schema ($defs / oneOf) ===");
+                sb.AppendLine(schemaObj);
+            }
+            return JsonHelpers.BuildToolResult(idToken, sb.ToString().TrimEnd());
         }
 
         private static void AppendArrayField(StringBuilder sb, string json, string arrayKey,

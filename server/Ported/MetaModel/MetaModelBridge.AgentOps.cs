@@ -32,6 +32,11 @@ namespace XppVsCode.Server.MetaModel
             providerType = null;
             var provider = MetadataProvider;
             if (provider == null || string.IsNullOrEmpty(objectType)) return null;
+            if (ElementRegistry != null && ElementRegistry.TryGetProviderMapping(objectType, out var mapping) && mapping.ProviderProperty != null)
+            {
+                providerType = mapping.ProviderProperty.PropertyType;
+                return mapping.ProviderProperty.GetValue(provider);
+            }
             foreach (var prop in typeof(IMetadataProvider).GetProperties().Where(p => p.GetIndexParameters().Length == 0))
             {
                 var read = FindProviderMethod(prop.PropertyType, "Read", typeof(string));
@@ -224,8 +229,8 @@ namespace XppVsCode.Server.MetaModel
 
         private string ObsoleteBaseWarning(string objectType, string objectName)
         {
-            if (!objectType.EndsWith("Extension", StringComparison.Ordinal) || objectName.IndexOf('.') <= 0) return "";
-            string baseType = objectType.Substring(0, objectType.Length - "Extension".Length);
+            string baseType = BaseTypeOfExtension(objectType);
+            if (baseType == null || objectName.IndexOf('.') <= 0) return "";
             string baseName = objectName.Substring(0, objectName.IndexOf('.'));
             object baseObject = ReadViaMetadataProvider(baseType, baseName, out _);
             string obsolete = baseObject?.GetType().GetProperty("IsObsolete")?.GetValue(baseObject)?.ToString();
@@ -236,18 +241,27 @@ namespace XppVsCode.Server.MetaModel
 
         private string AddCreatedObjectToProject(string objectType, string objectName)
         {
-            var project = GetActiveProject();
-            if (project == null)
-                return "Not added to a project: there is no active project (select one with xpp_select_project, then use xpp_add_to_project).";
-            if (objectType == "AxLabelFile")
-                return "";
+            if (string.Equals(objectType, "AxLabelFile", StringComparison.OrdinalIgnoreCase))
+            {
+                int underscore = objectName?.LastIndexOf('_') ?? -1;
+                if (underscore <= 0
+                    || !LabelStore.IsLanguage(objectName.Substring(underscore + 1))
+                    || !ObjectExists("AxLabelFile", objectName))
+                {
+                    return "";
+                }
+            }
 
             string objectModel = ModelOf(objectType, objectName);
-            if (!string.Equals(project.ModelName, objectModel, StringComparison.OrdinalIgnoreCase))
-                return "Not added to project " + project.Caption + ": it targets model '" + project.ModelName + "', the object is in '" + objectModel + "'.";
-            return project.AddItem(objectType, objectName)
-                ? "Added to project " + project.Caption + "."
-                : "Already in project " + project.Caption + ".";
+            var activeProject = GetActiveProject();
+            if (activeProject == null && (_workspaceFolders == null || _workspaceFolders.Length == 0))
+            {
+                return "Saved in model '" + objectModel + "'. Not added to a project: there is no active project and no .rnrproj in the workspace targets '"
+                    + objectModel + "' (select one with xpp_select_project, then use xpp_add_to_project).";
+            }
+
+            TryRouteObjectToProject(objectType, objectName, objectModel, isCreate: true, out string message);
+            return message;
         }
 
         // ── Delete / exclude ──
@@ -270,6 +284,7 @@ namespace XppVsCode.Server.MetaModel
                 return json.Serialize(Failure("Cannot resolve model '" + model + "'."));
 
             string labelContent = objectType == "AxLabelFile" ? LabelContentPath(objectName) : null;
+            string resourceContent = string.Equals(objectType, "AxResource", StringComparison.OrdinalIgnoreCase) ? ResourceContentPath(objectName) : null;
             string stagingHint = objectType == "AxDataEntityViewExtension" ? StagingExtensionHint(objectName) : "";
             var delete = FindProviderMethod(type, "Delete", typeof(string), typeof(ModelSaveInfo));
             if (delete == null)
@@ -277,20 +292,43 @@ namespace XppVsCode.Server.MetaModel
             if (checkOnly)
                 return json.Serialize(new Dictionary<string, object> { ["success"] = true, ["message"] = "Can be deleted." });
             RememberFieldsOfDeleted(objectType, objectName);
+            DeleteCompanionSkillOrResourceContent(sub, type, objectType, objectName, model);
             delete.Invoke(sub, new object[] { objectName, saveInfo });
             if (labelContent != null && File.Exists(labelContent))
                 File.Delete(labelContent);
+            if (resourceContent != null && File.Exists(resourceContent))
+                File.Delete(resourceContent);
 
             var project = GetActiveProject();
-            bool removed = project != null && project.RemoveItem(objectType, objectName);
+            var removedProjects = new List<string>();
+            if (project != null && project.RemoveItem(objectType, objectName))
+            {
+                removedProjects.Add(project.Caption);
+            }
+            else
+            {
+                foreach (var wsProj in FindWorkspaceProjectsForModel(model))
+                {
+                    if (project != null && string.Equals(wsProj.FullName, project.FullName, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (wsProj.RemoveItem(objectType, objectName))
+                        removedProjects.Add(wsProj.Caption);
+                }
+            }
             _host.Reset();
             InvalidateCaches();
+
+            string projectRemovalNote = removedProjects.Count == 1
+                ? " Removed it from project " + removedProjects[0] + "."
+                : removedProjects.Count > 1
+                    ? " Removed it from projects " + string.Join(", ", removedProjects) + "."
+                    : "";
 
             return json.Serialize(new Dictionary<string, object>
             {
                 ["success"] = true,
                 ["message"] = "Deleted " + objectType + " '" + objectName + "' from model " + model + "."
-                    + (removed ? " Removed it from project " + project.Caption + "." : "") + stagingHint,
+                    + projectRemovalNote + stagingHint,
             });
         }
 
@@ -352,19 +390,118 @@ namespace XppVsCode.Server.MetaModel
             return new JavaScriptSerializer().Serialize(new Dictionary<string, object> { ["success"] = true, ["message"] = text.ToString().TrimEnd() });
         }
 
-        private static IEnumerable<string> FindProjectFiles(string folder, int depth)
+        internal static bool IsReparsePoint(string path)
         {
-            string[] files;
-            try { files = Directory.GetFiles(folder, "*.rnrproj"); }
+            if (string.IsNullOrWhiteSpace(path))
+                return false;
+            try
+            {
+                if (!File.Exists(path) && !Directory.Exists(path))
+                    return false;
+                return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+            }
+            catch
+            {
+                return true;
+            }
+        }
+
+        internal static bool HasReparsePointAlongPath(string rootFull, string targetFull)
+        {
+            if (string.IsNullOrWhiteSpace(rootFull) || string.IsNullOrWhiteSpace(targetFull))
+                return true;
+            if (IsReparsePoint(rootFull))
+                return true;
+
+            string rel = targetFull.Substring(rootFull.Length)
+                .TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (rel.Length == 0)
+                return false;
+
+            string current = rootFull;
+            foreach (string part in rel.Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                current = Path.Combine(current, part);
+                if (IsReparsePoint(current))
+                    return true;
+            }
+            return false;
+        }
+
+        internal static string ResolveSafeContainedPath(string rootFolder, string candidateRelativeOrFullPath)
+        {
+            if (string.IsNullOrWhiteSpace(rootFolder) || string.IsNullOrWhiteSpace(candidateRelativeOrFullPath))
+                return null;
+            try
+            {
+                string rootFull = Path.GetFullPath(rootFolder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                string rootPrefix = rootFull + Path.DirectorySeparatorChar;
+                string combined = Path.IsPathRooted(candidateRelativeOrFullPath)
+                    ? candidateRelativeOrFullPath
+                    : Path.Combine(rootFull, candidateRelativeOrFullPath);
+                string full = Path.GetFullPath(combined);
+                if (!full.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
+                    return null;
+                if (HasReparsePointAlongPath(rootFull, full))
+                    return null;
+                return full;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static IEnumerable<string> FindProjectFiles(string folder, int depth, string rootPrefix = null)
+        {
+            if (string.IsNullOrWhiteSpace(folder) || IsReparsePoint(folder))
+                yield break;
+
+            string folderFull;
+            try { folderFull = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar); }
             catch { yield break; }
-            foreach (string f in files) yield return f;
+
+            if (string.IsNullOrEmpty(rootPrefix))
+                rootPrefix = folderFull + Path.DirectorySeparatorChar;
+            else if (!(folderFull + Path.DirectorySeparatorChar).StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
+                yield break;
+
+            string[] files;
+            try { files = Directory.GetFiles(folderFull, "*.rnrproj"); }
+            catch { yield break; }
+            foreach (string f in files)
+            {
+                if (IsReparsePoint(f)) continue;
+                string fullFile;
+                try { fullFile = Path.GetFullPath(f); }
+                catch { continue; }
+                if (!fullFile.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase)) continue;
+                yield return fullFile;
+            }
             if (depth <= 0) yield break;
             string[] dirs;
-            try { dirs = Directory.GetDirectories(folder); }
+            try { dirs = Directory.GetDirectories(folderFull); }
             catch { yield break; }
-            foreach (string d in dirs.Where(d => !Path.GetFileName(d).StartsWith(".", StringComparison.Ordinal) && !Path.GetFileName(d).Equals("bin", StringComparison.OrdinalIgnoreCase)
-                && !Path.GetFileName(d).Equals("obj", StringComparison.OrdinalIgnoreCase) && !Path.GetFileName(d).Equals("node_modules", StringComparison.OrdinalIgnoreCase)))
-                foreach (string f in FindProjectFiles(d, depth - 1)) yield return f;
+            foreach (string d in dirs)
+            {
+                string dirName = Path.GetFileName(d);
+                if (string.IsNullOrEmpty(dirName)
+                    || dirName.StartsWith(".", StringComparison.Ordinal)
+                    || dirName.Equals("bin", StringComparison.OrdinalIgnoreCase)
+                    || dirName.Equals("obj", StringComparison.OrdinalIgnoreCase)
+                    || dirName.Equals("node_modules", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                if (IsReparsePoint(d)) continue;
+                string childFull;
+                try { childFull = Path.GetFullPath(d); }
+                catch { continue; }
+                if (!(childFull + Path.DirectorySeparatorChar).StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                foreach (string f in FindProjectFiles(childFull, depth - 1, rootPrefix))
+                    yield return f;
+            }
         }
 
         public string SelectProjectJson(string projectFile)
@@ -406,12 +543,64 @@ namespace XppVsCode.Server.MetaModel
 
         // ── Label files ──
 
+        private void DeleteCompanionSkillOrResourceContent(object subProvider, Type providerType, string objectType, string objectName, string modelName)
+        {
+            try
+            {
+                var modelInfo = MetaService?.GetModel(modelName);
+                if (modelInfo == null || subProvider == null) return;
+                var read = FindProviderMethod(providerType, "Read", typeof(string));
+                object elem = read?.Invoke(subProvider, new object[] { objectName });
+                if (elem == null) return;
+
+                var getKey = FindProviderMethod(providerType, "GetKey", elem.GetType(), typeof(IModelReference));
+                string contentPath = getKey?.Invoke(subProvider, new object[] { elem, modelInfo }) as string;
+
+                string safeContentPath = !string.IsNullOrEmpty(contentPath) && !string.IsNullOrEmpty(CustomFolder)
+                    ? ResolveSafeContainedPath(CustomFolder, contentPath)
+                    : null;
+
+                var deleteContent = FindProviderMethod(providerType, "DeleteContent", elem.GetType(), typeof(IModelReference));
+                deleteContent?.Invoke(subProvider, new object[] { elem, modelInfo });
+
+                if (!string.IsNullOrEmpty(safeContentPath))
+                {
+                    if (File.Exists(safeContentPath) && !IsReparsePoint(safeContentPath))
+                        File.Delete(safeContentPath);
+                    string parentDir = Path.GetDirectoryName(safeContentPath);
+                    string safeParentDir = !string.IsNullOrEmpty(parentDir) && !string.IsNullOrEmpty(CustomFolder)
+                        ? ResolveSafeContainedPath(CustomFolder, parentDir)
+                        : null;
+                    if (!string.IsNullOrEmpty(safeParentDir)
+                        && (string.Equals(objectType, "AxSkill", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(objectType, "AxSkillExtension", StringComparison.OrdinalIgnoreCase))
+                        && Directory.Exists(safeParentDir)
+                        && !IsReparsePoint(safeParentDir)
+                        && !Directory.EnumerateFileSystemEntries(safeParentDir).Any())
+                    {
+                        Directory.Delete(safeParentDir);
+                    }
+                }
+            }
+            catch { }
+        }
+
         private string LabelContentPath(string labelFileObjectName)
         {
+            if (string.IsNullOrEmpty(CustomFolder) || MetaService == null) return null;
             var labelFile = MetaService.GetLabelFile(labelFileObjectName);
-            return labelFile == null || string.IsNullOrEmpty(labelFile.RelativeUriInModelStore) || string.IsNullOrEmpty(CustomFolder)
-                ? null
-                : Path.Combine(CustomFolder, labelFile.RelativeUriInModelStore);
+            if (labelFile == null || string.IsNullOrEmpty(labelFile.RelativeUriInModelStore) || Path.IsPathRooted(labelFile.RelativeUriInModelStore))
+                return null;
+            return ResolveSafeContainedPath(CustomFolder, labelFile.RelativeUriInModelStore);
+        }
+
+        private string ResourceContentPath(string resourceName)
+        {
+            if (string.IsNullOrEmpty(CustomFolder) || MetadataProvider?.Resources == null) return null;
+            var res = MetadataProvider.Resources.Read(resourceName);
+            if (res == null || string.IsNullOrEmpty(res.RelativeUriInModelStore) || Path.IsPathRooted(res.RelativeUriInModelStore))
+                return null;
+            return ResolveSafeContainedPath(CustomFolder, res.RelativeUriInModelStore);
         }
 
         /// <summary>Creates a label file the way Visual Studio does: one AxLabelFile per language and an empty text resource each.</summary>
@@ -464,9 +653,7 @@ namespace XppVsCode.Server.MetaModel
                     RelativeUriInModelStore = relative,
                 }, saveInfo);
                 created.Add(name);
-                var project = GetActiveProject();
-                if (project != null && string.Equals(project.ModelName, model.Name, StringComparison.OrdinalIgnoreCase))
-                    project.AddItem("AxLabelFile", name);
+                TryRouteObjectToProject("AxLabelFile", name, model.Name, isCreate: true, out _);
             }
 
             return Ok("Created label file " + id + " for " + string.Join(", ", languages) + ": " + string.Join(", ", created)

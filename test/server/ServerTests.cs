@@ -671,7 +671,7 @@ namespace XppVsCode.Server.Tests
         public void OnlyCrossReferenceActionsRunOutsideTheMetadataLock()
         {
             var unlocked = CreateWithXRef().Actions.All.Where(a => !a.UsesMetadata).Select(a => a.Name).OrderBy(a => a);
-            Assert.Equal(BridgeDispatchTests.XRefActions.OrderBy(a => a), unlocked);
+            Assert.Equal(BridgeDispatchTests.XRefActions.Concat(new[] { "get_object_type_schema" }).OrderBy(a => a), unlocked);
             Assert.All(CreateWithXRef().Actions.All.Where(a => !a.UsesMetadata), a => Assert.Equal(WriteKind.Read, a.Write));
         }
 

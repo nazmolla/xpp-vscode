@@ -10,7 +10,9 @@ using Microsoft.Dynamics.AX.Metadata.Core.Collections;
 using Microsoft.Dynamics.AX.Metadata.Core.MetaModel;
 using Microsoft.Dynamics.AX.Metadata.Providers;
 using Microsoft.Dynamics.AX.Metadata.Service;
+using XppVsCode.Server.ElementTypes;
 using XppVsCode.Server.Host;
+using XppVsCode.Server.Ownership;
 
 namespace XppVsCode.Server.MetaModel
 {
@@ -80,6 +82,8 @@ namespace XppVsCode.Server.MetaModel
             _elementCacheKey = null;
             _typeNames.Clear();
             _labelPaths.Clear();
+            ModelProfiles?.Invalidate();
+            ValidatorRunner?.InvalidateCache();
         }
 
         private IMetaModelService MetaService => _host.MetaService;
@@ -107,8 +111,88 @@ namespace XppVsCode.Server.MetaModel
 
             try
             {
+                if (ElementRegistry != null && ElementRegistry.TryGet(request.ObjectType, out var handler))
+                {
+                    string safeNameErr = ElementHandler<AxClass>.ValidateSafeElementName(
+                        handler.ObjectType, request.ObjectName, handler.BaseObjectType != null, isCreate: true);
+                    if (safeNameErr != null)
+                        return Fail(safeNameErr + " Nothing was saved.");
+
+                    string extOwnershipError = ValidateExtensionOwnershipPreCreate(request);
+                    if (extOwnershipError != null) return Fail(extOwnershipError);
+
+                    string codeExtError = ValidateAxClassCodeExtensionPreCreate(request);
+                    if (codeExtError != null) return Fail(codeExtError);
+
+                    saveInfo = GetModelSaveInfo(request.ModelName);
+                    if (saveInfo == null)
+                        return Fail("Could not resolve target model for '" + request.ObjectName + "'.");
+
+                    string targetModelName = ResolveTargetModelName(request.ModelName);
+                    ModelInfo targetModel = !string.IsNullOrEmpty(targetModelName) ? MetaService.GetModel(targetModelName) : null;
+
+                    if (handler.ObjectType != "AxLabelFile" && ObjectExists(handler.ObjectType, request.ObjectName))
+                        return Fail(handler.ObjectType + " '" + request.ObjectName + "' already exists (model "
+                            + ModelOf(handler.ObjectType, request.ObjectName) + "). Nothing was changed; use xpp_update_object to modify it.");
+
+                    _pendingCompanions.Clear();
+                    var writeInput = new ElementWriteInput(
+                        request.ObjectType,
+                        request.ObjectName,
+                        rawJson: request.RawBodyJson,
+                        parsedRequest: request.ParsedRequest,
+                        saveInfo: saveInfo,
+                        targetModel: targetModel,
+                        typedMetadataJson: request.TypedMetadataJson,
+                        properties: request.Properties,
+                        declaration: request.Declaration,
+                        methods: request.Methods,
+                        removeMethodNames: null,
+                        formatCode: request.FormatCode);
+
+                    MetaModelResult regResult = handler.Create(writeInput);
+                    if (regResult.Success)
+                    {
+                        var companions = _pendingCompanions.ToList();
+                        _pendingCompanions.Clear();
+
+                        _host.Reset();
+                        InvalidateCaches();
+
+                        if (request.OwnershipReportNotes != null && request.OwnershipReportNotes.Count > 0)
+                            regResult.Message += "\n" + string.Join("\n", request.OwnershipReportNotes);
+
+                        string projMsg = AddCreatedObjectToProject(handler.ObjectType, request.ObjectName);
+                        if (!string.IsNullOrEmpty(projMsg))
+                            regResult.Message += "\n" + projMsg;
+
+                        foreach (var comp in companions)
+                        {
+                            if (!string.IsNullOrEmpty(projMsg)
+                                && string.Equals(comp.Item1, handler.ObjectType, StringComparison.OrdinalIgnoreCase)
+                                && string.Equals(comp.Item2, request.ObjectName, StringComparison.OrdinalIgnoreCase))
+                            {
+                                continue;
+                            }
+                            string compProjMsg = AddCreatedObjectToProject(comp.Item1, comp.Item2);
+                            if (!string.IsNullOrEmpty(compProjMsg))
+                                regResult.Message += "\n" + compProjMsg;
+                        }
+
+                        regResult.Message += ObsoleteBaseWarning(handler.ObjectType, request.ObjectName);
+                    }
+                    else
+                    {
+                        _pendingCompanions.Clear();
+                    }
+                    return regResult;
+                }
+
                 string preError = PreValidateCreate(request);
                 if (preError != null) return Fail(preError);
+                saveInfo = GetModelSaveInfo(request.ModelName);
+                if (saveInfo == null)
+                    return Fail("Could not resolve target model for '" + request.ObjectName + "'.");
                 if (request.ObjectType != "AxLabelFile" && ObjectExists(request.ObjectType, request.ObjectName))
                     return Fail(request.ObjectType + " '" + request.ObjectName + "' already exists (model "
                         + ModelOf(request.ObjectType, request.ObjectName) + "). Nothing was changed; use xpp_update_object to modify it.");
@@ -152,7 +236,11 @@ namespace XppVsCode.Server.MetaModel
                             result.Message += updateResult.Message.Substring(reportStart);
                     }
 
-                    result.Message += "\n" + AddCreatedObjectToProject(request.ObjectType, request.ObjectName);
+                    if (request.OwnershipReportNotes != null && request.OwnershipReportNotes.Count > 0)
+                        result.Message += "\n" + string.Join("\n", request.OwnershipReportNotes);
+                    string projMsg = request.ObjectType == "AxLabelFile" ? "" : AddCreatedObjectToProject(request.ObjectType, request.ObjectName);
+                    if (!string.IsNullOrEmpty(projMsg))
+                        result.Message += "\n" + projMsg;
                     result.Message += ObsoleteBaseWarning(request.ObjectType, request.ObjectName);
                 }
                 return result;
@@ -171,6 +259,114 @@ namespace XppVsCode.Server.MetaModel
 
             try
             {
+                string canonicalObjectName = CanonicalizeObjectName(request.ObjectType, request.ObjectName);
+                string directEditNote = null;
+                if (!request.SkipOwnershipDirectEditCheck && OwnershipPolicy != null)
+                {
+                    var decision = OwnershipDecisionInput.Parse(request.OwnershipChoice, request.OwnershipReason, request.ConfirmSameModelExtension);
+                    var eval = OwnershipPolicy.EvaluateDirectEditAttempt(request.ObjectType, canonicalObjectName, activeTargetModelName: null, decision);
+                    if (!eval.Allowed)
+                    {
+                        string msg = eval.Message ?? "Ownership policy refused modifying this element.";
+                        return Fail(msg.IndexOf("Nothing was saved", StringComparison.OrdinalIgnoreCase) >= 0
+                            ? msg
+                            : msg + " Nothing was saved.");
+                    }
+                    if (eval.Classification != null
+                        && (eval.Classification.Case == OwnershipCase.SamePackageOtherCustomModel
+                            || eval.Classification.Case == OwnershipCase.ReferencedCustomPackage
+                            || eval.Classification.Case == OwnershipCase.UnreferencedCustomPackage))
+                    {
+                        string targetOwner = eval.EffectiveTargetModelName ?? eval.Classification.OwnerModelName;
+                        directEditNote = "Target model: " + targetOwner
+                            + (!string.IsNullOrWhiteSpace(request.OwnershipReason) ? " (" + request.OwnershipReason.Trim() + ")." : ".")
+                            + (!string.IsNullOrEmpty(eval.FriendPackageNote) ? " " + eval.FriendPackageNote : "");
+                    }
+                }
+
+                if (ElementRegistry != null && ElementRegistry.TryGet(request.ObjectType, out var handler))
+                {
+                    string safeNameErr = ElementHandler<AxClass>.ValidateSafeElementName(
+                        handler.ObjectType, request.ObjectName, handler.BaseObjectType != null, isCreate: false);
+                    if (safeNameErr != null)
+                        return Fail(safeNameErr + " Nothing was saved.");
+
+                    string lookupName = canonicalObjectName;
+
+                    if (!ObjectExists(handler.ObjectType, lookupName))
+                        return Fail(handler.ObjectType + " '" + request.ObjectName + "' not found.");
+
+                    string ownerModel = ModelOf(handler.ObjectType, lookupName);
+                    if (!IsCustomModel(ownerModel))
+                    {
+                        return Fail(handler.ObjectType + " '" + request.ObjectName + "' belongs to "
+                            + (ownerModel ?? "a standard model")
+                            + ", which you can't change. Create an extension in your model instead.");
+                    }
+
+                    var extraNotes = new List<string>();
+                    if (handler.ObjectType == "AxClass" && CodeExtensionValidator != null)
+                    {
+                        var existingClass = MetaService.GetClass(request.ObjectName);
+                        if (existingClass != null)
+                        {
+                            var probeCandidate = Microsoft.Dynamics.AX.Metadata.Storage.ObjectCloner.MakeCopy(existingClass);
+                            if (!string.IsNullOrEmpty(request.Declaration))
+                                probeCandidate.Declaration = ElementHandler<AxClass>.PrepareMethodOrDeclSource(request.Declaration, request.FormatCode);
+                            UpdateMethods(probeCandidate.Methods, request.Methods, request.RemoveMethodNames, request.FormatCode);
+                            string codeExtPreErr = ValidateAxClassCodeExtensionPreUpdate(existingClass, probeCandidate, request, ownerModel, extraNotes);
+                            if (codeExtPreErr != null)
+                                return Fail(codeExtPreErr);
+                        }
+                    }
+
+                    var saveInfo = GetModelSaveInfo(ownerModel);
+                    if (saveInfo == null)
+                        return Fail("Could not resolve owner model '" + ownerModel + "' for '" + request.ObjectName + "'.");
+                    ModelInfo targetModel = MetaService.GetModel(ownerModel);
+
+                    _pendingCompanions.Clear();
+                    var writeInput = new ElementWriteInput(
+                        request.ObjectType,
+                        request.ObjectName,
+                        rawJson: request.RawBodyJson,
+                        parsedRequest: request.ParsedRequest,
+                        saveInfo: saveInfo,
+                        targetModel: targetModel,
+                        typedMetadataJson: request.TypedMetadataJson,
+                        properties: request.Properties,
+                        declaration: request.Declaration,
+                        methods: request.Methods,
+                        removeMethodNames: request.RemoveMethodNames,
+                        formatCode: request.FormatCode);
+
+                    MetaModelResult regResult = handler.Update(writeInput);
+                    if (regResult.Success)
+                    {
+                        var companions = _pendingCompanions.ToList();
+                        _pendingCompanions.Clear();
+
+                        _host.Reset();
+                        InvalidateCaches();
+
+                        foreach (var comp in companions)
+                        {
+                            string compProjMsg = AddCreatedObjectToProject(comp.Item1, comp.Item2);
+                            if (!string.IsNullOrEmpty(compProjMsg))
+                                regResult.Message += "\n" + compProjMsg;
+                        }
+                        if (extraNotes.Count > 0)
+                            regResult.Message += "\n" + string.Join("\n", extraNotes);
+                        if (!string.IsNullOrEmpty(directEditNote))
+                            regResult.Message += "\n" + directEditNote;
+                    }
+                    else
+                    {
+                        _pendingCompanions.Clear();
+                    }
+                    return regResult;
+                }
+
                 if (request.ObjectType == "AxTable" || request.ObjectType == "AxTableExtension")
                 {
                     string tableName = request.ObjectType == "AxTable" ? request.ObjectName : request.ObjectName.Split('.')[0];
@@ -192,12 +388,15 @@ namespace XppVsCode.Server.MetaModel
                     InvalidateCaches();
                     if (_tableChangeReport != null && _tableChangeReport.Count > 0)
                         result.Message += "\n" + string.Join("\n", _tableChangeReport);
+                    if (!string.IsNullOrEmpty(directEditNote))
+                        result.Message += "\n" + directEditNote;
                 }
 
                 return result;
             }
             catch (Exception ex)
             {
+                Log.Write("UpdateObject exception: " + ex);
                 // Reflection wraps the real error ("Exception has been thrown by the target of an invocation").
                 var inner = ex;
                 while (inner is System.Reflection.TargetInvocationException && inner.InnerException != null) inner = inner.InnerException;
@@ -213,6 +412,14 @@ namespace XppVsCode.Server.MetaModel
 
             try
             {
+                if (ElementRegistry != null && ElementRegistry.TryGet(objectType, out var handler))
+                {
+                    var regRead = handler.Read(objectName);
+                    if (regRead != null && regRead.Success)
+                        regRead.IsCustom = IsCustomModel(regRead.ModelName);
+                    return regRead ?? new ReadObjectResult { Success = false, ObjectType = objectType, ObjectName = objectName, Message = "Read returned null." };
+                }
+
                 var result = new ReadObjectResult { ObjectType = objectType, ObjectName = objectName, Success = true };
 
                 var read = ElementType(objectType)?.Read;
@@ -261,6 +468,19 @@ namespace XppVsCode.Server.MetaModel
             modelName = null;
             var provider = MetadataProvider;
             if (provider == null || string.IsNullOrEmpty(objectType)) return null;
+
+            if (ElementRegistry != null && ElementRegistry.TryGetProviderMapping(objectType, out var mapping) && mapping.ProviderProperty != null)
+            {
+                object mappedSub = mapping.ProviderProperty.GetValue(provider);
+                if (mappedSub == null) return null;
+                var mappedRead = FindProviderMethod(mapping.ProviderProperty.PropertyType, "Read", typeof(string));
+                object mappedObj = mappedRead?.Invoke(mappedSub, new object[] { objectName });
+                if (mappedObj == null) return null;
+                var mappedGetModelInfo = FindProviderMethod(mapping.ProviderProperty.PropertyType, "GetModelInfo", typeof(string));
+                if (mappedGetModelInfo?.Invoke(mappedSub, new object[] { objectName }) is System.Collections.IEnumerable mappedModels)
+                    modelName = mappedModels.OfType<ModelInfo>().FirstOrDefault()?.Name;
+                return mappedObj;
+            }
 
             foreach (var prop in typeof(IMetadataProvider).GetProperties())
             {

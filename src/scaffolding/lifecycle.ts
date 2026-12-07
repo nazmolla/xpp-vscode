@@ -13,6 +13,10 @@ export interface BusinessEventInput {
     module: string;
     /** insert or update: where the event is sent. */
     trigger: 'insert' | 'update';
+    /** True when table belongs to the target model (wire super() directly on the table instead of a same-model CoC class). */
+    sameModelTable?: boolean;
+    /** Optional ownership confirmation flags passed to create_object for the table CoC class. */
+    tableExtensionFlags?: Record<string, unknown>;
 }
 
 const XppTypes: Record<string, string> = {
@@ -37,7 +41,7 @@ export function businessEventElements(input: BusinessEventInput): ElementSpec[] 
     const contract = `${base}BusinessEventContract`, event = `${base}BusinessEvent`, extension = `${table}_${base}_Extension`;
     const record = `${lower(table)}Record`;
     const vars = fields.map(f => ({ ...f, variable: lower(f.name), xppType: fieldType(f) }));
-    return [
+    const elements: ElementSpec[] = [
         {
             objectType: 'AxClass', objectName: contract, body: {
                 declaration: `${doc(`Data of the ${event} business event.`)}[DataContract]\npublic final class ${contract} extends BusinessEventsContract\n{\n${vars.map(v => `    private ${v.xppType} ${v.variable};`).join('\n')}\n}`,
@@ -59,15 +63,25 @@ export function businessEventElements(input: BusinessEventInput): ElementSpec[] 
                 ],
             },
         },
-        {
+    ];
+    if (!input.sameModelTable) {
+        elements.push({
             objectType: 'AxClass', objectName: extension, body: {
                 declaration: `${doc(`Sends ${event} after a ${table} record is ${trigger === 'insert' ? 'inserted' : 'updated'}.`)}[ExtensionOf(tableStr(${table}))]\nfinal class ${extension}\n{\n}`,
                 methods: [
                     `${doc(`Sends ${event} when it is enabled in the business event catalog.`)}public void ${trigger}()\n{\n    next ${trigger}();\n    if (BusinessEventsConfigurationReader::isBusinessEventEnabled(classStr(${event})))\n    {\n        ${event}::newFrom${table}(this).send();\n    }\n}`,
                 ],
+                ...(input.tableExtensionFlags ?? {}),
             },
-        },
-    ];
+        });
+    }
+    return elements;
+}
+
+/** insert or update directly on a table owned by the same model, sending the business event after super(). */
+export function businessEventTableTrigger(input: Pick<BusinessEventInput, 'base' | 'table' | 'trigger'>): string {
+    const event = `${input.base}BusinessEvent`;
+    return `${doc(`Sends ${event} when it is enabled in the business event catalog.`)}public void ${input.trigger}()\n{\n    super();\n    if (BusinessEventsConfigurationReader::isBusinessEventEnabled(classStr(${event})))\n    {\n        ${event}::newFrom${input.table}(this).send();\n    }\n}`;
 }
 
 export interface NumberSequenceInput {
@@ -82,6 +96,15 @@ export interface NumberSequenceInput {
     table?: string;
     field?: string;
     prefix: string;
+    /** True when parametersTable belongs to the target model (add numRef directly instead of a same-model CoC class). */
+    sameModelParametersTable?: boolean;
+    moduleClassFlags?: Record<string, unknown>;
+    parametersTableFlags?: Record<string, unknown>;
+}
+
+/** Static numRef<EDT>() method for a parameters table (used directly on same-model tables or inside a CoC class). */
+export function numberSequenceNumRefMethod(edt: string): string {
+    return `${doc(`The number sequence reference of ${edt}.`, '/// <returns>The reference.</returns>\n')}public static NumberSequenceReference numRef${edt}()\n{\n    return NumberSeqReference::findReference(extendedTypeNum(${edt}));\n}`;
 }
 
 /**
@@ -90,7 +113,7 @@ export interface NumberSequenceInput {
  */
 export function numberSequenceElements(input: NumberSequenceInput): ElementSpec[] {
     const { edt, label, moduleClass, parametersTable, prefix } = input;
-    return [
+    const elements: ElementSpec[] = [
         { objectType: 'AxEdt', objectName: edt, body: { properties: { EdtType: 'String', Extends: 'Num', Label: label, HelpText: label } } },
         {
             objectType: 'AxClass', objectName: `${moduleClass}_${prefix}_Extension`, body: {
@@ -98,17 +121,20 @@ export function numberSequenceElements(input: NumberSequenceInput): ElementSpec[
                 methods: [
                     `${doc(`Adds ${edt} to the module's references (Number sequences > Generate).`)}protected void loadModule()\n{\n    next loadModule();\n\n    NumberSeqDatatype datatype = NumberSeqDatatype::construct();\n    datatype.parmDatatypeId(extendedTypeNum(${edt}));\n    datatype.parmReferenceHelp(literalStr(${xppString(label)}));\n    datatype.parmWizardIsContinuous(false);\n    datatype.parmWizardIsManual(NoYes::No);\n    datatype.parmWizardIsChangeDownAllowed(NoYes::No);\n    datatype.parmWizardIsChangeUpAllowed(NoYes::No);\n    datatype.parmWizardHighest(999999);\n    datatype.parmSortField(1000);\n    datatype.addParameterType(NumberSeqParameterType::DataArea, true, false);\n    this.create(datatype);\n}`,
                 ],
-            },
-        },
-        {
-            objectType: 'AxClass', objectName: `${parametersTable}_${prefix}_Extension`, body: {
-                declaration: `${doc(`The ${edt} number sequence reference on ${parametersTable}.`)}[ExtensionOf(tableStr(${parametersTable}))]\nfinal class ${parametersTable}_${prefix}_Extension\n{\n}`,
-                methods: [
-                    `${doc(`The number sequence reference of ${edt}.`, '/// <returns>The reference.</returns>\n')}public static NumberSequenceReference numRef${edt}()\n{\n    return NumberSeqReference::findReference(extendedTypeNum(${edt}));\n}`,
-                ],
+                ...(input.moduleClassFlags ?? {}),
             },
         },
     ];
+    if (!input.sameModelParametersTable) {
+        elements.push({
+            objectType: 'AxClass', objectName: `${parametersTable}_${prefix}_Extension`, body: {
+                declaration: `${doc(`The ${edt} number sequence reference on ${parametersTable}.`)}[ExtensionOf(tableStr(${parametersTable}))]\nfinal class ${parametersTable}_${prefix}_Extension\n{\n}`,
+                methods: [numberSequenceNumRefMethod(edt)],
+                ...(input.parametersTableFlags ?? {}),
+            },
+        });
+    }
+    return elements;
 }
 
 /** initValue of your table, getting the next number (merged into an existing initValue by the wizard). */

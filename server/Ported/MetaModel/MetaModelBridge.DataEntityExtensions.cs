@@ -456,6 +456,12 @@ namespace XppVsCode.Server.MetaModel
         /// <summary>Checks a create request before the blank object is saved, so failures leave nothing behind.</summary>
         private string PreValidateCreate(CreateObjectRequest request)
         {
+            string extOwnershipError = ValidateExtensionOwnershipPreCreate(request);
+            if (extOwnershipError != null) return extOwnershipError;
+
+            string codeExtError = ValidateAxClassCodeExtensionPreCreate(request);
+            if (codeExtError != null) return codeExtError;
+
             if (IsSecurityType(request.ObjectType))
                 return ValidateSecurityRequest(request.ToUpdateRequest());
 

@@ -7,10 +7,14 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { resolveTestConfig } = require('./test-config');
 const { csharpProjectXml, csharpClassText, buildProject, findMsBuild, runProcess } = require(path.join(__dirname, '..', 'out', 'dotnetReferences.js'));
 const { projectReferences } = require(path.join(__dirname, '..', 'out', 'solution.js'));
 
-const [exe, configFile, projectFile] = process.argv.slice(2);
+const [exeArg, configArg, projectArg] = process.argv.slice(2);
+const exe = exeArg || path.resolve(__dirname, '..', 'server', 'bin', 'XppVsCode.Server.exe');
+const configFile = resolveTestConfig(configArg);
+const projectFile = projectArg || 'C:\\Users\\Mohamed Nazmi\\source\\repos\\XvsDemo\\XvsDemo.rnrproj';
 const config = JSON.parse(fs.readFileSync(configFile, 'utf8').replace(/^\uFEFF/, ''));
 const model = /<Model>\s*([^<]+?)\s*<\/Model>/.exec(fs.readFileSync(projectFile, 'utf8'))[1];
 const projectBackup = fs.readFileSync(projectFile);

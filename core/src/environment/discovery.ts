@@ -218,7 +218,10 @@ export async function resolveConfiguration(dataverseUrl: string, options: Pick<L
  * else the local AOS of a cloud-hosted or VHD environment.
  */
 export async function loadEnvironment(dataverseUrl: string | undefined, options: LoadEnvironmentOptions = {}): Promise<XppEnvironment> {
-    const selected = dataverseUrl ? await resolveConfiguration(dataverseUrl, options).catch(() => undefined) : undefined;
+    const resolved = dataverseUrl ? await resolveConfiguration(dataverseUrl, options).catch(() => undefined) : undefined;
+    const selected = resolved ?? (options.configFile && /\.json$/i.test(options.configFile) && existsSync(options.configFile)
+        ? { configFile: options.configFile, applicationVersion: fileVersion(options.configFile), source: 'workspace' as ConfigurationSource }
+        : undefined);
     const registered = selected ? undefined : await (options.readRegistry ?? readRegistryValue)('CurrentMetadataConfig');
     // On cloud-hosted environments the registry may name Visual Studio's DefaultConfig.xml instead of an XPPConfig file.
     const registeredFile = registered && /\.json$/i.test(registered) && existsSync(registered) ? registered : undefined;
@@ -237,7 +240,7 @@ export async function loadEnvironment(dataverseUrl: string | undefined, options:
     const local = !json.RuntimePackagesDirectory && json.RuntimeHostType !== 4;
 
     return {
-        name: selected && dataverseUrl ? orgName(dataverseUrl) : local ? configurationName(configFile).toLowerCase() : configurationOrg(configFile, json),
+        name: resolved && dataverseUrl ? orgName(dataverseUrl) : local ? configurationName(configFile).toLowerCase() : configurationOrg(configFile, json),
         configFile,
         configurationName: configurationName(configFile),
         configurationSource: selected?.source ?? (registeredFile ? 'registry' : 'local'),
@@ -253,7 +256,7 @@ export async function loadEnvironment(dataverseUrl: string | undefined, options:
         defaultModelForNewProjects: json.DefaultModelForNewProjects,
         applicationVersion: selected?.applicationVersion ?? applicationVersion,
         finOpsUrl: webClientUrl(json),
-        dataverseUrl: selected ? dataverseUrl : undefined,
+        dataverseUrl: resolved ? dataverseUrl : undefined,
         local,
     };
 }

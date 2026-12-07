@@ -3,12 +3,14 @@ param(
     [switch]$ListTools,
     [string]$Project,
     [int]$TimeoutSeconds = 300,
-    [int]$MaxChars = 4000
+    [int]$MaxChars = 4000,
+    [string]$Config = ''
 )
 # Runs tool calls from a JSON file (array of {name, arguments}) against a fresh server and prints each result.
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'test-config.ps1')
 $root = Split-Path $PSScriptRoot -Parent
-$cfg = (Get-ItemProperty 'HKCU:\Software\Microsoft\Dynamics\AX7\Development\Configurations').CurrentMetadataConfig
+$cfg = Resolve-XppTestConfig $Config
 $calls = if ($ListTools) { @() } else { Get-Content $CallsFile -Raw | ConvertFrom-Json }
 
 $psi = New-Object System.Diagnostics.ProcessStartInfo

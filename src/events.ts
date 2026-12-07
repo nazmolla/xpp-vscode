@@ -1,4 +1,7 @@
 import * as vscode from 'vscode';
+import { confirmEventHandlerCopy } from './ownershipUi';
+import { readProject } from './project';
+import { XppServerClient } from './serverClient';
 
 /** One event of an element, a form part or a method, as Visual Studio's Events nodes show them. */
 export interface EventSpec {
@@ -162,7 +165,14 @@ export function handlerQuery(spec: EventSpec, wholeElement = false): { path: str
 }
 
 /** Copies the handler to the clipboard (Visual Studio's "Copy event handler method"). */
-export async function copyEventHandler(spec: EventSpec): Promise<void> {
+export async function copyEventHandler(spec: EventSpec, server?: XppServerClient): Promise<void> {
+    if (server && spec.kind.toLowerCase() !== 'delegate') {
+        const modelName = (await readProject().catch(() => undefined))?.model;
+        const proceed = await confirmEventHandlerCopy(server, spec.elementType, spec.element, modelName);
+        if (!proceed) {
+            return;
+        }
+    }
     await vscode.env.clipboard.writeText(handlerText(spec));
     vscode.window.setStatusBarMessage(`$(clippy) Event handler for ${eventLabel(spec)} copied`, 4000);
 }

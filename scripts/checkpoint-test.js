@@ -6,8 +6,12 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { resolveTestConfig } = require('./test-config');
 
-const [exe, config, model] = process.argv.slice(2);
+const [exeArg, configArg, modelArg] = process.argv.slice(2);
+const exe = exeArg || path.resolve(__dirname, '..', 'server', 'bin', 'XppVsCode.Server.exe');
+const config = resolveTestConfig(configArg);
+const model = modelArg || 'testcust';
 const testClass = 'XvsCheckpointTest';
 const otherType = 'AxClass';
 const otherName = 'XvsCheckpointOther';

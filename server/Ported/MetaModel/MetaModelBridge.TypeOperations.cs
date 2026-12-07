@@ -10,6 +10,7 @@ using Microsoft.Dynamics.AX.Metadata.Core.Collections;
 using Microsoft.Dynamics.AX.Metadata.Core.MetaModel;
 using Microsoft.Dynamics.AX.Metadata.Providers;
 using Microsoft.Dynamics.AX.Metadata.Service;
+using Microsoft.Dynamics.AX.Metadata.Storage;
 using XppVsCode.Server.Host;
 
 namespace XppVsCode.Server.MetaModel
@@ -304,7 +305,7 @@ namespace XppVsCode.Server.MetaModel
                 return "Extensions must be created in a custom model; '" + (targetModel ?? "<unresolved>")
                     + "' is not one. Pass modelName of your own model.";
 
-            return null;
+            return EvaluateNewExtensionOwnership(req, baseType, baseName, targetModel);
         }
 
         private ModelSaveInfo GetExtensionSaveInfo(string objectType, string objectName, out string error)
@@ -345,16 +346,29 @@ namespace XppVsCode.Server.MetaModel
             if (cls == null)
                 return Fail("Class '" + req.ObjectName + "' not found.");
 
-            var saveInfo = GetModelSaveInfoForObject("AxClass", req.ObjectName);
+            string ownerModel = GetObjectModelName("AxClass", req.ObjectName);
+            var saveInfo = !string.IsNullOrEmpty(ownerModel) ? GetModelSaveInfo(ownerModel) : GetModelSaveInfo(null);
             if (saveInfo == null) return Fail("Cannot resolve model for '" + req.ObjectName + "'.");
 
+            var candidate = ObjectCloner.MakeCopy(cls);
             if (!string.IsNullOrEmpty(req.Declaration))
-                cls.Declaration = PrepareSource(req.Declaration, req.FormatCode);
+                candidate.Declaration = PrepareSource(req.Declaration, req.FormatCode);
 
-            UpdateMethods(cls.Methods, req.Methods, req.RemoveMethodNames, req.FormatCode);
-            ApplyTypedMetadata(cls, req);
-            MetaService.UpdateClass(cls, saveInfo);
-            return Ok("Updated AxClass '" + req.ObjectName + "'.");
+            UpdateMethods(candidate.Methods, req.Methods, req.RemoveMethodNames, req.FormatCode);
+            ApplyTypedMetadata(candidate, req);
+
+            var notes = new List<string>();
+            if (!req.SkipPostCreateRevalidation)
+            {
+                string codeExtError = ValidateAxClassCodeExtensionPreUpdate(cls, candidate, req, ownerModel, notes);
+                if (codeExtError != null)
+                    return Fail(codeExtError);
+                saveInfo = !string.IsNullOrEmpty(ownerModel) ? GetModelSaveInfo(ownerModel) : GetModelSaveInfo(null);
+                if (saveInfo == null) return Fail("Cannot resolve model for '" + req.ObjectName + "'.");
+            }
+
+            MetaService.UpdateClass(candidate, saveInfo);
+            return Ok("Updated AxClass '" + req.ObjectName + "'." + (notes.Count > 0 ? "\n" + string.Join("\n", notes) : ""));
         }
 
         private MetaModelResult UpdateTable(UpdateObjectRequest req)
@@ -384,20 +398,108 @@ namespace XppVsCode.Server.MetaModel
 
         private MetaModelResult UpdateForm(UpdateObjectRequest req)
         {
-            var frm = MetaService.GetForm(req.ObjectName);
-            if (frm == null)
+            var stored = MetaService.GetForm(req.ObjectName);
+            if (stored == null)
                 return Fail("Form '" + req.ObjectName + "' not found.");
 
             var saveInfo = GetModelSaveInfoForObject("AxForm", req.ObjectName);
             if (saveInfo == null) return Fail("Cannot resolve model for '" + req.ObjectName + "'.");
 
+            var notes = new List<string>();
+            string requestError = CheckFormRequest(stored, req, notes);
+            if (requestError != null) return Fail(requestError);
+
+            // Always clone stored unconditionally so an exception during declaration/methods/properties/typedMetadata
+            // never leaves the cached MetaService instance half-mutated in memory.
+            bool edits = HasFormEdits(req);
+            EffectiveForm before = null;
+            if (edits)
+            {
+                before = BuildEffectiveForm(req.ObjectName);
+                var errors = ValidateFormEdits(stored, before, req);
+                if (errors.Count > 0)
+                    return Fail("Form not saved. Fix these and retry (call xpp_get_form_layout to see valid parents and siblings):\n  - "
+                        + string.Join("\n  - ", errors.Distinct()));
+            }
+            var frm = ObjectCloner.MakeCopy(stored);
+
             if (!string.IsNullOrEmpty(req.Declaration))
                 frm.SourceCode.Declaration = PrepareSource(req.Declaration, req.FormatCode);
 
             UpdateMethods(frm.Methods, req.Methods, req.RemoveMethodNames, req.FormatCode);
-            ApplyTypedMetadata(frm, req);
+
+            // Properties of the design given on the form (Caption, Pattern, ...; Label means Caption) are set on the design.
+            var formProperties = req.Properties;
+            var designProperties = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (req.Properties != null)
+            {
+                formProperties = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var kv in req.Properties)
+                {
+                    string designName = FormDesignPropertyName(kv.Key);
+                    if (designName == null) formProperties[kv.Key] = kv.Value;
+                    else
+                    {
+                        designProperties[designName] = kv.Value;
+                        notes.Add(kv.Key + " is a property of the form's design: set Design." + designName + ".");
+                    }
+                }
+            }
+            var requested = req.Properties;
+            req.Properties = formProperties;
+            try { ApplyTypedMetadata(frm, req); }
+            finally { req.Properties = requested; }
+            if (designProperties.Count > 0)
+            {
+                if (frm.Design == null) frm.Design = new AxFormDesign();
+                ApplyProperties(frm.Design, designProperties);
+            }
+
+            var report = new List<string>();
+            var moved = new List<FormControlDto>();
+            if (edits)
+            {
+                var errorsBefore = new HashSet<string>(RunFormPatternValidator(stored, out _).Where(IsErrorSeverity).Select(FormatDiagnostic));
+                report = ApplyFormEdits(frm, req, out moved);
+                if ((req.RemoveControls?.Count ?? 0) > 0) notes.AddRange(RemovedControlsInCode(stored, frm, req.RemoveControls));
+
+                var newControls = new Dictionary<string, FormControlDto>(StringComparer.OrdinalIgnoreCase);
+                FlattenControls(req.Controls, newControls);
+                var patternApplied = ApplyPatternRequiredValues(new PatternTarget
+                {
+                    Preview = () => BuildEffectiveForm(req.ObjectName, null, frm),
+                    Find = name => FindDesignControl(frm.Design, name)?.Control,
+                }, newControls.Keys.ToList(), (req.UpdateControls ?? new List<FormControlDto>()).Select(u => u.Name).Where(n => !string.IsNullOrEmpty(n)).ToList());
+                if (patternApplied.Count > 0) report.Add("Set as the form pattern requires:\n  - " + string.Join("\n  - ", patternApplied));
+
+                var blocking = RunFormPatternValidator(frm, out _).Where(IsErrorSeverity).Select(FormatDiagnostic)
+                    .Where(d => !errorsBefore.Contains(d)).Distinct().ToList();
+                if (blocking.Count > 0)
+                    return Fail("Form not saved: with this change the build would report:\n  - " + string.Join("\n  - ", blocking)
+                        + "\nCall xpp_get_form_layout on the parent to see what its pattern expects, adjust the request and retry. Nothing was saved.");
+            }
+
             MetaService.UpdateForm(frm, saveInfo);
-            return Ok("Updated AxForm '" + req.ObjectName + "'.");
+
+            if (edits)
+            {
+                var saved = MetadataProvider.Forms.Read(req.ObjectName) ?? frm;
+                var toVerify = new List<FormControlDto>(req.Controls ?? new List<FormControlDto>());
+                toVerify.AddRange(moved);
+                var placement = VerifyFormPlacement(req.ObjectName, toVerify, before, saved,
+                    new HashSet<string>(req.RemoveControls ?? new List<string>(), StringComparer.OrdinalIgnoreCase));
+                if ((req.RemoveControls?.Count ?? 0) > 0)
+                {
+                    var after = BuildEffectiveForm(req.ObjectName, null, saved);
+                    foreach (string name in req.RemoveControls.Where(n => after.ByName.ContainsKey(n)))
+                        placement.Errors.Add("'" + name + "' is still on the form after removal.");
+                }
+                if (placement.Errors.Count > 0)
+                    return Fail("Saved AxForm '" + req.ObjectName + "', but the placement check failed:\n  - " + string.Join("\n  - ", placement.Errors));
+                if (placement.Placed.Count > 0) report.Add("Placement verified:\n  - " + string.Join("\n  - ", placement.Placed));
+            }
+            report.AddRange(notes);
+            return Ok("Updated AxForm '" + req.ObjectName + "'." + (report.Count > 0 ? "\n" + string.Join("\n", report) : ""));
         }
 
         private MetaModelResult UpdateEdt(UpdateObjectRequest req)

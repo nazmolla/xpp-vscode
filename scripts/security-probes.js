@@ -1,17 +1,16 @@
-// Security probes (DAST) against the built server and the active D365FO configuration: node scripts/security-probes.js [--model testcust]
+// Security probes (DAST) against the built server and the D365FO test configuration: node scripts/security-probes.js [--config <json>] [--model testcust]
 // Writes only throw-away objects (XvsDast*) in the given custom model and deletes them. Probes against standard objects carry
 // a payload the handler rejects before saving, so even a missing ownership check cannot change standard metadata.
-const { spawn, execSync } = require('child_process');
+const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const { resolveTestConfig } = require('./test-config');
 
 const argv = process.argv.slice(2);
 const modelArg = argv.indexOf('--model');
 const model = modelArg >= 0 ? argv[modelArg + 1] : 'testcust';
 const configArg = argv.indexOf('--config');
-const reg = configArg >= 0 ? '' : execSync('reg query "HKCU\\Software\\Microsoft\\Dynamics\\AX7\\Development\\Configurations" /v CurrentMetadataConfig', { encoding: 'utf8' });
-const config = configArg >= 0 ? argv[configArg + 1] : /CurrentMetadataConfig\s+REG_SZ\s+(.+)/.exec(reg)?.[1]?.trim();
-if (!config) { console.log('No active D365FO configuration.'); process.exit(2); }
+const config = resolveTestConfig(configArg >= 0 ? argv[configArg + 1] : undefined);
 
 const child = spawn(path.resolve(__dirname, '..', 'server', 'bin', 'XppVsCode.Server.exe'), ['--config', config], { windowsHide: true });
 const pending = new Map();

@@ -395,9 +395,19 @@ FINISH - close everything the tools can close:
 STEP 0 - who owns the target?
   a. Standard Microsoft package -> CANNOT modify; MUST extend.
   b. Another ISV/partner model -> same: extend, don't modify.
-  c. YOUR model (same ModelModule) -> modify directly (fields, methods, code), no extension needed.
-  d. Another of your own models (different package) -> may modify at source, but consider extending from
-     the consuming model to keep dependency direction clean.
+  c. YOUR model (same model Name in the descriptor — NOT just same ModelModule, which is the package) ->
+     modify directly (fields, methods, code), no extension needed.
+     NEVER create an extension, Chain of Command class or event handler for an object of your own model
+     (except [SubscribesTo] on a delegate). Your own forms change step by step: xpp_update_object with
+     dataSources, updateDataSources, removeDataSources, parts, removeParts, controls, updateControls,
+     removeControls, nodeMethods and removeNodeMethods (to change a container: add the new one, move the
+     children with updateControls, remove the old one, in one request; for methods on data sources, data
+     fields or controls pass nodeMethods with path "DataSources/<Ds>", "DataSources/<Ds>/Fields/<Field>"
+     or "Controls/<Control>").
+  d. Another of your own custom models (even if it shares the same legacy ModelModule package, or lives in
+     a different package) -> separate model ownership decision: modify the owner model directly only when
+     the change belongs to that model's domain/contract, or extend from the consuming model to keep model
+     boundaries and dependency direction clean.
   e. Does not exist yet -> CREATE it in the appropriate model.
 STEP 1 - where: own functionality -> your model; shared utility -> a common/shared model; extension of a
   foreign object -> always YOUR model, never the foreign one; referenced packages must be in your
@@ -554,7 +564,7 @@ DECISION TREE:
 == OBJECT TYPES & THEIR PROPERTIES ==
 
   - Metadata is produced by the tools; describe objects semantically, never as XML.
-  - Table: TableGroup, CacheLookup, PrimaryIndex/ClusterIndex (reference an index by name), TitleField1/2,
+  - Table: TableGroup, CacheLookup, PrimaryIndex/ClusteredIndex (reference an index by name), TitleField1/2,
     ValidTimeStateFieldType (Date/UtcDateTime = date-effective: ALWAYS check it when reading a table;
     queries MUST then use validtimestate). Standard methods: find(key, _forUpdate), exist(key),
     initValue(), validateWrite(), validateDelete(). DeleteAction: None, Cascade, Restricted.

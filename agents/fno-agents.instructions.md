@@ -16,10 +16,10 @@ is about D365FO:
 
 | Agent | For | Use it to |
 |---|---|---|
-| F&O Developer | Developer | X++ developer for Dynamics 365 Finance & Operations. Use to build or change features: extensions first (Chain of Command, event handlers, metadata extensions), standard patterns reused, then build and validate. |
+| F&O Developer | Developer | X++ developer for Dynamics 365 Finance & Operations. Use to build or change features: direct edits in the owning model, extensions on standard or ISV elements (Chain of Command, event handlers, metadata extensions), standard patterns reused, then build and validate. |
 | F&O Code Reviewer | Developer | Read-only X++ code reviewer. Use to review a branch, a change or an element for best practice, performance, security, deprecated APIs and team rules, with findings by element and method. |
 | F&O Support | Developer | Troubleshooter for errors, call stacks, batch failures and traces in Dynamics 365 Finance & Operations. Use to find where an error comes from, why it happens and how to fix it. |
-| F&O Solution Designer | Both | Turns one requirement into a functional and technical design for Dynamics 365 Finance & Operations: standard features first, then the elements to extend or create, data model, security and tests. Writes no code. |
+| F&O Solution Designer | Both | Turns one requirement into a functional and technical design for Dynamics 365 Finance & Operations: standard features first, then the elements to create, edit or extend by model ownership, data model, security and tests. Writes no code. |
 | F&O Architect | Both | Solution architect for Dynamics 365 Finance & Operations: the overall solution across requirements, models and packages, extension and ISV strategy, integrations, ALM, environments and performance at scale. |
 | F&O Security & License | Both | Security and license analyst for Dynamics 365 Finance & Operations: who can access what, role, duty and privilege design, license cost, segregation of duties and security gaps in custom code. |
 | F&O Performance | Developer | Performance analyst for Dynamics 365 Finance & Operations: static performance review of X++, trace analysis, query plans and specific fixes. |

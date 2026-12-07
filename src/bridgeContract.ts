@@ -13,6 +13,7 @@ export const BridgeActions = [
     'project_references', 'add_reference', 'remove_reference',
     'report_info', 'get_report_design', 'set_report_design', 'render_report', 'create_precision_design', 'add_report_data_region', 'report_datasource_schema', 'set_report_dataset_query',
     'list_form_patterns', 'apply_form_pattern',
+    'classify_ownership', 'get_model_profile',
 ] as const;
 
 export type BridgeAction = typeof BridgeActions[number];

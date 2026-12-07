@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using XppVsCode.Server.ElementTypes;
+using XppVsCode.Server.Ownership;
 
 namespace XppVsCode.Server.MetaModel
 {
@@ -61,25 +63,110 @@ namespace XppVsCode.Server.MetaModel
             _policy = services.Policy ?? throw new ArgumentNullException(nameof(services.Policy));
             _agentWrites = services.AgentWrites;
             _checkpoints = services.Checkpoints;
+            _modelProfiles = services.ModelProfiles;
+            _ownershipClassifier = services.OwnershipClassifier;
+            _ownershipPolicy = services.OwnershipPolicy;
+            _codeExtensionValidator = services.CodeExtensionValidator;
+            _schemaProvider = services.SchemaProvider;
             RegisterActions();
         }
 
         private readonly IWritePolicy _policy;
         private readonly IAgentSession _agentWrites;
         private readonly IAgentSession _checkpoints;
+        private readonly IModelProfileService _modelProfiles;
+        private readonly IOwnershipClassifier _ownershipClassifier;
+        private readonly IOwnershipPolicy _ownershipPolicy;
+        private readonly ICodeExtensionValidator _codeExtensionValidator;
+        private readonly IMetadataSchemaProvider _schemaProvider;
 
         /// <summary>Every action the bridge serves. Other components add theirs (the cross-reference queries, see ToolRouter).</summary>
         public BridgeActionRegistry Actions { get; } = new BridgeActionRegistry();
 
-        private string WriteDenial(WriteKind write, string body)
+        private string CanonicalizeObjectTarget(string objectType, string objectName)
         {
+            if (!string.Equals(objectType, "AxLabelFile", StringComparison.OrdinalIgnoreCase)
+                || string.IsNullOrWhiteSpace(objectName))
+            {
+                return objectName;
+            }
+
+            if (_objects is MetaModelBridge bridge)
+                return bridge.CanonicalizeObjectName(objectType, objectName);
+
+            string trimmed = objectName.Trim();
+            var list = _discovery?.ListObjects(null, "AxLabelFile", trimmed + "_", 50);
+            if (list?.Objects != null && list.Objects.Count > 0)
+                return MetaModelBridge.ResolveBareLabelFileName(trimmed, list.Objects.Select(o => o.ObjectName));
+            return trimmed;
+        }
+
+        private string CheckCrossModelLabelOwnership(string body, string rawLabelFile, out string approvedCrossModelNote)
+        {
+            approvedCrossModelNote = null;
+            if (_ownershipPolicy == null || string.IsNullOrWhiteSpace(rawLabelFile))
+                return null;
+
+            string canonicalLabelObj = CanonicalizeObjectTarget("AxLabelFile", rawLabelFile.Trim());
+            var decision = OwnershipDecisionInput.Parse(
+                Str(body, "ownershipChoice"),
+                Str(body, "ownershipReason"),
+                Flag(body, "confirmSameModelExtension"));
+            var eval = _ownershipPolicy.EvaluateDirectEditAttempt("AxLabelFile", canonicalLabelObj, activeTargetModelName: null, decision);
+            var ownershipCase = eval?.Classification?.Case;
+            if (ownershipCase != OwnershipCase.SamePackageOtherCustomModel
+                && ownershipCase != OwnershipCase.ReferencedCustomPackage
+                && ownershipCase != OwnershipCase.UnreferencedCustomPackage)
+            {
+                return null;
+            }
+
+            if (!eval.Allowed)
+                return eval.Message ?? "Ownership policy refused modifying this label file.";
+
+            string ownerModel = eval.EffectiveTargetModelName ?? eval.Classification?.OwnerModelName;
+            approvedCrossModelNote = "Target model: " + ownerModel
+                + (!string.IsNullOrWhiteSpace(decision.Reason) ? " (" + decision.Reason.Trim() + ")." : ".")
+                + (!string.IsNullOrEmpty(eval.FriendPackageNote) ? " " + eval.FriendPackageNote : "");
+            return null;
+        }
+
+        private string WriteDenial(string action, WriteKind write, string body, out string approvedCrossModelNote)
+        {
+            approvedCrossModelNote = null;
             bool checkOnly = Flag(body, "checkOnly");
+            string objectType = Str(body, "objectType"), objectName = CanonicalizeObjectTarget(objectType, Str(body, "objectName"));
             string denial = write == WriteKind.Edit && !checkOnly
-                ? _policy.EditDenial(Str(body, "objectType"), Str(body, "objectName"))
+                ? _policy.EditDenial(objectType, objectName)
                 : write == WriteKind.Create || write == WriteKind.Copy ? _policy.TargetModelDenial(Str(body, "modelName")) : null;
-            if (denial != null || _agentWrites == null || checkOnly || !(write == WriteKind.Edit || write == WriteKind.Create))
+            if (denial != null)
                 return denial;
-            string objectType = Str(body, "objectType"), objectName = Str(body, "objectName");
+
+            if (write == WriteKind.Edit && !checkOnly && _ownershipPolicy != null
+                && !string.Equals(action, "delete_object", StringComparison.Ordinal)
+                && !string.IsNullOrEmpty(objectType) && !string.IsNullOrEmpty(objectName))
+            {
+                var decision = OwnershipDecisionInput.Parse(
+                    Str(body, "ownershipChoice"),
+                    Str(body, "ownershipReason"),
+                    Flag(body, "confirmSameModelExtension"));
+                var eval = _ownershipPolicy.EvaluateDirectEditAttempt(objectType, objectName, activeTargetModelName: null, decision);
+                if (!eval.Allowed)
+                    return eval.Message ?? "Ownership policy refused modifying this element.";
+                if (eval.Classification != null
+                    && (eval.Classification.Case == OwnershipCase.SamePackageOtherCustomModel
+                        || eval.Classification.Case == OwnershipCase.ReferencedCustomPackage
+                        || eval.Classification.Case == OwnershipCase.UnreferencedCustomPackage))
+                {
+                    string ownerModel = eval.EffectiveTargetModelName ?? eval.Classification.OwnerModelName;
+                    approvedCrossModelNote = "Target model: " + ownerModel
+                        + (!string.IsNullOrWhiteSpace(decision.Reason) ? " (" + decision.Reason.Trim() + ")." : ".")
+                        + (!string.IsNullOrEmpty(eval.FriendPackageNote) ? " " + eval.FriendPackageNote : "");
+                }
+            }
+
+            if (_agentWrites == null || checkOnly || !(write == WriteKind.Edit || write == WriteKind.Create))
+                return null;
             denial = _agentWrites.AgentScopeDenial(objectType, objectName);
             if (denial == null)
                 _agentWrites.BeforeAgentWrite(objectType, objectName);
@@ -102,16 +189,40 @@ namespace XppVsCode.Server.MetaModel
             {
                 if (registered == null)
                     return "{\"success\":false,\"message\":\"Unknown action: " + EscapeJson(action ?? "") + "\"}";
-                string denial = WriteDenial(registered.Write, body);
+                string denial = WriteDenial(action, registered.Write, body, out string approvedCrossModelNote);
                 if (denial != null)
                     return SerializeResult(new MetaModelResult { Success = false, Message = denial });
-                return registered.Handler(body);
+                string response = registered.Handler(body);
+                if (!string.IsNullOrEmpty(approvedCrossModelNote)
+                    && !string.IsNullOrEmpty(response)
+                    && response.IndexOf("Target model: ", StringComparison.Ordinal) < 0)
+                {
+                    response = AppendNoteToSuccessJson(response, approvedCrossModelNote);
+                }
+                return response;
             }
             catch (Exception ex)
             {
                 BridgeLog("Dispatch " + action + " failed: " + ex);
                 return "{\"success\":false,\"message\":\"" + EscapeJson(MetaModelBridge.Cause(ex)) + "\"}";
             }
+        }
+
+        private static string AppendNoteToSuccessJson(string responseJson, string note)
+        {
+            try
+            {
+                var serializer = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+                if (serializer.DeserializeObject(responseJson) is Dictionary<string, object> dict
+                    && dict.TryGetValue("success", out object ok) && ok is bool okFlag && okFlag)
+                {
+                    string existing = dict.TryGetValue("message", out object m) ? m as string : null;
+                    dict["message"] = string.IsNullOrEmpty(existing) ? note : existing + "\n" + note;
+                    return serializer.Serialize(dict);
+                }
+            }
+            catch { }
+            return responseJson;
         }
 
         private static string Str(string body, string key) => ExtractJsonString(body, key);
@@ -147,7 +258,7 @@ namespace XppVsCode.Server.MetaModel
             a.Add("get_model_info", HandleGetModelInfo);
             a.Add("list_models", HandleListModels);
             a.Add("get_environment", HandleGetEnvironment);
-            a.Add("get_object_type_schema", HandleGetObjectTypeSchema);
+            a.Add("get_object_type_schema", HandleGetObjectTypeSchema, usesMetadata: false);
             a.Add("get_form_layout", HandleGetFormLayout);
             a.Add("type_members", b => _discovery.TypeMembersJson(Str(b, "objectType"), Str(b, "objectName")));
             a.Add("dump_element", b => _discovery.DumpElementJson(Str(b, "objectType"), Str(b, "objectName")));
@@ -157,8 +268,8 @@ namespace XppVsCode.Server.MetaModel
             a.Add("read_label", HandleReadLabel);
             a.Add("create_label", HandleCreateLabel);
             a.Add("label_file_entries", b => _labels.LabelFileEntriesJson(Str(b, "labelFile"), Str(b, "search"), Strings(b, "languages")?.ToList(), Int(b, "limit", 500)));
-            a.Add("save_label", b => _labels.SaveLabelJson(Str(b, "labelFile"), Str(b, "labelId"), ExtractJsonObject(b, "texts"), Str(b, "comment")));
-            a.Add("delete_label", b => _labels.DeleteLabelJson(Str(b, "labelFile"), Str(b, "labelId")));
+            a.Add("save_label", HandleSaveLabel);
+            a.Add("delete_label", HandleDeleteLabel);
 
             // Project
             a.Add("add_to_project", HandleAddToProject);
@@ -263,10 +374,17 @@ namespace XppVsCode.Server.MetaModel
             // Models
             a.Add("get_model", b => _models.GetModelJson(Str(b, "name")));
             a.Add("create_model", b => _models.CreateModelJson(Str(b, "name"), Str(b, "displayName"), Str(b, "publisher"),
-                Str(b, "layer"), Str(b, "description"), Strings(b, "references")));
+                Str(b, "layer"), Str(b, "description"), Strings(b, "references"),
+                FindTopLevelKey(b, "internalsVisibleTo") >= 0 ? (Strings(b, "internalsVisibleTo") ?? new string[0]) : null));
             a.Add("update_model", b => _models.UpdateModelJson(Str(b, "name"), Str(b, "displayName"), Str(b, "publisher"),
-                Str(b, "description"), b.Contains("\"references\"") ? Strings(b, "references") : null));
+                Str(b, "description"),
+                FindTopLevelKey(b, "references") >= 0 ? (Strings(b, "references") ?? new string[0]) : null,
+                FindTopLevelKey(b, "internalsVisibleTo") >= 0 ? (Strings(b, "internalsVisibleTo") ?? new string[0]) : null));
             a.Add("list_packages", b => _models.ListPackagesJson());
+
+            // Ownership & model architectural profiles
+            a.Add("classify_ownership", HandleClassifyOwnership);
+            a.Add("get_model_profile", HandleGetModelProfile);
 
             // Project packages (.axpp)
             a.Add("export_project", b => _packages.ExportProjectJson(Str(b, "projectFile"), Str(b, "outputFile")));
@@ -289,6 +407,9 @@ namespace XppVsCode.Server.MetaModel
                 Methods = ExtractMethodSources(body),
                 ModelName = ExtractJsonString(body, "modelName"),
                 FormatCode = !"false".Equals(ExtractJsonString(body, "formatCode"), StringComparison.OrdinalIgnoreCase),
+                OwnershipChoice = ExtractJsonString(body, "ownershipChoice"),
+                OwnershipReason = ExtractJsonString(body, "ownershipReason"),
+                ConfirmSameModelExtension = Flag(body, "confirmSameModelExtension"),
                 Properties = ExtractJsonObject(body, "properties"),
                 EnumValues = ParseEnumValues(body),
                 Fields = ParseFields(body),
@@ -299,6 +420,8 @@ namespace XppVsCode.Server.MetaModel
                 DataSources = ParseDataSources(body),
                 Controls = ParseFormControls(body, "controls"),
                 ControlModifications = ParseControlModifications(body),
+                Parts = ParseFormParts(body),
+                NodeMethods = ParseNodeMethods(body),
                 Privileges = ExtractJsonStringArray(body, "privileges")?.ToList(),
                 Duties = ExtractJsonStringArray(body, "duties")?.ToList(),
                 DataEntityPermissions = ParseDataEntityPermissions(body),
@@ -307,17 +430,23 @@ namespace XppVsCode.Server.MetaModel
                 SkipStagingTable = "true".Equals(ExtractJsonString(body, "skipStagingTable"), StringComparison.OrdinalIgnoreCase)
             };
 
-            // Reject any formatted markup in declaration or methods
+            // Reject any formatted markup in declaration, methods, or nested form nodeMethods
             string error = RejectIfFormattedContent(req.Declaration, "declaration")
-                        ?? RejectIfFormattedContentArray(req.Methods, "methods");
+                        ?? RejectIfFormattedContentArray(req.Methods, "methods")
+                        ?? RejectIfFormattedNodeMethods(req.NodeMethods);
             if (error != null)
                 return SerializeResult(new MetaModelResult { Success = false, Message = error });
 
             // Fallback: Copilot may stuff typed metadata into "metadata" as a JSON string
             error = NormalizeFromMetadata(body, req);
-            if (req.TypedMetadataJson == null) req.TypedMetadataJson = RootDataEntitiesAsTypedMetadata(body);
+            if (req.TypedMetadataJson == null && _schemaProvider == null)
+                req.TypedMetadataJson = RootDataEntitiesAsTypedMetadata(body);
             if (error != null)
                 return SerializeResult(new MetaModelResult { Success = false, Message = error });
+
+            PopulateParsedRequestEnvelope(body, out string rawIfInvalid, out var parsedDict);
+            req.RawBodyJson = rawIfInvalid;
+            req.ParsedRequest = parsedDict;
 
             BridgeLog("create_object type=" + req.ObjectType + " name=" + req.ObjectName
                 + " props=" + (req.Properties?.Count ?? 0)
@@ -344,10 +473,65 @@ namespace XppVsCode.Server.MetaModel
                 req.Properties, req.Fields, req.EnumValues, req.Indexes,
                 req.Relations, req.FieldGroups, req.EntryPoints, req.DataSources);
             createValidateReq.Controls = req.Controls;
+            createValidateReq.Parts = req.Parts;
             var validation = _objects.ValidateObject(createValidateReq);
 
             result.Message += _objects.BestPracticeReport(req.ObjectType, req.ObjectName);
             return SerializeResultWithValidation(result, validation);
+        }
+
+        private static void PopulateParsedRequestEnvelope(
+            string body,
+            out string rawJsonIfMalformed,
+            out IReadOnlyDictionary<string, object> parsedRequest)
+        {
+            rawJsonIfMalformed = null;
+            parsedRequest = null;
+            if (string.IsNullOrWhiteSpace(body))
+                return;
+
+            try
+            {
+                var serializer = new System.Web.Script.Serialization.JavaScriptSerializer
+                {
+                    MaxJsonLength = int.MaxValue,
+                    RecursionLimit = 256
+                };
+                if (!(serializer.DeserializeObject(body) is Dictionary<string, object> root))
+                {
+                    rawJsonIfMalformed = body;
+                    return;
+                }
+
+                var normalized = new Dictionary<string, object>(StringComparer.Ordinal);
+                foreach (var kv in root)
+                {
+                    if (string.Equals(kv.Key, "action", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    normalized[kv.Key] = kv.Value;
+                }
+
+                // If legacy "metadata" JSON string was passed, unpack its keys and remove "metadata" so SchemaValidator validates the unpacked keys.
+                string metaKey = normalized.Keys.FirstOrDefault(k => string.Equals(k, "metadata", StringComparison.OrdinalIgnoreCase));
+                if (metaKey != null && normalized[metaKey] is string metaStr && !string.IsNullOrWhiteSpace(metaStr))
+                {
+                    if (serializer.DeserializeObject(metaStr) is Dictionary<string, object> metaObj)
+                    {
+                        normalized.Remove(metaKey);
+                        foreach (var mkv in metaObj)
+                        {
+                            if (!normalized.Keys.Any(k => string.Equals(k, mkv.Key, StringComparison.OrdinalIgnoreCase)))
+                                normalized[mkv.Key] = mkv.Value;
+                        }
+                    }
+                }
+
+                parsedRequest = normalized;
+            }
+            catch
+            {
+                rawJsonIfMalformed = body;
+            }
         }
 
         private string HandleReadObject(string body)
@@ -373,11 +557,15 @@ namespace XppVsCode.Server.MetaModel
             {
                 ObjectType = ExtractJsonString(body, "objectType"),
                 ObjectName = ExtractJsonString(body, "objectName"),
+                ModelName = ExtractJsonString(body, "modelName"),
                 TypedMetadataJson = ExtractJsonObjectRaw(body, "typedMetadata"),
                 Declaration = ExtractJsonString(body, "declaration"),
                 Methods = ExtractMethodSources(body),
                 RemoveMethodNames = ExtractJsonStringArray(body, "removeMethodNames"),
                 FormatCode = !"false".Equals(ExtractJsonString(body, "formatCode"), StringComparison.OrdinalIgnoreCase),
+                OwnershipChoice = ExtractJsonString(body, "ownershipChoice"),
+                OwnershipReason = ExtractJsonString(body, "ownershipReason"),
+                ConfirmSameModelExtension = Flag(body, "confirmSameModelExtension"),
                 Properties = ExtractJsonObject(body, "properties"),
                 EnumValues = ParseEnumValues(body),
                 Fields = ParseFields(body),
@@ -398,6 +586,12 @@ namespace XppVsCode.Server.MetaModel
                 UpdateControls = ParseFormControls(body, "updateControls"),
                 RemoveControls = ExtractJsonStringArray(body, "removeControls")?.ToList(),
                 RemoveControlModifications = ExtractJsonStringArray(body, "removeControlModifications")?.ToList(),
+                UpdateDataSources = ParseUpdateDataSources(body),
+                RemoveDataSources = ExtractJsonStringArray(body, "removeDataSources")?.ToList(),
+                Parts = ParseFormParts(body),
+                RemoveParts = ExtractJsonStringArray(body, "removeParts")?.ToList(),
+                NodeMethods = ParseNodeMethods(body),
+                RemoveNodeMethods = ParseRemoveNodeMethods(body),
                 UpdateFields = ParseFields(body, defaultFieldType: false, key: "updateFields"),
                 RemoveFields = ExtractJsonStringArray(body, "removeFields")?.ToList(),
                 RemoveIndexes = ExtractJsonStringArray(body, "removeIndexes")?.ToList(),
@@ -405,17 +599,23 @@ namespace XppVsCode.Server.MetaModel
                 RemoveRelations = ExtractJsonStringArray(body, "removeRelations")?.ToList()
             };
 
-            // Reject any formatted markup in declaration or methods
+            // Reject any formatted markup in declaration, methods, or nested form nodeMethods
             string error = RejectIfFormattedContent(req.Declaration, "declaration")
-                        ?? RejectIfFormattedContentArray(req.Methods, "methods");
+                        ?? RejectIfFormattedContentArray(req.Methods, "methods")
+                        ?? RejectIfFormattedNodeMethods(req.NodeMethods);
             if (error != null)
                 return SerializeResult(new MetaModelResult { Success = false, Message = error });
 
             // Fallback: Copilot may stuff typed metadata into "metadata" as a JSON string
             error = NormalizeFromMetadata(body, req);
-            if (req.TypedMetadataJson == null) req.TypedMetadataJson = RootDataEntitiesAsTypedMetadata(body);
+            if (req.TypedMetadataJson == null && _schemaProvider == null)
+                req.TypedMetadataJson = RootDataEntitiesAsTypedMetadata(body);
             if (error != null)
                 return SerializeResult(new MetaModelResult { Success = false, Message = error });
+
+            PopulateParsedRequestEnvelope(body, out string rawIfInvalid, out var parsedDict);
+            req.RawBodyJson = rawIfInvalid;
+            req.ParsedRequest = parsedDict;
 
             var result = _objects.UpdateObject(req);
             result.Message += MetaModelBridge.IgnoredPropertiesReport();
@@ -433,6 +633,7 @@ namespace XppVsCode.Server.MetaModel
                 req.Properties, req.Fields, req.EnumValues, req.Indexes,
                 req.Relations, req.FieldGroups, req.EntryPoints, req.DataSources);
             updateValidateReq.Controls = req.Controls;
+            updateValidateReq.Parts = req.Parts;
             var validation = _objects.ValidateObject(updateValidateReq);
 
             result.Message += _objects.BestPracticeReport(req.ObjectType, req.ObjectName);
@@ -484,6 +685,7 @@ namespace XppVsCode.Server.MetaModel
                 ParseEntryPoints(body),
                 ParseDataSources(body));
             req.Controls = ParseFormControls(body, "controls");
+            req.Parts = ParseFormParts(body);
             var result = _objects.ValidateObject(req);
             BridgeLog("HandleValidateObject DONE type=" + objectType + " name=" + objectName + " valid=" + result?.Valid);
             return SerializeValidateResult(result);
@@ -587,7 +789,14 @@ namespace XppVsCode.Server.MetaModel
                 sb.Append(",\"objectName\":\"" + EscapeJson(m.ObjectName) + "\"");
                 sb.Append(",\"modelName\":\"" + EscapeJson(m.ModelName ?? "") + "\"");
                 if (!string.IsNullOrEmpty(m.Label)) sb.Append(",\"label\":\"" + EscapeJson(m.Label) + "\"");
-                sb.Append(",\"isCustom\":" + (m.IsCustom ? "true" : "false") + "}");
+                sb.Append(",\"isCustom\":" + (m.IsCustom ? "true" : "false"));
+                if (m.IsCustom && _ownershipClassifier != null)
+                {
+                    string matchOwnership = FormatCrossCustomMatchOwnership(m.ObjectType, m.ObjectName);
+                    if (!string.IsNullOrEmpty(matchOwnership))
+                        sb.Append(",\"ownership\":\"" + EscapeJson(matchOwnership) + "\"");
+                }
+                sb.Append("}");
             }
             sb.Append("]}");
             return sb.ToString();
@@ -632,7 +841,7 @@ namespace XppVsCode.Server.MetaModel
 
         private string HandleGetModelInfo(string body)
         {
-            string modelName = ExtractJsonString(body, "modelName");
+            string modelName = ExtractJsonString(body, "modelName") ?? ExtractJsonString(body, "name");
             var result = _models.GetModelInfo(modelName);
             var sb = new StringBuilder();
             sb.Append("{\"success\":" + (result.Success ? "true" : "false"));
@@ -643,10 +852,272 @@ namespace XppVsCode.Server.MetaModel
             if (result.Version != null) sb.Append(",\"version\":\"" + EscapeJson(result.Version) + "\"");
             if (result.Layer != null) sb.Append(",\"layer\":\"" + EscapeJson(result.Layer) + "\"");
             if (result.Package != null) sb.Append(",\"package\":\"" + EscapeJson(result.Package) + "\"");
+            if (!string.IsNullOrEmpty(result.Description)) sb.Append(",\"description\":\"" + EscapeJson(result.Description) + "\"");
+            if (!string.IsNullOrEmpty(result.Customization)) sb.Append(",\"customization\":\"" + EscapeJson(result.Customization) + "\"");
+            sb.Append(",\"isCustom\":" + (result.IsCustom ? "true" : "false"));
             if (result.Dependencies.Count > 0) sb.Append(",\"dependencies\":\"" + EscapeJson(string.Join(", ", result.Dependencies)) + "\"");
+            if (result.InternalsVisibleTo != null && result.InternalsVisibleTo.Count > 0)
+                sb.Append(",\"internalsVisibleTo\":\"" + EscapeJson(string.Join(", ", result.InternalsVisibleTo)) + "\"");
+            if (result.DependentCustomPackages != null && result.DependentCustomPackages.Count > 0)
+                sb.Append(",\"dependentCustomPackages\":\"" + EscapeJson(string.Join(", ", result.DependentCustomPackages)) + "\"");
+            if (!string.IsNullOrEmpty(result.ProfileSummary))
+                sb.Append(",\"profileSummary\":\"" + EscapeJson(result.ProfileSummary) + "\"");
+            if (!string.IsNullOrEmpty(result.ProfileJson))
+                sb.Append(",\"profile\":" + result.ProfileJson);
             sb.Append(",\"modelId\":" + result.ModelId);
             sb.Append("}");
             return sb.ToString();
+        }
+
+        private string HandleClassifyOwnership(string body)
+        {
+            if (_ownershipClassifier == null && _ownershipPolicy == null)
+                return NotAvailable;
+
+            string objectType = Str(body, "objectType");
+            string objectName = Str(body, "objectName");
+            if (string.IsNullOrWhiteSpace(objectType) || string.IsNullOrWhiteSpace(objectName))
+                return SerializeResult(new MetaModelResult { Success = false, Message = "Parameters 'objectType' and 'objectName' are required." });
+
+            string targetModel = Str(body, "modelName") ?? Str(body, "targetModel");
+            string intent = Str(body, "intent") ?? "extend";
+            string extensionKind = Str(body, "extensionKind");
+            var decision = OwnershipDecisionInput.Parse(
+                Str(body, "ownershipChoice"),
+                Str(body, "ownershipReason"),
+                Flag(body, "confirmSameModelExtension"));
+
+            var c = _ownershipClassifier?.Classify(objectType, objectName, targetModel);
+            OwnershipEvaluation eval = null;
+            if (_ownershipPolicy != null)
+            {
+                if (string.Equals(intent, "edit", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(intent, "directEdit", StringComparison.OrdinalIgnoreCase))
+                {
+                    eval = _ownershipPolicy.EvaluateDirectEditAttempt(objectType, objectName, targetModel, decision);
+                }
+                else
+                {
+                    string kindLabel;
+                    if (string.Equals(extensionKind, "metadata", StringComparison.OrdinalIgnoreCase))
+                        kindLabel = c?.MetadataExtensionType ?? ((objectType.StartsWith("Ax", StringComparison.OrdinalIgnoreCase) ? objectType : "Ax" + objectType) + "Extension");
+                    else if (string.Equals(extensionKind, "coc", StringComparison.OrdinalIgnoreCase))
+                        kindLabel = "Chain of Command";
+                    else if (string.Equals(extensionKind, "eventHandler", StringComparison.OrdinalIgnoreCase))
+                        kindLabel = "eventHandler";
+                    else
+                        kindLabel = extensionKind;
+
+                    eval = _ownershipPolicy.EvaluateExtensionAttempt(objectType, objectName, kindLabel, targetModel, decision);
+                }
+            }
+            if (c == null) c = eval?.Classification;
+
+            bool kindOk = true;
+            string kindWhy = null;
+            if (!string.IsNullOrWhiteSpace(extensionKind))
+            {
+                if (string.Equals(extensionKind, "metadata", StringComparison.OrdinalIgnoreCase)
+                    || (extensionKind.StartsWith("Ax", StringComparison.OrdinalIgnoreCase)
+                        && extensionKind.EndsWith("Extension", StringComparison.OrdinalIgnoreCase)))
+                {
+                    kindOk = c?.SupportsMetadataExtension == true;
+                    if (!kindOk)
+                        kindWhy = c?.CannotExtendReason ?? (objectType + " '" + objectName + "' does not support metadata extensions.");
+                }
+                else if (string.Equals(extensionKind, "coc", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(extensionKind, "eventHandler", StringComparison.OrdinalIgnoreCase))
+                {
+                    kindOk = c?.SupportsCodeExtension == true;
+                    if (!kindOk)
+                        kindWhy = c?.CannotExtendReason ?? (objectType + " '" + objectName + "' does not support code extensions.");
+                }
+            }
+
+            bool canExtend = c != null && c.CanExtend && kindOk;
+            string cannotExtendReason = !canExtend ? (c?.CannotExtendReason ?? kindWhy) : c?.CannotExtendReason;
+            bool needsPackageReference = (eval?.NeedsPackageReference == true)
+                || (c != null && c.Case == OwnershipCase.UnreferencedCustomPackage && !c.WouldCreateReferenceCycle && canExtend);
+
+            var optionsJson = (eval?.Options ?? Array.Empty<OwnershipOption>())
+                .Select(o => new Dictionary<string, object>
+                {
+                    ["id"] = o.Id,
+                    ["label"] = o.Label,
+                    ["targetModel"] = o.TargetModelName,
+                    ["targetPackage"] = o.TargetPackageName,
+                    ["enabled"] = o.Enabled,
+                    ["isDefault"] = o.IsDefault,
+                    ["disabledReason"] = o.DisabledReason,
+                })
+                .ToList();
+
+            string caseName = (c?.Case ?? OwnershipCase.NotFound).ToString();
+            var response = new Dictionary<string, object>
+            {
+                ["success"] = true,
+                ["allowed"] = eval?.Allowed ?? false,
+                ["case"] = caseName,
+                ["ownershipCase"] = caseName,
+                ["ownerModel"] = c?.OwnerModelName,
+                ["ownerPackage"] = c?.OwnerPackageName,
+                ["targetModel"] = c?.TargetModelName,
+                ["targetPackage"] = c?.TargetPackageName,
+                ["isFriend"] = c?.IsFriend ?? false,
+                ["wouldCreateReferenceCycle"] = c?.WouldCreateReferenceCycle ?? false,
+                ["referenceCyclePath"] = c?.ReferenceCyclePath ?? Array.Empty<string>(),
+                ["samePackageSealed"] = c?.SamePackageSealed ?? false,
+                ["canEditOwner"] = c?.CanEditOwner ?? false,
+                ["supportsMetadataExtension"] = c?.SupportsMetadataExtension ?? false,
+                ["metadataExtensionType"] = c?.MetadataExtensionType,
+                ["supportsCodeExtension"] = c?.SupportsCodeExtension ?? false,
+                ["canExtend"] = canExtend,
+                ["cannotExtendReason"] = cannotExtendReason,
+                ["requiresUiWarning"] = eval?.RequiresUiWarning ?? false,
+                ["requiresOwnershipChoice"] = eval?.RequiresOwnershipChoice ?? false,
+                ["needsPackageReference"] = needsPackageReference,
+                ["message"] = eval?.Message,
+                ["friendPackageNote"] = eval?.FriendPackageNote,
+                ["options"] = optionsJson,
+            };
+
+            return new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(response);
+        }
+
+        private string HandleGetModelProfile(string body)
+        {
+            if (_modelProfiles == null)
+                return NotAvailable;
+
+            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+            string modelName = Str(body, "modelName") ?? Str(body, "name");
+            if (Flag(body, "all"))
+            {
+                var all = _modelProfiles.GetAllCustomProfiles()
+                    .Select(p =>
+                    {
+                        var dict = _modelProfiles.FormatJsonSummary(p) ?? new Dictionary<string, object>();
+                        dict["summary"] = _modelProfiles.FormatTextSummary(p);
+                        return dict;
+                    })
+                    .ToList();
+                return serializer.Serialize(new Dictionary<string, object>
+                {
+                    ["success"] = true,
+                    ["profiles"] = all,
+                });
+            }
+
+            if (string.IsNullOrWhiteSpace(modelName))
+                modelName = _discovery?.GetEnvironmentInfo()?.ActiveModelName;
+
+            if (string.IsNullOrWhiteSpace(modelName))
+            {
+                var all = _modelProfiles.GetAllCustomProfiles()
+                    .Select(p =>
+                    {
+                        var dict = _modelProfiles.FormatJsonSummary(p) ?? new Dictionary<string, object>();
+                        dict["summary"] = _modelProfiles.FormatTextSummary(p);
+                        return dict;
+                    })
+                    .ToList();
+                return serializer.Serialize(new Dictionary<string, object>
+                {
+                    ["success"] = true,
+                    ["profiles"] = all,
+                });
+            }
+
+            var profile = _modelProfiles.GetProfile(modelName);
+            if (profile == null)
+            {
+                var info = _models?.GetModelInfo(modelName);
+                if (info == null || !info.Success)
+                {
+                    return serializer.Serialize(new Dictionary<string, object>
+                    {
+                        ["success"] = false,
+                        ["message"] = "Model '" + modelName + "' not found.",
+                    });
+                }
+                return serializer.Serialize(new Dictionary<string, object>
+                {
+                    ["success"] = false,
+                    ["modelName"] = info.Name,
+                    ["packageName"] = info.Package,
+                    ["isCustom"] = false,
+                    ["message"] = "Model '" + info.Name + "' is a standard/non-custom model; architectural profiles are built for custom models.",
+                });
+            }
+
+            var summaryJson = _modelProfiles.FormatJsonSummary(profile) ?? new Dictionary<string, object>();
+            string textSummary = _modelProfiles.FormatTextSummary(profile);
+            var payload = new Dictionary<string, object>(summaryJson)
+            {
+                ["success"] = true,
+                ["summary"] = textSummary,
+                ["profile"] = summaryJson,
+            };
+            return serializer.Serialize(payload);
+        }
+
+        private string FormatReadOwnershipSummary(string objectType, string objectName)
+        {
+            if (_ownershipClassifier == null || string.IsNullOrWhiteSpace(objectType) || string.IsNullOrWhiteSpace(objectName))
+                return null;
+            try
+            {
+                var c = _ownershipClassifier.Classify(objectType, objectName);
+                if (c == null || c.Case == OwnershipCase.NotFound) return null;
+                switch (c.Case)
+                {
+                    case OwnershipCase.SameModel:
+                        return "SameModel (owned by active model '" + c.OwnerModelName + "', package '" + c.OwnerPackageName
+                            + "') — edit directly with xpp_update_object; NEVER create a same-model extension, CoC, or non-delegate event handler.";
+                    case OwnershipCase.SamePackageOtherCustomModel:
+                        return "SamePackageOtherCustomModel (owner model '" + c.OwnerModelName + "' in shared package '" + c.OwnerPackageName
+                            + "', active model '" + c.TargetModelName + "') — pass ownershipChoice ('editOwner' or 'extend') + ownershipReason"
+                            + (c.SamePackageSealed ? " [extend blocked: package sealed]" : "") + ".";
+                    case OwnershipCase.ReferencedCustomPackage:
+                        return "ReferencedCustomPackage (owner model '" + c.OwnerModelName + "', package '" + c.OwnerPackageName
+                            + "'; active model '" + c.TargetModelName + "' references '" + c.OwnerPackageName + "') — pass ownershipChoice ('editOwner' or 'extend') + ownershipReason"
+                            + (c.IsFriend ? " [InternalsVisibleTo friend]" : "") + ".";
+                    case OwnershipCase.UnreferencedCustomPackage:
+                        return "UnreferencedCustomPackage (owner model '" + c.OwnerModelName + "', package '" + c.OwnerPackageName
+                            + "'; active model '" + c.TargetModelName + "' does NOT reference '" + c.OwnerPackageName + "') — "
+                            + (c.WouldCreateReferenceCycle
+                                ? "extend BLOCKED (package cycle " + string.Join(" -> ", c.ReferenceCyclePath) + "); use ownershipChoice='editOwner' + ownershipReason."
+                                : "pass ownershipChoice ('editOwner' or 'extend' to add package ref) + ownershipReason" + (c.IsFriend ? " [InternalsVisibleTo friend]" : "") + ".");
+                    case OwnershipCase.StandardOrSealed:
+                        return "StandardOrSealed (model '" + c.OwnerModelName + "', package '" + c.OwnerPackageName
+                            + "') — read-only; extend in active model '" + (c.TargetModelName ?? "<select project>") + "'.";
+                    default:
+                        return null;
+                }
+            }
+            catch { return null; }
+        }
+
+        private string FormatCrossCustomMatchOwnership(string objectType, string objectName)
+        {
+            if (_ownershipClassifier == null || string.IsNullOrWhiteSpace(objectType) || string.IsNullOrWhiteSpace(objectName))
+                return null;
+            try
+            {
+                var c = _ownershipClassifier.Classify(objectType, objectName);
+                if (c == null) return null;
+                if (c.Case == OwnershipCase.SamePackageOtherCustomModel
+                    || c.Case == OwnershipCase.ReferencedCustomPackage
+                    || c.Case == OwnershipCase.UnreferencedCustomPackage)
+                {
+                    return c.Case + " (ownerPackage=" + c.OwnerPackageName + ", activeModel=" + c.TargetModelName
+                        + (c.WouldCreateReferenceCycle ? ", cycleBlocked" : "")
+                        + (c.IsFriend ? ", friend" : "")
+                        + "; pass ownershipChoice+ownershipReason)";
+                }
+                return null;
+            }
+            catch { return null; }
         }
 
         private string HandleListModels(string body)
@@ -718,9 +1189,40 @@ namespace XppVsCode.Server.MetaModel
                         Comment = ExtractJsonString(obj, "comment"),
                         Translations = ExtractJsonObject(obj, "translations")
                     });
+
+            string probeFileId = labelFileId;
+            string probeLabelId = single ?? labels.FirstOrDefault()?.LabelId;
+            LabelService.SplitLabelReference(ref probeFileId, ref probeLabelId);
+            string ownershipDenial = CheckCrossModelLabelOwnership(body, probeFileId, out string approvedCrossModelNote);
+            if (ownershipDenial != null)
+                return SerializeResult(new MetaModelResult { Success = false, Message = ownershipDenial });
+
             bool overwrite = Flag(body, "overwrite");
             var result = _labels.CreateLabels(labelFileId, language, labels, overwrite);
-            return SerializeResult(result);
+            string json = SerializeResult(result);
+            return !string.IsNullOrEmpty(approvedCrossModelNote) ? AppendNoteToSuccessJson(json, approvedCrossModelNote) : json;
+        }
+
+        private string HandleSaveLabel(string body)
+        {
+            string labelFile = Str(body, "labelFile");
+            string ownershipDenial = CheckCrossModelLabelOwnership(body, labelFile, out string approvedCrossModelNote);
+            if (ownershipDenial != null)
+                return SerializeResult(new MetaModelResult { Success = false, Message = ownershipDenial });
+
+            string json = _labels.SaveLabelJson(labelFile, Str(body, "labelId"), ExtractJsonObject(body, "texts"), Str(body, "comment"));
+            return !string.IsNullOrEmpty(approvedCrossModelNote) ? AppendNoteToSuccessJson(json, approvedCrossModelNote) : json;
+        }
+
+        private string HandleDeleteLabel(string body)
+        {
+            string labelFile = Str(body, "labelFile");
+            string ownershipDenial = CheckCrossModelLabelOwnership(body, labelFile, out string approvedCrossModelNote);
+            if (ownershipDenial != null)
+                return SerializeResult(new MetaModelResult { Success = false, Message = ownershipDenial });
+
+            string json = _labels.DeleteLabelJson(labelFile, Str(body, "labelId"));
+            return !string.IsNullOrEmpty(approvedCrossModelNote) ? AppendNoteToSuccessJson(json, approvedCrossModelNote) : json;
         }
 
         private string HandleAddToProject(string body)
@@ -851,6 +1353,12 @@ namespace XppVsCode.Server.MetaModel
             if (r.Declaration != null) sb.Append(",\"declaration\":\"" + EscapeJson(r.Declaration) + "\"");
             if (r.ModelName != null) sb.Append(",\"modelName\":\"" + EscapeJson(r.ModelName) + "\"");
             sb.Append(",\"isCustom\":" + (r.IsCustom ? "true" : "false"));
+            if (r.Success && _ownershipClassifier != null)
+            {
+                string ownershipSummary = FormatReadOwnershipSummary(r.ObjectType, r.ObjectName);
+                if (!string.IsNullOrEmpty(ownershipSummary))
+                    sb.Append(",\"ownershipSummary\":\"" + EscapeJson(ownershipSummary) + "\"");
+            }
 
             // Methods
             sb.Append(",\"methods\":[");
@@ -1189,6 +1697,18 @@ namespace XppVsCode.Server.MetaModel
             return null;
         }
 
+        private static string RejectIfFormattedNodeMethods(List<FormNodeMethodDto> nodeMethods)
+        {
+            if (nodeMethods == null) return null;
+            foreach (var entry in nodeMethods)
+            {
+                if (entry?.Methods == null) continue;
+                string err = RejectIfFormattedContentArray(entry.Methods.ToArray(), "nodeMethods");
+                if (err != null) return err;
+            }
+            return null;
+        }
+
         // ── metadata normalization fallback (JSON only) ──
 
         /// <summary>
@@ -1232,6 +1752,8 @@ namespace XppVsCode.Server.MetaModel
             var beforeEntryPoints = req.EntryPoints;
             if (req.EntryPoints == null) { req.EntryPoints = ParseEntryPoints(metadataStr); if (req.EntryPoints != null) parsedCount++; }
             if (req.DataSources == null) { req.DataSources = ParseDataSources(metadataStr); if (req.DataSources != null) parsedCount++; }
+            if (req.Parts == null) { req.Parts = ParseFormParts(metadataStr); if (req.Parts != null) parsedCount++; }
+            if (req.NodeMethods == null) { req.NodeMethods = ParseNodeMethods(metadataStr); if (req.NodeMethods != null) parsedCount++; }
 
             if (req.Properties == null)
                 req.Properties = ExtractJsonObject(metadataStr, "properties") ?? ExtractFlatProperties(metadataStr);
@@ -1244,6 +1766,10 @@ namespace XppVsCode.Server.MetaModel
                 req.ModelName = ExtractJsonString(metadataStr, "modelName");
             if (string.IsNullOrEmpty(req.Declaration))
                 req.Declaration = ExtractJsonString(metadataStr, "declaration");
+            if (string.IsNullOrEmpty(req.OwnershipChoice))
+                req.OwnershipChoice = ExtractJsonString(metadataStr, "ownershipChoice");
+            if (string.IsNullOrEmpty(req.OwnershipReason))
+                req.OwnershipReason = ExtractJsonString(metadataStr, "ownershipReason");
 
             BridgeLog("NormalizeFromMetadata (Create): parsed " + parsedCount + " metadata sections from fallback");
             return null; // success
@@ -1278,6 +1804,12 @@ namespace XppVsCode.Server.MetaModel
             if (req.Relations == null) { req.Relations = ParseRelations(metadataStr); if (req.Relations != null) parsedCount++; }
             if (req.EntryPoints == null) { req.EntryPoints = ParseEntryPoints(metadataStr); if (req.EntryPoints != null) parsedCount++; }
             if (req.DataSources == null) { req.DataSources = ParseDataSources(metadataStr); if (req.DataSources != null) parsedCount++; }
+            if (req.UpdateDataSources == null) { req.UpdateDataSources = ParseUpdateDataSources(metadataStr); if (req.UpdateDataSources != null) parsedCount++; }
+            if (req.RemoveDataSources == null) { req.RemoveDataSources = ExtractJsonStringArray(metadataStr, "removeDataSources")?.ToList(); if (req.RemoveDataSources != null) parsedCount++; }
+            if (req.Parts == null) { req.Parts = ParseFormParts(metadataStr); if (req.Parts != null) parsedCount++; }
+            if (req.RemoveParts == null) { req.RemoveParts = ExtractJsonStringArray(metadataStr, "removeParts")?.ToList(); if (req.RemoveParts != null) parsedCount++; }
+            if (req.NodeMethods == null) { req.NodeMethods = ParseNodeMethods(metadataStr); if (req.NodeMethods != null) parsedCount++; }
+            if (req.RemoveNodeMethods == null) { req.RemoveNodeMethods = ParseRemoveNodeMethods(metadataStr); if (req.RemoveNodeMethods != null) parsedCount++; }
 
             if (req.Properties == null)
                 req.Properties = ExtractJsonObject(metadataStr, "properties") ?? ExtractFlatProperties(metadataStr);
@@ -1286,8 +1818,14 @@ namespace XppVsCode.Server.MetaModel
                 req.ObjectType = ExtractJsonString(metadataStr, "objectType");
             if (string.IsNullOrEmpty(req.ObjectName))
                 req.ObjectName = ExtractJsonString(metadataStr, "objectName");
+            if (string.IsNullOrEmpty(req.ModelName))
+                req.ModelName = ExtractJsonString(metadataStr, "modelName");
             if (string.IsNullOrEmpty(req.Declaration))
                 req.Declaration = ExtractJsonString(metadataStr, "declaration");
+            if (string.IsNullOrEmpty(req.OwnershipChoice))
+                req.OwnershipChoice = ExtractJsonString(metadataStr, "ownershipChoice");
+            if (string.IsNullOrEmpty(req.OwnershipReason))
+                req.OwnershipReason = ExtractJsonString(metadataStr, "ownershipReason");
 
             BridgeLog("NormalizeFromMetadata (Update): parsed " + parsedCount + " metadata sections from fallback");
             return null; // success
@@ -1823,6 +2361,152 @@ namespace XppVsCode.Server.MetaModel
             return result.Count > 0 ? result : null;
         }
 
+        private static string DictString(Dictionary<string, object> dict, params string[] keys)
+        {
+            if (dict == null) return null;
+            foreach (string key in keys)
+            {
+                foreach (var kv in dict)
+                {
+                    if (!string.Equals(kv.Key, key, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (kv.Value == null) return null;
+                    if (kv.Value is bool b) return b ? "true" : "false";
+                    return Convert.ToString(kv.Value, System.Globalization.CultureInfo.InvariantCulture);
+                }
+            }
+            return null;
+        }
+
+        private static Dictionary<string, string> DictProperties(Dictionary<string, object> dict, string key = "properties")
+        {
+            if (dict == null) return null;
+            foreach (var kv in dict)
+            {
+                if (!string.Equals(kv.Key, key, StringComparison.OrdinalIgnoreCase) || !(kv.Value is Dictionary<string, object> inner))
+                    continue;
+                var props = new Dictionary<string, string>();
+                foreach (var p in inner)
+                {
+                    if (p.Value == null) props[p.Key] = "";
+                    else if (p.Value is bool b) props[p.Key] = b ? "true" : "false";
+                    else props[p.Key] = Convert.ToString(p.Value, System.Globalization.CultureInfo.InvariantCulture);
+                }
+                return props.Count > 0 ? props : null;
+            }
+            return null;
+        }
+
+        private static object[] ParseTopLevelObjectArray(string body, string key)
+        {
+            if (body == null || FindTopLevelKey(body, key) < 0) return null;
+            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+            if (!(serializer.DeserializeObject(body) is Dictionary<string, object> root)) return null;
+            foreach (var kv in root)
+                if (string.Equals(kv.Key, key, StringComparison.OrdinalIgnoreCase) && kv.Value is object[] items)
+                    return items;
+            return null;
+        }
+
+        private List<FormDataSourceUpdateDto> ParseUpdateDataSources(string body)
+        {
+            object[] items = ParseTopLevelObjectArray(body, "updateDataSources");
+            if (items == null || items.Length == 0) return null;
+            var result = new List<FormDataSourceUpdateDto>();
+            foreach (object item in items)
+            {
+                if (!(item is Dictionary<string, object> obj)) continue;
+                result.Add(new FormDataSourceUpdateDto
+                {
+                    Name = DictString(obj, "name"),
+                    Table = DictString(obj, "table", "tableName"),
+                    ParentDataSource = DictString(obj, "parentDataSource", "joinSource"),
+                    LinkType = DictString(obj, "linkType"),
+                    Properties = DictProperties(obj)
+                });
+            }
+            return result.Count > 0 ? result : null;
+        }
+
+        private List<FormPartRefDto> ParseFormParts(string body)
+        {
+            object[] items = ParseTopLevelObjectArray(body, "parts");
+            if (items == null || items.Length == 0) return null;
+            var result = new List<FormPartRefDto>();
+            foreach (object item in items)
+            {
+                if (!(item is Dictionary<string, object> obj)) continue;
+                result.Add(new FormPartRefDto
+                {
+                    Name = DictString(obj, "name"),
+                    MenuItemName = DictString(obj, "menuItemName"),
+                    MenuItemType = DictString(obj, "menuItemType", "partType"),
+                    DataSource = DictString(obj, "dataSource"),
+                    DataSourceRelation = DictString(obj, "dataSourceRelation"),
+                    Properties = DictProperties(obj)
+                });
+            }
+            return result.Count > 0 ? result : null;
+        }
+
+        private List<FormNodeMethodDto> ParseNodeMethods(string body)
+        {
+            object[] items = ParseTopLevelObjectArray(body, "nodeMethods");
+            if (items == null || items.Length == 0) return null;
+            var result = new List<FormNodeMethodDto>();
+            foreach (object item in items)
+            {
+                if (!(item is Dictionary<string, object> obj)) continue;
+                var dto = new FormNodeMethodDto
+                {
+                    Path = DictString(obj, "path", "target")
+                };
+                foreach (var kv in obj)
+                {
+                    if (!string.Equals(kv.Key, "methods", StringComparison.OrdinalIgnoreCase) || !(kv.Value is object[] methodItems))
+                        continue;
+                    foreach (object m in methodItems)
+                    {
+                        if (m is string text) dto.Methods.Add(text);
+                        else if (m is Dictionary<string, object> mObj
+                            && (mObj.TryGetValue("source", out object s) || mObj.TryGetValue("code", out s)
+                                || mObj.TryGetValue("Source", out s) || mObj.TryGetValue("Code", out s))
+                            && s is string code)
+                            dto.Methods.Add(code);
+                        else
+                            throw new ArgumentException("Each 'nodeMethods[].methods' item must be the method's full X++ source as a string (or an object with 'source').");
+                    }
+                }
+                result.Add(dto);
+            }
+            return result.Count > 0 ? result : null;
+        }
+
+        private List<FormNodeMethodRemovalDto> ParseRemoveNodeMethods(string body)
+        {
+            object[] items = ParseTopLevelObjectArray(body, "removeNodeMethods");
+            if (items == null || items.Length == 0) return null;
+            var result = new List<FormNodeMethodRemovalDto>();
+            foreach (object item in items)
+            {
+                if (!(item is Dictionary<string, object> obj)) continue;
+                var dto = new FormNodeMethodRemovalDto
+                {
+                    Path = DictString(obj, "path", "target")
+                };
+                foreach (var kv in obj)
+                {
+                    if (!string.Equals(kv.Key, "methodNames", StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(kv.Key, "methods", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (kv.Value is object[] names)
+                        foreach (object n in names)
+                            if (n != null) dto.MethodNames.Add(Convert.ToString(n, System.Globalization.CultureInfo.InvariantCulture));
+                }
+                result.Add(dto);
+            }
+            return result.Count > 0 ? result : null;
+        }
+
         private System.Collections.Generic.List<QueryDataSourceDto> ParseDataSources(string body)
         {
             string arrayJson = ExtractJsonArray(body, "dataSources");
@@ -1907,9 +2591,12 @@ namespace XppVsCode.Server.MetaModel
         private static readonly System.Collections.Generic.HashSet<string> _reservedKeys =
             new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
-                "objectType", "objectName", "modelName", "declaration", "methods",
+                "objectType", "objectName", "modelName", "declaration", "methods", "removeMethodNames",
                 "enumValues", "fields", "indexes", "fieldGroups", "relations",
-                "entryPoints", "dataSources", "typedMetadata", "properties", "action",
+                "entryPoints", "dataSources", "updateDataSources", "removeDataSources",
+                "controls", "updateControls", "removeControls", "controlModifications", "removeControlModifications",
+                "parts", "removeParts", "nodeMethods", "removeNodeMethods",
+                "typedMetadata", "properties", "action",
                 "privileges", "duties", "dataEntityPermissions", "entityFields", "skipStagingTable", "removeSecurityItems", "menuElements"
             };
 

@@ -52,7 +52,7 @@ namespace XppVsCode.Server.Host
             {
                 if (_metaService != null) return;
 
-                var disk = new DiskProviderConfiguration();
+                var disk = new DiskProviderConfiguration { IncludeStatic = true };
                 foreach (string path in _config.ReferenceMetadataFolders.Concat(new[] { _config.CustomMetadataFolder })
                              .Where(p => !string.IsNullOrEmpty(p))
                              .Distinct(StringComparer.OrdinalIgnoreCase))

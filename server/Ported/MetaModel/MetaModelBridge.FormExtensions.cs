@@ -197,9 +197,10 @@ namespace XppVsCode.Server.MetaModel
                 RenderLayoutNode(child, depth + 1, maxDepth, sb, ref count, ref truncated);
         }
 
-        private EffectiveForm BuildEffectiveForm(string formName, AxFormExtension pending = null)
+        // unsavedBase: the form's own changes not saved yet (checked against the extensions before saving).
+        private EffectiveForm BuildEffectiveForm(string formName, AxFormExtension pending = null, AxForm unsavedBase = null)
         {
-            var baseForm = MetaService.GetForm(formName);
+            var baseForm = unsavedBase ?? MetaService.GetForm(formName);
             // After MetaService: the warm-up must not be the one loading the metadata.
             WarmFormExtensionValidator();
             if (baseForm == null) return null;
@@ -316,6 +317,10 @@ namespace XppVsCode.Server.MetaModel
             // Reject bad placement before anything is written.
             string baseForm = req.ObjectName.Substring(0, req.ObjectName.IndexOf('.'));
             var errors = ValidateFormExtensionRequest(BuildEffectiveForm(baseForm), req.ToUpdateRequest());
+            if ((req.NodeMethods?.Count ?? 0) > 0)
+                errors.Add("nodeMethods is for custom forms (AxForm). On a form extension, wrap methods with a Chain of Command class ([ExtensionOf(formDataSourceStr / formDataFieldStr / formControlStr(...))]) or use an event handler.");
+            if ((req.Parts?.Count ?? 0) > 0)
+                errors.Add("parts is for custom forms (AxForm).");
             if (errors.Count > 0) return Fail(FormatPlacementErrors(errors));
 
             MetadataProvider.FormExtensions.Create(new AxFormExtension { Name = req.ObjectName }, saveInfo);
@@ -340,7 +345,15 @@ namespace XppVsCode.Server.MetaModel
             Phase("effective form");
 
             var errors = ValidateFormExtensionRequest(before, req);
-            ValidateOwnControlChanges(ext, before, req, errors);
+            // Moves may target containers this request adds: their placement is checked against the form with those added.
+            var placementView = before;
+            if (errors.Count == 0 && req.Controls != null && req.Controls.Count > 0 && (req.UpdateControls ?? new List<FormControlDto>()).Any(WantsMove))
+            {
+                var pending = ObjectCloner.MakeCopy(ext);
+                foreach (var dto in req.Controls) pending.Controls.Add(BuildExtensionControl(dto));
+                placementView = BuildEffectiveForm(baseForm, pending) ?? before;
+            }
+            ValidateOwnControlChanges(ext, before, req, errors, placementView);
             if (errors.Count > 0) return Fail(FormatPlacementErrors(errors));
             Phase("request checks");
 
@@ -353,10 +366,11 @@ namespace XppVsCode.Server.MetaModel
             Phase("validators before");
             ApplyTypedMetadata(ext, req);
             ApplyFormExtensionDataSources(ext, req.DataSources);
-            var ownReport = ApplyOwnControlChanges(ext, before, req, out var moved);
+            // New controls first: moves may go into them.
             if (req.Controls != null)
                 foreach (var dto in req.Controls)
-                    ext.Controls.Add(BuildExtensionControl(dto));
+                    PlaceExtensionControl(ext, BuildFormControl(dto), dto);
+            var ownReport = ApplyOwnControlChanges(ext, before, req, out var moved);
             ApplyControlModifications(ext, req.ControlModifications);
 
             // Property values the form's patterns require for the new controls (a result that still breaks a pattern is
@@ -387,7 +401,8 @@ namespace XppVsCode.Server.MetaModel
 
             var toVerify = new List<FormControlDto>(req.Controls ?? new List<FormControlDto>());
             toVerify.AddRange(moved);
-            var placement = VerifyFormPlacement(baseForm, toVerify, before);
+            var placement = VerifyFormPlacement(baseForm, toVerify, before, null,
+                new HashSet<string>(req.RemoveControls ?? new List<string>(), StringComparer.OrdinalIgnoreCase));
             Phase("placement");
             if (req.RemoveControls != null && req.RemoveControls.Count > 0)
             {
@@ -732,20 +747,23 @@ namespace XppVsCode.Server.MetaModel
         {
             if (dataSources == null) return;
             foreach (var dto in dataSources)
-            {
-                var ds = new AxFormDataSourceRoot { Name = dto.Name, Table = dto.Table };
-                if (!string.IsNullOrEmpty(dto.ParentDataSource))
-                    ds.JoinSource = dto.ParentDataSource;
-                if (!string.IsNullOrEmpty(dto.LinkType))
-                    ApplyProperties(ds, new Dictionary<string, string> { { "LinkType", dto.LinkType } });
+                ext.DataSources.Add(BuildFormDataSource(dto));
+        }
 
-                // The designer lists every table field on a new data source; mirror that.
-                var fields = GetEffectiveTableFields(dto.Table);
-                if (fields != null)
-                    foreach (string fieldName in fields.Keys)
-                        ds.Fields.Add(new AxFormDataSourceField { DataField = fieldName });
-                ext.DataSources.Add(ds);
-            }
+        private AxFormDataSourceRoot BuildFormDataSource(QueryDataSourceDto dto)
+        {
+            var ds = new AxFormDataSourceRoot { Name = dto.Name, Table = dto.Table };
+            if (!string.IsNullOrEmpty(dto.ParentDataSource))
+                ds.JoinSource = dto.ParentDataSource;
+            if (!string.IsNullOrEmpty(dto.LinkType))
+                ApplyProperties(ds, new Dictionary<string, string> { { "LinkType", dto.LinkType } });
+
+            // The designer lists every table field on a new data source; mirror that.
+            var fields = GetEffectiveTableFields(dto.Table);
+            if (fields != null)
+                foreach (string fieldName in fields.Keys)
+                    ds.Fields.Add(new AxFormDataSourceField { DataField = fieldName });
+            return ds;
         }
 
         private static void ApplyControlModifications(AxFormExtension ext, List<ControlModificationDto> mods)
@@ -781,14 +799,17 @@ namespace XppVsCode.Server.MetaModel
         }
 
         // Re-applies all extensions with D365FO's own applier and checks each control landed where requested.
-        private PlacementReport VerifyFormPlacement(string formName, List<FormControlDto> controls, EffectiveForm before)
+        private PlacementReport VerifyFormPlacement(string formName, List<FormControlDto> controls, EffectiveForm before, AxForm savedBase = null,
+            ICollection<string> removedNow = null)
         {
             var report = new PlacementReport();
             if (controls == null || controls.Count == 0) return report;
 
-            var after = BuildEffectiveForm(formName);
+            var after = BuildEffectiveForm(formName, null, savedBase);
             foreach (string w in after.Warnings)
                 report.Errors.Add(w);
+            // Controls placed by this request (added or moved) are not the parent's original controls.
+            var placedNow = new HashSet<string>(controls.Select(c => c.Name), StringComparer.OrdinalIgnoreCase);
 
             foreach (var dto in controls)
             {
@@ -808,9 +829,11 @@ namespace XppVsCode.Server.MetaModel
                 var siblings = node.Parent.Children;
                 int index = siblings.IndexOf(node);
                 // Begin/end are relative to the base form's controls; order among several extensions' begin/end controls depends on load order.
+                // A parent added by the same request had no controls before.
+                var parentBefore = IsDesignRoot(dto.Parent) ? before.Root : before.ByName.TryGetValue(dto.Parent, out var p) ? p : null;
                 var originalNames = new HashSet<string>(
-                    (IsDesignRoot(dto.Parent) ? before.Root : before.ByName[dto.Parent]).Children
-                        .Where(c => c.AddedBy == null).Select(c => c.Name),
+                    (parentBefore?.Children ?? new List<FormControlNode>())
+                        .Where(c => c.AddedBy == null && !placedNow.Contains(c.Name)).Select(c => c.Name),
                     StringComparer.OrdinalIgnoreCase);
                 var originalIndexes = siblings.Where(s => originalNames.Contains(s.Name)).Select(s => siblings.IndexOf(s)).ToList();
 
@@ -820,8 +843,10 @@ namespace XppVsCode.Server.MetaModel
                 {
                     case "after":
                         int siblingIndex = siblings.FindIndex(s => string.Equals(s.Name, dto.PreviousSibling, StringComparison.OrdinalIgnoreCase));
-                        ok = siblingIndex >= 0 && siblingIndex < index;
-                        where = "after '" + dto.PreviousSibling + "'";
+                        // The sibling removed by the same request (a container replaced by a new one): the control takes its place.
+                        bool siblingRemoved = siblingIndex < 0 && removedNow != null && removedNow.Contains(dto.PreviousSibling);
+                        ok = siblingRemoved || (siblingIndex >= 0 && siblingIndex < index);
+                        where = siblingRemoved ? "where '" + dto.PreviousSibling + "' was" : "after '" + dto.PreviousSibling + "'";
                         break;
                     case "begin":
                         ok = originalIndexes.All(i => i > index);

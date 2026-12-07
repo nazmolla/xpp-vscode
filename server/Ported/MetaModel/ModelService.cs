@@ -6,6 +6,7 @@ using System.Web.Script.Serialization;
 using Microsoft.Dynamics.AX.Metadata.MetaModel;
 using Microsoft.Dynamics.AX.Metadata.Service;
 using XppVsCode.Server.Host;
+using XppVsCode.Server.Ownership;
 using static XppVsCode.Server.MetaModel.MetaModelBridge;
 
 namespace XppVsCode.Server.MetaModel
@@ -14,10 +15,12 @@ namespace XppVsCode.Server.MetaModel
     internal sealed class ModelService : IModelService
     {
         private readonly IMetadataCore _core;
+        private readonly IModelProfileService _profileService;
 
-        public ModelService(IMetadataCore core)
+        public ModelService(IMetadataCore core, IModelProfileService profileService = null)
         {
             _core = core;
+            _profileService = profileService;
         }
 
         private IMetaModelService MetaService => _core.MetaService;
@@ -38,6 +41,7 @@ namespace XppVsCode.Server.MetaModel
                 if (modelInfo == null)
                     return new ModelInfoResult { Message = "Model '" + modelName + "' not found." };
 
+                bool isCustom = IsCustomModel(modelInfo.Name);
                 var result = new ModelInfoResult
                 {
                     Success = true,
@@ -50,8 +54,25 @@ namespace XppVsCode.Server.MetaModel
                         ? LayerNames[modelInfo.Layer] + " (" + modelInfo.Layer + ")"
                         : modelInfo.Layer.ToString(),
                     Package = modelInfo.Module,
-                    Dependencies = modelInfo.ModuleReferences?.ToList() ?? new List<string>()
+                    Description = modelInfo.Description,
+                    Customization = modelInfo.Customization.ToString(),
+                    IsCustom = isCustom,
+                    Dependencies = modelInfo.ModuleReferences?.ToList() ?? new List<string>(),
+                    InternalsVisibleTo = modelInfo.InternalsVisibleTo?.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToList() ?? new List<string>(),
                 };
+
+                if (isCustom && _profileService != null)
+                {
+                    var profile = _profileService.GetProfile(modelInfo.Name);
+                    if (profile != null)
+                    {
+                        result.DependentCustomPackages = profile.DependentCustomPackages?.ToList() ?? new List<string>();
+                        result.ProfileSummary = _profileService.FormatTextSummary(profile);
+                        var jsonSummary = _profileService.FormatJsonSummary(profile);
+                        if (jsonSummary != null)
+                            result.ProfileJson = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(jsonSummary);
+                    }
+                }
 
                 return result;
             }
@@ -101,12 +122,13 @@ namespace XppVsCode.Server.MetaModel
                 ["layer"] = model.Layer >= 0 && model.Layer < LayerNames.Length ? LayerNames[model.Layer] : model.Layer.ToString(),
                 ["version"] = model.VersionMajor + "." + model.VersionMinor + "." + model.VersionBuild + "." + model.VersionRevision,
                 ["references"] = model.ModuleReferences?.ToList() ?? new List<string>(),
+                ["internalsVisibleTo"] = model.InternalsVisibleTo?.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToList() ?? new List<string>(),
                 ["isCustom"] = IsCustomModel(model.Name),
             });
         }
 
         /// <summary>Creates a model in its own new package (the recommended setup) in the custom metadata folder.</summary>
-        public string CreateModelJson(string name, string displayName, string publisher, string layer, string description, string[] references)
+        public string CreateModelJson(string name, string displayName, string publisher, string layer, string description, string[] references, string[] internalsVisibleTo = null)
         {
             var json = new JavaScriptSerializer();
             if (string.IsNullOrWhiteSpace(name) || !Regex.IsMatch(name, @"^[A-Za-z][A-Za-z0-9_]*$"))
@@ -117,10 +139,14 @@ namespace XppVsCode.Server.MetaModel
             if (layerIndex < 0)
                 return json.Serialize(Failure("Unknown layer '" + layer + "'. Use one of " + string.Join(", ", LayerNames) + "."));
 
-            var known = new HashSet<string>(MetaService.GetModels().Select(m => m.Module), StringComparer.OrdinalIgnoreCase);
+            var allModels = MetaService.GetModels().ToList();
+            var known = new HashSet<string>(allModels.Select(m => m.Module), StringComparer.OrdinalIgnoreCase);
             var missing = (references ?? new string[0]).Where(r => !known.Contains(r)).ToList();
             if (missing.Count > 0)
                 return json.Serialize(Failure("Unknown package(s): " + string.Join(", ", missing) + "."));
+
+            if (!TryNormalizeInternalsVisibleTo(internalsVisibleTo, allModels, name, out var normalizedFriends, out string friendError))
+                return json.Serialize(Failure(friendError));
 
             var info = new ModelInfo
             {
@@ -134,7 +160,7 @@ namespace XppVsCode.Server.MetaModel
                 Customization = Microsoft.Dynamics.AX.Metadata.Core.MetaModel.ModelCustomizationLevel.Allow,
                 ModuleReferences = new List<string>(references ?? new string[0]),
                 ModelReferences = new List<string>(),
-                InternalsVisibleTo = new List<string>(),
+                InternalsVisibleTo = normalizedFriends,
             };
             foreach (var list in new[] { "AppliedUpdates" })
             {
@@ -148,8 +174,8 @@ namespace XppVsCode.Server.MetaModel
             return json.Serialize(new Dictionary<string, object> { ["success"] = true, ["message"] = "Created model " + name + " in package " + name + "." });
         }
 
-        /// <summary>Updates a custom model's display name, description, publisher and package references.</summary>
-        public string UpdateModelJson(string name, string displayName, string publisher, string description, string[] references)
+        /// <summary>Updates a custom model's display name, description, publisher, package references and friend packages.</summary>
+        public string UpdateModelJson(string name, string displayName, string publisher, string description, string[] references, string[] internalsVisibleTo = null)
         {
             var json = new JavaScriptSerializer();
             var model = string.IsNullOrWhiteSpace(name) ? null : MetaService.GetModel(name.Trim());
@@ -157,21 +183,85 @@ namespace XppVsCode.Server.MetaModel
                 return json.Serialize(Failure("Model '" + name + "' not found."));
             if (!IsCustomModel(model.Name))
                 return json.Serialize(Failure("Only your own models can be changed."));
-            if (displayName != null) model.DisplayName = displayName;
-            if (publisher != null) model.Publisher = publisher;
-            if (description != null) model.Description = description;
+
+            var allModels = (references != null || internalsVisibleTo != null)
+                ? MetaService.GetModels().ToList()
+                : null;
+
             if (references != null)
             {
-                var known = new HashSet<string>(MetaService.GetModels().Select(m => m.Module), StringComparer.OrdinalIgnoreCase);
+                var known = new HashSet<string>(allModels.Select(m => m.Module), StringComparer.OrdinalIgnoreCase);
                 var missing = references.Where(r => !known.Contains(r)).ToList();
                 if (missing.Count > 0)
                     return json.Serialize(Failure("Unknown package(s): " + string.Join(", ", missing) + "."));
-                model.ModuleReferences = new List<string>(references);
             }
+
+            List<string> normalizedFriends = null;
+            if (internalsVisibleTo != null && !TryNormalizeInternalsVisibleTo(internalsVisibleTo, allModels, model.Module, out normalizedFriends, out string friendError))
+                return json.Serialize(Failure(friendError));
+
+            if (displayName != null) model.DisplayName = displayName;
+            if (publisher != null) model.Publisher = publisher;
+            if (description != null) model.Description = description;
+            if (references != null) model.ModuleReferences = new List<string>(references);
+            if (internalsVisibleTo != null) model.InternalsVisibleTo = normalizedFriends;
+
             MetaService.UpdateModel(model);
             _core.ResetHost();
             _core.InvalidateCaches();
             return json.Serialize(new Dictionary<string, object> { ["success"] = true, ["message"] = "Updated model " + model.Name + "." });
+        }
+
+        private static bool TryNormalizeInternalsVisibleTo(string[] internalsVisibleTo, List<ModelInfo> allModels, string selfPackage,
+            out List<string> normalized, out string error)
+        {
+            normalized = new List<string>();
+            error = null;
+            if (internalsVisibleTo == null) return true;
+
+            var packagesByKey = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var modelsByKey = new Dictionary<string, ModelInfo>(StringComparer.OrdinalIgnoreCase);
+            foreach (var m in allModels)
+            {
+                if (!string.IsNullOrWhiteSpace(m.Module) && !packagesByKey.ContainsKey(m.Module))
+                    packagesByKey[m.Module] = m.Module;
+                if (!string.IsNullOrWhiteSpace(m.Name) && !modelsByKey.ContainsKey(m.Name))
+                    modelsByKey[m.Name] = m;
+            }
+
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string raw in internalsVisibleTo)
+            {
+                string entry = raw?.Trim();
+                if (string.IsNullOrEmpty(entry)) continue;
+
+                if (!string.IsNullOrEmpty(selfPackage) && string.Equals(entry, selfPackage, StringComparison.OrdinalIgnoreCase))
+                {
+                    error = "Package '" + selfPackage + "' cannot list itself in internalsVisibleTo.";
+                    return false;
+                }
+
+                if (packagesByKey.TryGetValue(entry, out string canonicalPackage))
+                {
+                    if (seen.Add(canonicalPackage))
+                        normalized.Add(canonicalPackage);
+                    continue;
+                }
+
+                if (modelsByKey.TryGetValue(entry, out var modelWithDifferentPkg) && !string.IsNullOrWhiteSpace(modelWithDifferentPkg.Module))
+                {
+                    error = "'" + entry + "' is a model name whose package is '" + modelWithDifferentPkg.Module
+                        + "'. InternalsVisibleTo entries must be package names — use '" + modelWithDifferentPkg.Module
+                        + "' instead (the X++ compiler silently ignores model names).";
+                    return false;
+                }
+
+                error = "Unknown package '" + entry + "' in internalsVisibleTo. Every entry must match an existing package.";
+                return false;
+            }
+
+            normalized.Sort(StringComparer.Ordinal);
+            return true;
         }
 
         /// <summary>All packages, for the reference picker.</summary>

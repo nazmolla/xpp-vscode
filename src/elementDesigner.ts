@@ -146,7 +146,7 @@ export class ElementDesigner {
                 case 'openMethod': return await designer.openMethod(path);
                 case 'copyEventHandler': {
                     const spec = node.xppEventSpec ?? await designer.methodEvent(path, true);
-                    return spec ? await copyEventHandler(spec) : undefined;
+                    return spec ? await copyEventHandler(spec, designer.server) : undefined;
                 }
                 case 'findEventHandlers': return await designer.findEventHandlers(path, node);
             }
@@ -244,7 +244,7 @@ export class ElementDesigner {
                 await vscode.commands.executeCommand('xpp.reports.openDesigner', this.objectName, message.design);
                 return;
             case 'copyEventHandler':
-                return copyEventHandler(message.spec);
+                return copyEventHandler(message.spec, this.server);
             case 'goTo':
                 return openElementReference(message.reference);
             case 'dropNode':

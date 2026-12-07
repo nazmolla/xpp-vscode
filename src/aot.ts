@@ -32,7 +32,7 @@ const Categories: [string, string[]][] = [
     ['Code', ['AxClass', 'AxMacroDictionary']],
     ['User Interface', ['AxForm', 'AxFormExtension', 'AxTile', 'AxTileExtension', 'AxMenu', 'AxMenuExtension', 'AxMenuItemDisplay', 'AxMenuItemDisplayExtension',
         'AxMenuItemAction', 'AxMenuItemActionExtension', 'AxMenuItemOutput', 'AxMenuItemOutputExtension', 'AxFormPart', 'AxInfoPart', 'AxPartCue', 'AxPartCueGroup']],
-    ['AI', ['AxSkill']],
+    ['AI', ['AxSkill', 'AxSkillExtension']],
     ['Analytics', ['AxAggregateDimension', 'AxAggregateMeasurement', 'AxKPI', 'AxAggregateCalculatedMeasureTemplate', 'AxAggregateCalculatedMeasureTemplateOtherPeriod']],
     ['Reports', ['AxReport', 'AxReportEmbeddedImage', 'AxReportExternalDataSource', 'AxReportLayoutTemplate', 'AxReportListStyleTemplate',
         'AxReportMatrixStyleTemplate', 'AxReportPieDoughnutChartStyleTemplate', 'AxReportTableStyleTemplate', 'AxReportXYChartStyleTemplate']],
@@ -66,7 +66,7 @@ const TypeLabels: Record<string, string> = {
     AxFormExtension: 'Form Extensions', AxMenu: 'Menus', AxMenuExtension: 'Menu Extensions', AxMenuItemAction: 'Action Menu Items',
     AxMenuItemActionExtension: 'Action Menu Item Extensions', AxMenuItemDisplay: 'Display Menu Items', AxMenuItemDisplayExtension: 'Display Menu Item Extensions',
     AxMenuItemOutput: 'Output Menu Items', AxMenuItemOutputExtension: 'Output Menu Item Extensions', AxTile: 'Tiles', AxTileExtension: 'Tile Extensions',
-    AxSkill: 'Skills', AxFormPart: 'Form Parts', AxInfoPart: 'Info Parts', AxPartCue: 'Cues', AxPartCueGroup: 'Cue Groups',
+    AxSkill: 'Skills', AxSkillExtension: 'Skill Extensions', AxFormPart: 'Form Parts', AxInfoPart: 'Info Parts', AxPartCue: 'Cues', AxPartCueGroup: 'Cue Groups',
     AxAggregateCalculatedMeasureTemplate: 'Calculated Measure Templates', AxAggregateCalculatedMeasureTemplateOtherPeriod: 'Calculated Measure Templates (Other Period)',
     AxReportExternalDataSource: 'Report Data Sources', AxReportLayoutTemplate: 'Report Layout Templates', AxReportListStyleTemplate: 'List Style Templates',
     AxReportMatrixStyleTemplate: 'Matrix Style Templates', AxReportPieDoughnutChartStyleTemplate: 'Pie/Doughnut Chart Style Templates',
@@ -119,7 +119,7 @@ export const ExtensionBaseTypes: Record<string, string> = {
     AxQuerySimpleExtension: 'AxQuery', AxSecurityDutyExtension: 'AxSecurityDuty', AxSecurityRoleExtension: 'AxSecurityRole',
     AxMenuItemDisplayExtension: 'AxMenuItemDisplay', AxMenuItemActionExtension: 'AxMenuItemAction', AxMenuItemOutputExtension: 'AxMenuItemOutput',
     AxTileExtension: 'AxTile', AxWorkflowApprovalExtension: 'AxWorkflowApproval', AxWorkflowTaskExtension: 'AxWorkflowTask',
-    AxWorkflowTemplateExtension: 'AxWorkflowTemplate',
+    AxWorkflowTemplateExtension: 'AxWorkflowTemplate', AxSkillExtension: 'AxSkill',
 };
 
 /** The element an extension extends: CustTable.MyExt (AxTableExtension) is AxTable CustTable. */
@@ -171,13 +171,30 @@ export function intrinsicReference(objectType: string, objectName: string, path:
 
 /** Element types that have a metadata extension type (Create extension). */
 export const ExtensionTypes: Record<string, string> = {
-    AxTable: 'AxTableExtension', AxForm: 'AxFormExtension', AxEnum: 'AxEnumExtension', AxEdt: 'AxEdtExtension',
-    AxDataEntityView: 'AxDataEntityViewExtension', AxSecurityDuty: 'AxSecurityDutyExtension', AxSecurityRole: 'AxSecurityRoleExtension',
+    AxTable: 'AxTableExtension',
+    AxForm: 'AxFormExtension',
+    AxEnum: 'AxEnumExtension',
+    AxEdt: 'AxEdtExtension',
+    AxDataEntityView: 'AxDataEntityViewExtension',
+    AxView: 'AxViewExtension',
+    AxQuery: 'AxQuerySimpleExtension',
+    AxMap: 'AxMapExtension',
+    AxMenu: 'AxMenuExtension',
+    AxMenuItemDisplay: 'AxMenuItemDisplayExtension',
+    AxMenuItemAction: 'AxMenuItemActionExtension',
+    AxMenuItemOutput: 'AxMenuItemOutputExtension',
+    AxSecurityDuty: 'AxSecurityDutyExtension',
+    AxSecurityRole: 'AxSecurityRoleExtension',
+    AxWorkflowTemplate: 'AxWorkflowTemplateExtension',
+    AxWorkflowApproval: 'AxWorkflowApprovalExtension',
+    AxWorkflowTask: 'AxWorkflowTaskExtension',
+    AxSkill: 'AxSkillExtension',
 };
 
 /** Element types that can have a Chain of Command class (Create code extension), with the intrinsic naming them. */
 export const CodeExtensionFunctions: Record<string, string> = {
     AxClass: 'classStr', AxTable: 'tableStr', AxForm: 'formStr', AxDataEntityView: 'tableStr', AxView: 'tableStr', AxMap: 'mapStr',
+    AxQuery: 'queryStr',
 };
 
 /** Elements that can be opened in the web client. */

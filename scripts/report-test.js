@@ -7,12 +7,11 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { resolveTestConfig } = require('./test-config');
 
-const [exe, config, report = 'Cheque_US', design = 'Report', outDir = path.join(os.tmpdir(), 'fos-report-test'), autoModel] = process.argv.slice(2);
-if (!exe || !config) {
-    console.error('Usage: node scripts/report-test.js <exe> <config> [report] [design] [outDir]');
-    process.exit(2);
-}
+const [exeArg, configArg, report = 'Cheque_US', design = 'Report', outDir = path.join(os.tmpdir(), 'fos-report-test'), autoModel] = process.argv.slice(2);
+const exe = exeArg || path.resolve(__dirname, '..', 'server', 'bin', 'XppVsCode.Server.exe');
+const config = resolveTestConfig(configArg);
 fs.mkdirSync(outDir, { recursive: true });
 
 const child = spawn(exe, ['--config', config], { windowsHide: true });

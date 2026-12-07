@@ -4,8 +4,9 @@ param(
     [int]$TimeoutSeconds = 300
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'test-config.ps1')
 $root = Split-Path $PSScriptRoot -Parent
-$cfg = if ($Config) { $Config } else { (Get-ItemProperty 'HKCU:\Software\Microsoft\Dynamics\AX7\Development\Configurations').CurrentMetadataConfig }
+$cfg = Resolve-XppTestConfig $Config
 
 # Read-only calls only: [name, arguments, text expected in the result]
 $calls = @(

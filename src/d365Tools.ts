@@ -5,6 +5,7 @@ import * as vscode from 'vscode';
 import { baseElementOf, CodeExtensionFunctions, CodeTypes, elementOpenCommand, ExtensionTypes, intrinsicReference, listModels, ModelLocation, typeLabel, typeName } from './aot';
 import { methodUri, objectUri } from './codeView';
 import { dependencyDiagram, DiagramNode, DiagramPanel, hierarchyDiagram, MetadataDocuments, MetadataScheme, referencesDiagram } from './diagrams';
+import { confirmExtensionOwnership, ensurePackageReference, ownershipWriteFlags } from './ownershipUi';
 import { renameElementEverywhere } from './refactor';
 import { readActiveEnvironment, selectedEnvironmentUrl } from './environment';
 import { findActiveProject, readProject } from './project';
@@ -380,39 +381,85 @@ export async function listLabelFiles(customOnly = false): Promise<Map<string, Se
 
 // ── Model management ──
 
-async function packagePicker(server: XppServerClient, selected: string[], title: string): Promise<string[] | undefined> {
+const ModelDescriptionPrompt = 'What belongs in this model (e.g. abstract core contracts vs sales implementation — helps Copilot place changes)';
+const FriendPackagesPlaceholder = 'Packages allowed to access internal classes and methods of this model (leave unchecked for none)';
+
+interface PackageItem {
+    name: string;
+    models: string[];
+}
+
+async function loadPackages(server: XppServerClient): Promise<PackageItem[]> {
     const result = await server.bridge('list_packages', {});
     if (!result.success) {
         throw new Error(result.message);
     }
-    const chosen = new Set(selected.map(s => s.toLowerCase()));
+    return (result.packages ?? []) as PackageItem[];
+}
+
+async function packagePicker(
+    packages: PackageItem[],
+    selected: string[],
+    title: string,
+    options: { excludePackage?: string; placeHolder?: string } = {},
+): Promise<string[] | undefined> {
+    const chosen = new Set((selected ?? []).map(s => s.toLowerCase()));
+    const excluded = options.excludePackage?.toLowerCase();
     const picked = await vscode.window.showQuickPick(
-        (result.packages as any[]).map(p => ({ label: p.name, description: (p.models as string[]).join(', '), picked: chosen.has(String(p.name).toLowerCase()) })),
-        { title, canPickMany: true, matchOnDescription: true, ignoreFocusOut: true });
+        packages
+            .filter(p => !excluded || String(p.name).toLowerCase() !== excluded)
+            .map(p => ({ label: p.name, description: (p.models ?? []).join(', '), picked: chosen.has(String(p.name).toLowerCase()) })),
+        { title, placeHolder: options.placeHolder, canPickMany: true, matchOnDescription: true, ignoreFocusOut: true });
     return picked?.map(p => p.label);
 }
 
 async function createModel(server: XppServerClient, refreshTrees: () => void): Promise<void> {
     const name = await vscode.window.showInputBox({
-        title: 'Create model (1/4)', prompt: 'Model name', ignoreFocusOut: true,
+        title: 'Create model (1/6)', prompt: 'Model name', ignoreFocusOut: true,
         validateInput: v => /^[A-Za-z][A-Za-z0-9_]*$/.test(v) ? undefined : 'Letters, digits and underscores, starting with a letter.',
     });
     if (!name) {
         return;
     }
-    const publisher = await vscode.window.showInputBox({ title: 'Create model (2/4)', prompt: 'Publisher', ignoreFocusOut: true });
+    const publisher = await vscode.window.showInputBox({ title: 'Create model (2/6)', prompt: 'Publisher', ignoreFocusOut: true });
     if (publisher === undefined) {
         return;
     }
-    const layer = await vscode.window.showQuickPick(['USR', 'CUS', 'VAR', 'ISV'], { title: 'Create model (3/4): layer', ignoreFocusOut: true });
+    const description = await vscode.window.showInputBox({
+        title: 'Create model (3/6): description',
+        prompt: ModelDescriptionPrompt,
+        placeHolder: 'Optional — press Enter to skip',
+        ignoreFocusOut: true,
+    });
+    if (description === undefined) {
+        return;
+    }
+    const layer = await vscode.window.showQuickPick(['USR', 'CUS', 'VAR', 'ISV'], { title: 'Create model (4/6): layer', ignoreFocusOut: true });
     if (!layer) {
         return;
     }
-    const references = await packagePicker(server, ['ApplicationPlatform', 'ApplicationFoundation', 'ApplicationSuite'], 'Create model (4/4): referenced packages');
+    const packages = await loadPackages(server);
+    const references = await packagePicker(packages, ['ApplicationPlatform', 'ApplicationFoundation', 'ApplicationSuite'], 'Create model (5/6): referenced packages', { excludePackage: name });
     if (!references) {
         return;
     }
-    const result = await server.bridge('create_model', { name, displayName: name, publisher, layer, references });
+    const internalsVisibleTo = await packagePicker(packages, [], 'Create model (6/6): friend packages (InternalsVisibleTo)', {
+        excludePackage: name,
+        placeHolder: FriendPackagesPlaceholder,
+    });
+    if (!internalsVisibleTo) {
+        return;
+    }
+    const sortedFriends = [...internalsVisibleTo].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+    const result = await server.bridge('create_model', {
+        name,
+        displayName: name,
+        publisher,
+        description,
+        layer,
+        references,
+        internalsVisibleTo: sortedFriends,
+    });
     if (!result.success) {
         throw new Error(result.message);
     }
@@ -444,15 +491,36 @@ async function updateModel(server: XppServerClient, name?: string): Promise<void
     if (displayName === undefined) {
         return;
     }
-    const description = await vscode.window.showInputBox({ title: `${modelName}: description`, value: model.description, ignoreFocusOut: true });
+    const description = await vscode.window.showInputBox({
+        title: `${modelName}: description`,
+        prompt: ModelDescriptionPrompt,
+        value: model.description ?? '',
+        ignoreFocusOut: true,
+    });
     if (description === undefined) {
         return;
     }
-    const references = await packagePicker(server, model.references, `${modelName}: referenced packages`);
+    const packages = await loadPackages(server);
+    const excludePackage = String(model?.package ?? model?.packageName ?? model?.module ?? '');
+    const references = await packagePicker(packages, model.references ?? [], `${modelName}: referenced packages`, { excludePackage });
     if (!references) {
         return;
     }
-    const result = await server.bridge('update_model', { name: modelName, displayName, description, references });
+    const internalsVisibleTo = await packagePicker(packages, model.internalsVisibleTo ?? [], `${modelName}: friend packages (InternalsVisibleTo)`, {
+        excludePackage,
+        placeHolder: FriendPackagesPlaceholder,
+    });
+    if (!internalsVisibleTo) {
+        return;
+    }
+    const sortedFriends = [...internalsVisibleTo].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+    const result = await server.bridge('update_model', {
+        name: modelName,
+        displayName,
+        description,
+        references,
+        internalsVisibleTo: sortedFriends,
+    });
     if (!result.success) {
         throw new Error(result.message);
     }
@@ -620,6 +688,15 @@ async function createExtension(server: XppServerClient, arg: TreeArg | undefined
     if (!model) {
         return;
     }
+    const ownership = await confirmExtensionOwnership(server, {
+        objectType: element.objectType,
+        objectName: element.objectName,
+        modelName: model,
+        extensionKind: 'metadata',
+    });
+    if (!ownership.proceed) {
+        return;
+    }
     const name = await vscode.window.showInputBox({
         title: 'Create extension', prompt: 'Extension name', value: `${element.objectName}.${model}`,
         validateInput: v => v.startsWith(`${element.objectName}.`) ? undefined : `The name must start with '${element.objectName}.'`,
@@ -627,7 +704,15 @@ async function createExtension(server: XppServerClient, arg: TreeArg | undefined
     if (!name) {
         return;
     }
-    const result = await server.bridge('create_object', { objectType: extensionType, objectName: name, modelName: model });
+    if (ownership.addPackageReference) {
+        await ensurePackageReference(server, model, ownership.addPackageReference);
+    }
+    const result = await server.bridge('create_object', {
+        objectType: extensionType,
+        objectName: name,
+        modelName: model,
+        ...ownershipWriteFlags(ownership),
+    });
     if (!result.success) {
         throw new Error(result.message);
     }
@@ -650,6 +735,15 @@ async function createCodeExtension(server: XppServerClient, arg: TreeArg | undef
     if (!model) {
         return;
     }
+    const ownership = await confirmExtensionOwnership(server, {
+        objectType: element.objectType,
+        objectName: element.objectName,
+        modelName: model,
+        extensionKind: 'coc',
+    });
+    if (!ownership.proceed) {
+        return;
+    }
     const name = await vscode.window.showInputBox({
         title: 'Create code extension', prompt: 'Class name (must end with _Extension)', value: `${element.objectName}_${model}_Extension`,
         validateInput: v => /^[A-Za-z_]\w*_Extension$/.test(v) ? undefined : 'Use a valid class name ending with _Extension.',
@@ -657,8 +751,18 @@ async function createCodeExtension(server: XppServerClient, arg: TreeArg | undef
     if (!name) {
         return;
     }
+    if (ownership.addPackageReference) {
+        await ensurePackageReference(server, model, ownership.addPackageReference);
+    }
     const declaration = `[ExtensionOf(${intrinsic}(${element.objectName}))]\nfinal class ${name}\n{\n}`;
-    const result = await server.bridge('create_object', { objectType: 'AxClass', objectName: name, modelName: model, declaration, formatCode: false });
+    const result = await server.bridge('create_object', {
+        objectType: 'AxClass',
+        objectName: name,
+        modelName: model,
+        declaration,
+        formatCode: false,
+        ...ownershipWriteFlags(ownership),
+    });
     if (!result.success) {
         throw new Error(result.message);
     }

@@ -130,6 +130,37 @@ namespace XppVsCode.Server.MetaModel
         public Dictionary<string, string> Properties { get; set; }
     }
 
+    public sealed class FormDataSourceUpdateDto
+    {
+        public string Name { get; set; }
+        public string Table { get; set; }
+        public string ParentDataSource { get; set; }
+        public string LinkType { get; set; }
+        public Dictionary<string, string> Properties { get; set; }
+    }
+
+    public sealed class FormPartRefDto
+    {
+        public string Name { get; set; }
+        public string MenuItemName { get; set; }
+        public string MenuItemType { get; set; }
+        public string DataSource { get; set; }
+        public string DataSourceRelation { get; set; }
+        public Dictionary<string, string> Properties { get; set; }
+    }
+
+    public sealed class FormNodeMethodDto
+    {
+        public string Path { get; set; }
+        public List<string> Methods { get; set; } = new List<string>();
+    }
+
+    public sealed class FormNodeMethodRemovalDto
+    {
+        public string Path { get; set; }
+        public List<string> MethodNames { get; set; } = new List<string>();
+    }
+
     public sealed class MenuElementDto
     {
         public string Name { get; set; }
@@ -149,11 +180,18 @@ namespace XppVsCode.Server.MetaModel
     {
         public string ObjectType { get; set; }
         public string ObjectName { get; set; }
+        public string RawBodyJson { get; set; }
+        public IReadOnlyDictionary<string, object> ParsedRequest { get; set; }
         public string TypedMetadataJson { get; set; }
         public string Declaration { get; set; }
         public string[] Methods { get; set; }
         public string ModelName { get; set; }
         public bool FormatCode { get; set; } = true;
+        public string OwnershipChoice { get; set; }
+        public string OwnershipReason { get; set; }
+        public bool ConfirmSameModelExtension { get; set; }
+        internal bool ExtensionOwnershipValidated { get; set; }
+        internal List<string> OwnershipReportNotes { get; } = new List<string>();
 
         // Strongly-typed metadata
         public Dictionary<string, string> Properties { get; set; }
@@ -166,6 +204,8 @@ namespace XppVsCode.Server.MetaModel
         public List<QueryDataSourceDto> DataSources { get; set; }
         public List<FormControlDto> Controls { get; set; }
         public List<ControlModificationDto> ControlModifications { get; set; }
+        public List<FormPartRefDto> Parts { get; set; }
+        public List<FormNodeMethodDto> NodeMethods { get; set; }
         public List<string> Privileges { get; set; }
         public List<string> Duties { get; set; }
         public List<DataEntityPermissionDto> DataEntityPermissions { get; set; }
@@ -183,6 +223,8 @@ namespace XppVsCode.Server.MetaModel
             {
                 ObjectType = ObjectType,
                 ObjectName = ObjectName,
+                RawBodyJson = RawBodyJson,
+                ParsedRequest = ParsedRequest,
                 TypedMetadataJson = TypedMetadataJson,
                 Declaration = Declaration,
                 Methods = Methods,
@@ -197,12 +239,20 @@ namespace XppVsCode.Server.MetaModel
                 DataSources = DataSources,
                 Controls = Controls,
                 ControlModifications = ControlModifications,
+                Parts = Parts,
+                NodeMethods = NodeMethods,
                 Privileges = Privileges,
                 Duties = Duties,
                 DataEntityPermissions = DataEntityPermissions,
                 EntityFields = EntityFields,
                 SkipStagingTable = SkipStagingTable,
-                MenuElements = MenuElements
+                MenuElements = MenuElements,
+                ModelName = ModelName,
+                OwnershipChoice = OwnershipChoice,
+                OwnershipReason = OwnershipReason,
+                ConfirmSameModelExtension = ConfirmSameModelExtension,
+                SkipOwnershipDirectEditCheck = true,
+                SkipPostCreateRevalidation = true,
             };
         }
     }
@@ -211,11 +261,19 @@ namespace XppVsCode.Server.MetaModel
     {
         public string ObjectType { get; set; }
         public string ObjectName { get; set; }
+        public string ModelName { get; set; }
+        public string RawBodyJson { get; set; }
+        public IReadOnlyDictionary<string, object> ParsedRequest { get; set; }
         public string TypedMetadataJson { get; set; }
         public string Declaration { get; set; }
         public string[] Methods { get; set; }
         public string[] RemoveMethodNames { get; set; }
         public bool FormatCode { get; set; } = true;
+        public string OwnershipChoice { get; set; }
+        public string OwnershipReason { get; set; }
+        public bool ConfirmSameModelExtension { get; set; }
+        internal bool SkipOwnershipDirectEditCheck { get; set; }
+        internal bool SkipPostCreateRevalidation { get; set; }
 
         // Strongly-typed metadata
         public Dictionary<string, string> Properties { get; set; }
@@ -240,6 +298,13 @@ namespace XppVsCode.Server.MetaModel
         public List<FormControlDto> UpdateControls { get; set; }
         public List<string> RemoveControls { get; set; }
         public List<string> RemoveControlModifications { get; set; }
+        // AxForm: incremental data source, part and nested node method edits.
+        public List<FormDataSourceUpdateDto> UpdateDataSources { get; set; }
+        public List<string> RemoveDataSources { get; set; }
+        public List<FormPartRefDto> Parts { get; set; }
+        public List<string> RemoveParts { get; set; }
+        public List<FormNodeMethodDto> NodeMethods { get; set; }
+        public List<FormNodeMethodRemovalDto> RemoveNodeMethods { get; set; }
         // AxTable / AxTableExtension: change or remove what the object itself defines.
         public List<FieldDto> UpdateFields { get; set; }
         public List<string> RemoveFields { get; set; }
@@ -327,7 +392,14 @@ namespace XppVsCode.Server.MetaModel
         public string Layer { get; set; }
         public long ModelId { get; set; }
         public string Package { get; set; }
+        public string Description { get; set; }
+        public string Customization { get; set; }
+        public bool IsCustom { get; set; }
         public List<string> Dependencies { get; set; } = new List<string>();
+        public List<string> InternalsVisibleTo { get; set; } = new List<string>();
+        public List<string> DependentCustomPackages { get; set; } = new List<string>();
+        public string ProfileSummary { get; set; }
+        public string ProfileJson { get; set; }
         public Dictionary<string, int> ObjectCounts { get; set; } = new Dictionary<string, int>();
     }
 
@@ -393,6 +465,7 @@ namespace XppVsCode.Server.MetaModel
         public List<EntryPointDto> EntryPoints { get; set; }
         public List<QueryDataSourceDto> DataSources { get; set; }
         public List<FormControlDto> Controls { get; set; }
+        public List<FormPartRefDto> Parts { get; set; }
     }
 
     public sealed class ValidateObjectResult

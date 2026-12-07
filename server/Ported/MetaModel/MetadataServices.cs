@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using XppVsCode.Server.ElementTypes;
+using XppVsCode.Server.Ownership;
 
 namespace XppVsCode.Server.MetaModel
 {
@@ -87,8 +89,8 @@ namespace XppVsCode.Server.MetaModel
         ModelInfoResult GetModelInfo(string modelName);
         List<ModelSummary> ListModels();
         string GetModelJson(string name);
-        string CreateModelJson(string name, string displayName, string publisher, string layer, string description, string[] references);
-        string UpdateModelJson(string name, string displayName, string publisher, string description, string[] references);
+        string CreateModelJson(string name, string displayName, string publisher, string layer, string description, string[] references, string[] internalsVisibleTo = null);
+        string UpdateModelJson(string name, string displayName, string publisher, string description, string[] references, string[] internalsVisibleTo = null);
         string ListPackagesJson();
     }
 
@@ -198,5 +200,11 @@ namespace XppVsCode.Server.MetaModel
         public IAgentSession AgentWrites { get; set; }
         /// <summary>Checkpoint listing and revert, for the extension's own process.</summary>
         public IAgentSession Checkpoints { get; set; }
+        /// <summary>Optional Phase 2 architectural profile, ownership, code-extension and schema services.</summary>
+        public IModelProfileService ModelProfiles { get; set; }
+        public IOwnershipClassifier OwnershipClassifier { get; set; }
+        public IOwnershipPolicy OwnershipPolicy { get; set; }
+        public ICodeExtensionValidator CodeExtensionValidator { get; set; }
+        public IMetadataSchemaProvider SchemaProvider { get; set; }
     }
 }

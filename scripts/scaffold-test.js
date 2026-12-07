@@ -4,6 +4,7 @@
 const Module = require('module');
 const path = require('path');
 const { spawn } = require('child_process');
+const { resolveTestConfig } = require('./test-config');
 
 // The element builders live in extension modules that import vscode; they don't call it when building elements.
 const load = Module._load;
@@ -16,7 +17,10 @@ const { businessEventElements, numberSequenceElements, featureElements } = requi
 const { tableFormElements } = require(path.join(out, 'tableForm.js'));
 const { dataEntityElements } = require(path.join(out, 'dataEntity.js'));
 
-const [exe, config, model] = process.argv.slice(2);
+const [exeArg, configArg, modelArg] = process.argv.slice(2);
+const exe = exeArg || path.resolve(__dirname, '..', 'server', 'bin', 'XppVsCode.Server.exe');
+const config = resolveTestConfig(configArg);
+const model = modelArg || 'testcust';
 const child = spawn(exe, ['--config', config], { windowsHide: true });
 const pending = new Map();
 let buffer = '', id = 0, failed = 0;
@@ -71,7 +75,7 @@ setTimeout(() => { console.log('TIMEOUT'); child.kill(); process.exit(1); }, 30 
         }
 
         const docFields = (await bridge('get_table_fields', { tableName: 'XvsScafDoc' })).fields.filter(f => f.name === 'Name');
-        for (const element of businessEventElements({ base: 'XvsScafBE', label: 'Scaffold event', description: 'Sent in the scaffold test.', table: 'XvsScafDoc', fields: docFields, module: 'Customer', trigger: 'insert' })) {
+        for (const element of businessEventElements({ base: 'XvsScafBE', label: 'Scaffold event', description: 'Sent in the scaffold test.', table: 'XvsScafDoc', fields: docFields, module: 'Customer', trigger: 'insert', tableExtensionFlags: { confirmSameModelExtension: true } })) {
             await create(element, 'business event');
         }
         for (const element of numberSequenceElements({ edt: 'XvsScafNumId', label: 'Scaffold number', moduleClass: 'NumberSeqModuleCustomer', parametersTable: 'CustParameters', prefix: 'XvsScaf' })) {

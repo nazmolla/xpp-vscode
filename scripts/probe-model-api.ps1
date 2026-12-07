@@ -1,4 +1,8 @@
-$cfg = Get-Content (Get-ItemProperty 'HKCU:\Software\Microsoft\Dynamics\AX7\Development\Configurations').CurrentMetadataConfig -Raw | ConvertFrom-Json
+param([string]$Config = '')
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'test-config.ps1')
+$cfgPath = Resolve-XppTestConfig $Config
+$cfg = [IO.File]::ReadAllText($cfgPath, [Text.Encoding]::UTF8).TrimStart([char]0xFEFF) | ConvertFrom-Json
 $bin = Join-Path $cfg.FrameworkDirectory 'bin'
 $asm = [Reflection.Assembly]::LoadFrom((Join-Path $bin 'Microsoft.Dynamics.AX.Metadata.dll'))
 $t = $asm.GetType('Microsoft.Dynamics.AX.Metadata.MetaModel.ModelInfo')

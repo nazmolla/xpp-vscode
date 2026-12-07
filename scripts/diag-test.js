@@ -3,10 +3,13 @@ const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { resolveTestConfig } = require('./test-config');
 const { composeSource, compilerLineToDocumentLine } = require(path.join(__dirname, '..', 'out', 'xppSource.js'));
 const { parseDiagnostics, diagnosticTarget } = require(path.join(__dirname, '..', 'out', 'diagnostics.js'));
 
-const [exe, configFile] = process.argv.slice(2);
+const [exeArg, configArg] = process.argv.slice(2);
+const exe = exeArg || path.resolve(__dirname, '..', 'server', 'bin', 'XppVsCode.Server.exe');
+const configFile = resolveTestConfig(configArg);
 const cfg = JSON.parse(fs.readFileSync(configFile, 'utf8').replace(/^\uFEFF/, ''));
 const child = spawn(exe, ['--config', configFile], { windowsHide: true });
 let buffer = '';

@@ -1,11 +1,13 @@
 // Applies every form pattern to a new form on XvsDemoGroup, builds testcust and reports the build errors per form; cleans up.
-const { spawn, execSync } = require('child_process');
+const { spawn } = require('child_process');
 const path = require('path');
+const { resolveTestConfig } = require('./test-config');
 const repo = 'C:\\Users\\Mohamed Nazmi\\source\\repos\\xpp-vscode';
-const reg = execSync('reg query "HKCU\\Software\\Microsoft\\Dynamics\\AX7\\Development\\Configurations" /v CurrentMetadataConfig', { encoding: 'utf8' });
-const config = /CurrentMetadataConfig\s+REG_SZ\s+(.+)/.exec(reg)[1].trim();
+const rawArgs = process.argv.slice(2);
+const configIdx = rawArgs.indexOf('--config');
+const config = resolveTestConfig(configIdx >= 0 ? rawArgs[configIdx + 1] : undefined);
 const project = 'C:\\Users\\Mohamed Nazmi\\source\\repos\\XvsDemo\\XvsDemo.rnrproj';
-const only = process.argv.slice(2);
+const only = configIdx >= 0 ? rawArgs.filter((_, i) => i !== configIdx && i !== configIdx + 1) : rawArgs;
 const keep = only.includes('--keep');
 const child = spawn(path.join(repo, 'server', 'bin', 'XppVsCode.Server.exe'), ['--config', config, '--project', project], { windowsHide: true });
 const killer = setTimeout(() => { console.log('TIMEOUT'); child.kill(); process.exit(3); }, 900000);

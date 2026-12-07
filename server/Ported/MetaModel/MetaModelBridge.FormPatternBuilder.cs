@@ -81,6 +81,7 @@ namespace XppVsCode.Server.MetaModel
 
             _elementCacheKey = null;
             var form = ReadViaMetadataProvider("AxForm", formName, out string model) as AxForm;
+            if (form != null) form = ObjectCloner.MakeCopy(form);
             // Without a pattern: the form's own pattern, to add what it is missing.
             if (string.IsNullOrWhiteSpace(patternName) && !string.IsNullOrEmpty(form?.Design?.Pattern))
             {
@@ -674,6 +675,14 @@ namespace XppVsCode.Server.MetaModel
         /// <summary>What the build's pattern check reports for the form (Microsoft's AxFormPatternValidator).</summary>
         private List<string> ValidateFormPattern(AxForm form)
         {
+            var diagnostics = RunFormPatternValidator(form, out string error);
+            if (error != null) return new List<string> { error };
+            return diagnostics.Select(FormatDiagnostic).Distinct().Take(30).ToList();
+        }
+
+        private List<DiagnosticItem> RunFormPatternValidator(AxForm form, out string error)
+        {
+            error = null;
             var sink = new DiagnosticsHandler();
             try
             {
@@ -684,9 +693,10 @@ namespace XppVsCode.Server.MetaModel
             }
             catch (Exception ex)
             {
-                return new List<string> { "The pattern check could not run: " + (ex.InnerException ?? ex).Message };
+                error = "The pattern check could not run: " + (ex.InnerException ?? ex).Message;
+                return new List<DiagnosticItem>();
             }
-            return sink.Diagnostics().Where(d => !d.Ignored).Select(FormatDiagnostic).Distinct().Take(30).ToList();
+            return sink.Diagnostics().Where(d => !d.Ignored).ToList();
         }
     }
 }

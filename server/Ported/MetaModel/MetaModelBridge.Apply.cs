@@ -437,7 +437,14 @@ namespace XppVsCode.Server.MetaModel
             // grid/container children or bound-control properties such as DataSource/DataField.
             // Keep the raw graph so form control Type discriminators can create concrete controls.
             if (string.Equals(objectType, "AxForm", StringComparison.OrdinalIgnoreCase))
-                return serializer.DeserializeObject(typedMetadataJson);
+            {
+                object graph = serializer.DeserializeObject(typedMetadataJson);
+                // The design's name is always FormDesign: a name in the request is never saved, so it is neither applied nor compared.
+                if (graph is Dictionary<string, object> form && GetNodeValue(form, "Design", "design") is Dictionary<string, object> design)
+                    foreach (string key in design.Keys.Where(k => string.Equals(k, "Name", StringComparison.OrdinalIgnoreCase)).ToList())
+                        design.Remove(key);
+                return graph;
+            }
 
             // Proxies model only the base types; "$type" (as written by xpp_read_object) names a subtype whose
             // extra properties (e.g. DataField of AxDataEntityViewMappedField) the proxy would drop.
@@ -844,7 +851,7 @@ namespace XppVsCode.Server.MetaModel
             {
                 if (kv.Key == "$type" || kv.Key == "__type") continue;
                 var prop = FindProperty(type, kv.Key);
-                if (prop == null) { unknown.Add(path + "." + kv.Key); continue; }
+                if (prop == null) { unknown.Add(path + "." + kv.Key + " (not a property of " + type.Name + ")"); continue; }
                 Type propType = Nullable.GetUnderlyingType(prop.PropertyType) ?? prop.PropertyType;
                 if (kv.Value is Dictionary<string, object> child)
                 {

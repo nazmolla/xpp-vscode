@@ -710,11 +710,21 @@ STEP 0: Identify the target object's owning model/package.
      → You CANNOT modify it. You MUST use an extensibility mechanism (see below).
   b. Object belongs to ANOTHER ISV/partner model you don't own?
      → Same as (a) — extend, don't modify.
-  c. Object belongs to YOUR model (same ModelModule in the descriptor)?
+  c. Object belongs to YOUR model (same model Name in the descriptor — NOT just same ModelModule,
+     which is the package)?
      → You CAN modify it directly. Add fields, methods, change code — no extension needed.
-  d. Object belongs to ANOTHER of your own models (different package)?
-     → You CAN modify it if you have the source, BUT consider whether it's better to
-       extend from the consuming model to keep the dependency direction clean.
+     → NEVER create an extension, Chain of Command class or event handler for it (except
+       [SubscribesTo] on a delegate). Your own forms change step by step with xpp_update_object
+       (dataSources, updateDataSources, removeDataSources, parts, removeParts, controls,
+       updateControls, removeControls, nodeMethods, removeNodeMethods); to change a container, add
+       the new one, move the children with updateControls and remove the old one, in one request;
+       for methods on data sources, data fields or controls pass nodeMethods with path
+       "DataSources/<Ds>", "DataSources/<Ds>/Fields/<Field>" or "Controls/<Control>".
+  d. Object belongs to ANOTHER of your own custom models (even in the same legacy ModelModule
+     package, or in a different package)?
+     → Separate model ownership decision: modify the owner model directly only when the change
+       belongs to that model's domain/contract, or extend from the consuming model to keep model
+       boundaries and dependency direction clean.
 
 STEP 1: Determine WHERE to place new objects.
   - If the change is for your own model's functionality → put it in your model.
@@ -1450,7 +1460,7 @@ Metadata is created by the tooling (VSIX/APIs). You do NOT need to produce XML.
 Instead, specify objects semantically. The tooling will create the correct metadata.
 
 --- Table ---
-  Properties: Name, Label, TableGroup, CacheLookup, PrimaryIndex, ClusterIndex,
+  Properties: Name, Label, TableGroup, CacheLookup, PrimaryIndex, ClusteredIndex,
     TitleField1, TitleField2, CreatedBy, CreatedDateTime, ModifiedBy, ModifiedDateTime,
     ValidTimeStateFieldType (None, Date, UtcDateTime)
   TableGroup values: Main, Transaction, WorksheetHeader, WorksheetLine, Reference, Parameter, Group, Miscellaneous
@@ -1468,7 +1478,7 @@ Instead, specify objects semantically. The tooling will create the correct metad
 
 --- Table Index ---
   Properties: Name, AlternateKey (Yes for unique), AllowDuplicates, Fields (list of field names)
-  The PrimaryIndex and ClusterIndex on the table reference an index by name.
+  The PrimaryIndex and ClusteredIndex on the table reference an index by name.
 
 --- Table Relation ---
   Properties: Name, RelatedTable, Cardinality (ZeroMore, ExactlyOne, ZeroOne),
@@ -1567,9 +1577,14 @@ display and edit are method modifiers that make a method's return value bindable
 STEP 0 — WHO OWNS THE TARGET OBJECT?
   a. It's in a Microsoft/standard package → MUST extend (cannot modify). Go to Step 1.
   b. It's in another ISV/partner package you don't own → MUST extend. Go to Step 1.
-  c. It's in YOUR model (same ModelModule) → MODIFY DIRECTLY. No extension needed.
-  d. It's in another of your own models (different package) → you CAN modify at source,
-     but consider extending from the consuming model if dependency direction matters.
+  c. It's in YOUR model (same model Name in the descriptor; ModelModule is the package, not the
+     model) → MODIFY DIRECTLY. Never create an extension, CoC class or event handler for it; edit
+     your own forms directly with controls/updateControls/removeControls, dataSources/
+     updateDataSources/removeDataSources, parts/removeParts, nodeMethods/removeNodeMethods.
+  d. It's in another of your own custom models (even in the same legacy ModelModule package, or in
+     a different package) → separate model ownership decision: modify at source if the change
+     belongs to that model, or extend from the consuming model if dependency/ownership boundaries
+     matter.
   e. Object doesn't exist yet → CREATE it in the appropriate model. Go to Step 3.
 
 STEP 1 — EXTENDING A FOREIGN OBJECT'S STRUCTURE:

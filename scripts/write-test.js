@@ -1,9 +1,12 @@
 // End-to-end write test of the code view save path and the designer's form-extension calls (XvsTest* objects only).
 const { spawn } = require('child_process');
 const path = require('path');
+const { resolveTestConfig } = require('./test-config');
 const { composeSource, splitSource, methodName } = require(path.join(__dirname, '..', 'out', 'xppSource.js'));
 
-const [exe, config] = process.argv.slice(2);
+const [exeArg, configArg] = process.argv.slice(2);
+const exe = exeArg || path.resolve(__dirname, '..', 'server', 'bin', 'XppVsCode.Server.exe');
+const config = resolveTestConfig(configArg);
 const child = spawn(exe, ['--config', config], { windowsHide: true });
 let buffer = '';
 const pending = new Map();

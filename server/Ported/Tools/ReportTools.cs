@@ -135,6 +135,8 @@ namespace XppVsCode.Server.Tools
                 if (string.IsNullOrEmpty(Str(a, "rdl")) && string.IsNullOrEmpty(Str(a, "fromAutoDesign"))) return JsonHelpers.BuildToolResult(id, sb.ToString());
             }
             string reportName = Str(a, "reportName");
+            string ownershipChoice = Str(a, "ownershipChoice");
+            string ownershipReason = Str(a, "ownershipReason");
             string dataSource = Str(a, "dataSource");
             if (!string.IsNullOrWhiteSpace(dataSource))
             {
@@ -149,11 +151,11 @@ namespace XppVsCode.Server.Tools
                     dataSetName = sets.Count == 1 ? (string)sets[0]["name"] : (dataSource.Split('.').Last() + "DS");
                 if (!sets.Any(d => string.Equals(d["name"] as string, dataSetName, StringComparison.OrdinalIgnoreCase)))
                 {
-                    var added = Call("add_element_node", new { objectType = "AxReport", objectName = reportName, path = new[] { "DataSets" }, typeName = "AxReportDataSet", name = dataSetName });
+                    var added = Call("add_element_node", new { objectType = "AxReport", objectName = reportName, path = new[] { "DataSets" }, typeName = "AxReportDataSet", name = dataSetName, ownershipChoice, ownershipReason });
                     if (!Ok(added)) return JsonHelpers.BuildToolResult(id, sb + Message(added), isError: true);
                 }
                 string[] fields = a.TryGetValue("fields", out object fl) && fl is ArrayList list ? list.Cast<object>().Select(x => Convert.ToString(x, CultureInfo.InvariantCulture)).ToArray() : null;
-                var bound = Call("set_report_dataset_query", new { objectType = "AxReport", objectName = reportName, dataSet = dataSetName, dataSourceType = dsType, source = dataSource, fields });
+                var bound = Call("set_report_dataset_query", new { objectType = "AxReport", objectName = reportName, dataSet = dataSetName, dataSourceType = dsType, source = dataSource, fields, ownershipChoice, ownershipReason });
                 if (!Ok(bound)) return JsonHelpers.BuildToolResult(id, sb + Message(bound), isError: true);
                 sb.AppendLine(Message(bound));
                 if (string.IsNullOrEmpty(Str(a, "rdl")) && string.IsNullOrEmpty(Str(a, "fromAutoDesign")))
@@ -187,6 +189,8 @@ namespace XppVsCode.Server.Tools
                             dataSet = (string)ds["name"],
                             layout = Str(a, "layout") ?? "Table",
                             title = Str(a, "title"),
+                            ownershipChoice,
+                            ownershipReason,
                         });
                         if (!Ok(addedRegion)) return JsonHelpers.BuildToolResult(id, sb + Message(addedRegion), isError: true);
                         sb.AppendLine(Message(addedRegion));
@@ -199,7 +203,7 @@ namespace XppVsCode.Server.Tools
                         && !designs.Any(d => string.Equals(d["name"] as string, "Report", StringComparison.OrdinalIgnoreCase))
                         ? "Report" : fromAuto + "Precision";
                 }
-                var generated = Call("create_precision_design", new { objectType = "AxReport", objectName = reportName, designName = fromAuto, newDesignName = targetDesign });
+                var generated = Call("create_precision_design", new { objectType = "AxReport", objectName = reportName, designName = fromAuto, newDesignName = targetDesign, ownershipChoice, ownershipReason });
                 if (!Ok(generated)) return JsonHelpers.BuildToolResult(id, sb + Message(generated), isError: true);
                 sb.AppendLine(Message(generated))
                   .Append("Next: xpp_get_report_design on ").Append(generated.TryGetValue("design", out object d) ? d : targetDesign)
@@ -208,7 +212,7 @@ namespace XppVsCode.Server.Tools
             }
             if (string.IsNullOrEmpty(Str(a, "rdl")) || string.IsNullOrEmpty(Str(a, "designName")))
                 return JsonHelpers.BuildToolResult(id, "Pass designName and rdl (or fromAutoDesign to generate it from an auto design, or duplicateOf to copy a report).", isError: true);
-            var result = Call("set_report_design", new { objectType = "AxReport", objectName = Str(a, "reportName"), designName = Str(a, "designName"), rdl = Str(a, "rdl") });
+            var result = Call("set_report_design", new { objectType = "AxReport", objectName = Str(a, "reportName"), designName = Str(a, "designName"), rdl = Str(a, "rdl"), ownershipChoice, ownershipReason });
             if (!Ok(result))
                 return JsonHelpers.BuildToolResult(id, sb + Message(result) + (Message(result).Contains("can't change")
                     ? " Reports have no extensions: copy it into your model with duplicateOf (the standard report), reportName (the copy) and modelName, then change the copy." : ""), isError: true);

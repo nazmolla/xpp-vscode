@@ -85,7 +85,7 @@ export function selectedEnvironmentUrl(): string | undefined {
 
 /** The metadata configuration this workspace chose for its environment (Select Configuration); undefined: chosen automatically. */
 export function selectedConfigFile(): string | undefined {
-    return workspaceState?.get<string>(WorkspaceConfigurationKey) || undefined;
+    return workspaceState?.get<string>(WorkspaceConfigurationKey) || process.env.XPP_TEST_CONFIG?.trim() || undefined;
 }
 
 /**

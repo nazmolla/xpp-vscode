@@ -2,9 +2,13 @@
 // Creates a disabled XvsPolicy* in the custom model, updates it, checks relation validation and deletes it again.
 const { spawn } = require('child_process');
 const assert = require('assert');
+const path = require('path');
+const { resolveTestConfig } = require('./test-config');
 
-const [exe, config, model] = process.argv.slice(2);
-if (!exe || !config || !model) throw new Error('Provide server executable, configuration and custom model.');
+const [exeArg, configArg, modelArg] = process.argv.slice(2);
+const exe = exeArg || path.resolve(__dirname, '..', 'server', 'bin', 'XppVsCode.Server.exe');
+const config = resolveTestConfig(configArg);
+const model = modelArg || 'testcust';
 const policy = { objectType: 'AxSecurityPolicy', objectName: `XvsPolicy${Date.now().toString(36)}` };
 const child = spawn(exe, ['--config', config], { windowsHide: true });
 const pending = new Map();

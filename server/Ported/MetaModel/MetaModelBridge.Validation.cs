@@ -19,7 +19,35 @@ namespace XppVsCode.Server.MetaModel
     {
         // ── Validation ──
 
+        private static readonly HashSet<string> RequestOnlyValidationProperties = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "EdtType", "Language", "Languages", "Template", "ClassKind", "QueryType"
+        };
+
+        private static readonly Dictionary<string, string> ModuleValidationAliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Cust"] = "Customer",
+            ["Vend"] = "Vendor",
+            ["Invent"] = "Inventory",
+            ["Proj"] = "Project",
+            ["Purch"] = "PurchaseOrder",
+            ["Sales"] = "SalesOrder",
+        };
+
         /// <summary>Bool properties read back as True/False while callers (and the property sheet) use Yes/No.</summary>
+        private static bool SameFieldType(string expected, string actual)
+        {
+            string NormFt(string ft)
+            {
+                ft = (ft ?? "").Trim();
+                if (ft.Equals("DateTime", StringComparison.OrdinalIgnoreCase)) return "utcdatetime";
+                if (ft.Equals("Integer", StringComparison.OrdinalIgnoreCase)) return "int";
+                if (ft.Equals("Integer64", StringComparison.OrdinalIgnoreCase)) return "int64";
+                return ft.ToLowerInvariant();
+            }
+            return NormFt(expected) == NormFt(actual);
+        }
+
         private static bool SamePropertyValue(string actual, string expected)
         {
             string Norm(string v)
@@ -27,6 +55,7 @@ namespace XppVsCode.Server.MetaModel
                 v = (v ?? "").Trim();
                 if (v.Equals("true", StringComparison.OrdinalIgnoreCase)) return "yes";
                 if (v.Equals("false", StringComparison.OrdinalIgnoreCase)) return "no";
+                if (ModuleValidationAliases.TryGetValue(v, out string mapped)) v = mapped;
                 return v.ToLowerInvariant();
             }
             return Norm(actual) == Norm(expected);
@@ -56,17 +85,28 @@ namespace XppVsCode.Server.MetaModel
             result.Exists = true;
             result.ModelName = readResult.ModelName;
 
-            // 2. Project membership: the exact item (type\name) must be in the active project's file.
+            // 2. Project membership: the exact item (type\name) must be in the active project's file
+            // (or in the single workspace project targeting objectModel).
             var activeProjectNode = GetActiveProjectNode();
             bool hasProject = activeProjectNode != null;
             result.InProject = hasProject && activeProjectNode.Contains(req.ObjectType, req.ObjectName);
 
             // Only objects of the project's own model can be in the project; for others (standard, other packages)
-            // membership is not a requirement.
+            // membership is not a requirement unless a single workspace project targets objectModel.
             string projectModel = hasProject ? activeProjectNode.GetProjectsModelInfo()?.Name : null;
             string objectModel = string.IsNullOrEmpty(readResult.ModelName) ? ModelOf(req.ObjectType, req.ObjectName) : readResult.ModelName;
             bool membershipApplies = hasProject && (string.IsNullOrEmpty(projectModel) || string.IsNullOrEmpty(objectModel)
                 || string.Equals(projectModel, objectModel, StringComparison.OrdinalIgnoreCase));
+            XppProject routedWorkspaceProject = null;
+            if (!result.InProject && !membershipApplies && !string.IsNullOrEmpty(objectModel))
+            {
+                var wsMatches = FindWorkspaceProjectsForModel(objectModel);
+                if (wsMatches.Count == 1 && wsMatches[0].Contains(req.ObjectType, req.ObjectName))
+                {
+                    result.InProject = true;
+                    routedWorkspaceProject = wsMatches[0];
+                }
+            }
 
             // 3. Compare expected vs actual properties
             var mismatches = new List<string>();
@@ -82,11 +122,15 @@ namespace XppVsCode.Server.MetaModel
                     try
                     {
                         object expected = ParseTypedMetadataToNode(req.ObjectType, req.TypedMetadataJson);
-                        // With "$type" the request may set subtype properties that the proxy-based read omits;
-                        // compare against the object's full graph then. Form controls are subtypes also when named by Type.
                         string actualJson = readResult.TypedMetadataJson;
                         object actual = null;
-                        if (req.TypedMetadataJson.Contains("\"$type\"") || string.Equals(req.ObjectType, "AxForm", StringComparison.OrdinalIgnoreCase))
+                        if (GraphMapper != null)
+                        {
+                            object live = ReadViaMetadataProvider(req.ObjectType, req.ObjectName, out _);
+                            if (live != null)
+                                actual = GraphMapper.ExtractGraph(live, XppVsCode.Server.ElementTypes.GraphExtractionFormat.Full);
+                        }
+                        if (actual == null && (req.TypedMetadataJson.Contains("\"$type\"") || string.Equals(req.ObjectType, "AxForm", StringComparison.OrdinalIgnoreCase)))
                         {
                             object live = ReadViaMetadataProvider(req.ObjectType, req.ObjectName, out _);
                             string full = live != null ? BuildFullGraphJson(live) : null;
@@ -108,17 +152,37 @@ namespace XppVsCode.Server.MetaModel
                 object axObject = null;
                 foreach (var kv in req.Properties)
                 {
+                    if (RequestOnlyValidationProperties.Contains(kv.Key))
+                        continue;
+
                     string actual = null;
                     if (readResult.Properties == null || !readResult.Properties.TryGetValue(kv.Key, out actual))
                     {
                         // The read omits properties at their default value; look at the object itself.
                         if (axObject == null) axObject = ReadViaMetadataProvider(req.ObjectType, req.ObjectName, out _);
-                        actual = axObject?.GetType().GetProperty(kv.Key)?.GetValue(axObject)?.ToString();
+                        actual = axObject?.GetType().GetProperty(kv.Key, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase)?.GetValue(axObject)?.ToString();
+                        // Design properties given on the form (Caption, Pattern; Label means Caption) are set on the design.
+                        if (actual == null && axObject is AxForm form && FormDesignPropertyName(kv.Key) is string designName)
+                            actual = form.Design?.GetType().GetProperty(designName)?.GetValue(form.Design)?.ToString();
+                        // Extension root property modifications live in PropertyModifications.
+                        if (actual == null && axObject?.GetType().GetProperty("PropertyModifications")?.GetValue(axObject) is IEnumerable<AxPropertyModification> propMods)
+                            actual = propMods.FirstOrDefault(p => string.Equals(p.Name, kv.Key, StringComparison.OrdinalIgnoreCase))?.Value;
                     }
                     if (actual == null)
                         mismatches.Add("Property '" + kv.Key + "': expected '" + kv.Value + "', not found on object");
                     else if (!SamePropertyValue(actual, kv.Value))
+                    {
+                        if ((string.Equals(req.ObjectType, "AxSkill", StringComparison.OrdinalIgnoreCase)
+                                || string.Equals(req.ObjectType, "AxSkillExtension", StringComparison.OrdinalIgnoreCase))
+                            && kv.Key.Equals("Instructions", StringComparison.OrdinalIgnoreCase)
+                            && (string.Equals(actual, "SKILL.md", StringComparison.OrdinalIgnoreCase)
+                                || actual.EndsWith("\\SKILL.md", StringComparison.OrdinalIgnoreCase)
+                                || actual.EndsWith("/SKILL.md", StringComparison.OrdinalIgnoreCase)))
+                        {
+                            continue;
+                        }
                         mismatches.Add("Property '" + kv.Key + "': expected '" + kv.Value + "', actual '" + actual + "'");
+                    }
                 }
             }
 
@@ -137,7 +201,7 @@ namespace XppVsCode.Server.MetaModel
                         continue;
                     }
                     if (!string.IsNullOrEmpty(f.FieldType) &&
-                        !string.Equals(f.FieldType, actual.FieldType, StringComparison.OrdinalIgnoreCase))
+                        !SameFieldType(f.FieldType, actual.FieldType))
                         mismatches.Add("Field '" + f.Name + "'.FieldType: expected '" + f.FieldType + "', actual '" + (actual.FieldType ?? "") + "'");
                     if (!string.IsNullOrEmpty(f.ExtendedDataType) &&
                         !string.Equals(f.ExtendedDataType, actual.ExtendedDataType, StringComparison.OrdinalIgnoreCase))
@@ -153,6 +217,10 @@ namespace XppVsCode.Server.MetaModel
 
             if (req.EnumValues != null)
             {
+                bool isExtensibleEnum = string.Equals(req.ObjectType, "AxEnumExtension", StringComparison.OrdinalIgnoreCase)
+                    || (string.Equals(req.ObjectType, "AxEnum", StringComparison.OrdinalIgnoreCase)
+                        && MetaService?.GetEnum(req.ObjectName)?.IsExtensible == true);
+
                 var actualEnumMap = readResult.EnumValues != null
                     ? readResult.EnumValues.Where(x => x.Name != null)
                         .ToDictionary(x => x.Name, x => x, StringComparer.OrdinalIgnoreCase)
@@ -165,7 +233,7 @@ namespace XppVsCode.Server.MetaModel
                         mismatches.Add("EnumValue '" + ev.Name + "': expected to exist, not found");
                         continue;
                     }
-                    if (ev.Value != actual.Value)
+                    if (!isExtensibleEnum && ev.Value != actual.Value)
                         mismatches.Add("EnumValue '" + ev.Name + "'.Value: expected " + ev.Value + ", actual " + actual.Value);
                     if (!string.IsNullOrEmpty(ev.Label) &&
                         !string.Equals(ev.Label, actual.Label, StringComparison.OrdinalIgnoreCase))
@@ -316,14 +384,40 @@ namespace XppVsCode.Server.MetaModel
                 }
             }
 
+            if (req.Parts != null && req.ObjectType == "AxForm")
+            {
+                var liveForm = MetaService.GetForm(req.ObjectName);
+                var actualParts = liveForm?.Parts != null
+                    ? liveForm.Parts.Where(p => p?.Name != null)
+                        .ToDictionary(p => p.Name, p => p, StringComparer.OrdinalIgnoreCase)
+                    : new Dictionary<string, AxFormPartReference>(StringComparer.OrdinalIgnoreCase);
+                foreach (var exp in req.Parts)
+                {
+                    if (string.IsNullOrEmpty(exp?.Name)) continue;
+                    if (!actualParts.TryGetValue(exp.Name, out var act))
+                        mismatches.Add("Part '" + exp.Name + "': expected to exist, not found");
+                    else
+                    {
+                        if (!string.IsNullOrEmpty(exp.MenuItemName)
+                            && !string.Equals(exp.MenuItemName, act.MenuItemName, StringComparison.OrdinalIgnoreCase))
+                            mismatches.Add("Part '" + exp.Name + "'.MenuItemName: expected '" + exp.MenuItemName + "', actual '" + (act.MenuItemName ?? "") + "'");
+                        if (!string.IsNullOrEmpty(exp.DataSource)
+                            && !string.Equals(exp.DataSource, act.DataSource, StringComparison.OrdinalIgnoreCase))
+                            mismatches.Add("Part '" + exp.Name + "'.DataSource: expected '" + exp.DataSource + "', actual '" + (act.DataSource ?? "") + "'");
+                    }
+                }
+            }
+
             result.Mismatches = mismatches;
             result.Valid = (result.InProject || !membershipApplies) && mismatches.Count == 0;
-            string projectNote = !hasProject
-                ? " Project membership NOT checked: no active project (set one with xpp_select_project)."
-                : !membershipApplies
-                    ? " Project membership not checked: the object belongs to model " + objectModel + ", and project "
-                      + activeProjectNode.Caption + " holds objects of model " + projectModel + " only."
-                    : (result.InProject ? " Object is in project " + activeProjectNode.Caption + "." : "");
+            string projectNote = routedWorkspaceProject != null
+                ? " Object is in workspace project " + routedWorkspaceProject.Caption + " (model " + objectModel + ")."
+                : !hasProject
+                    ? " Project membership NOT checked: no active project (set one with xpp_select_project)."
+                    : !membershipApplies
+                        ? " Project membership not checked: the object belongs to model " + objectModel + ", and project "
+                          + activeProjectNode.Caption + " holds objects of model " + projectModel + " only."
+                        : (result.InProject ? " Object is in project " + activeProjectNode.Caption + "." : "");
             if (result.Valid)
             {
                 result.Message = "Validation passed. All specified metadata is present." + projectNote;
@@ -368,9 +462,16 @@ namespace XppVsCode.Server.MetaModel
 
                 foreach (var kv in expDict)
                 {
-                    // "$type" names the concrete subtype; the actual graph carries it only for polymorphic members.
-                    if (kv.Key == "$type" || kv.Key == "__type") continue;
-                    if (!actDict.TryGetValue(kv.Key, out object actVal))
+                    // "$type" and request-only discriminators name the concrete subtype; the actual graph carries "$type" only for polymorphic members.
+                    if (kv.Key == "$type" || kv.Key == "__type" || string.Equals(kv.Key, "EdtType", StringComparison.OrdinalIgnoreCase)) continue;
+                    string lookupKey = kv.Key;
+                    if (!TryGetDictValueIgnoreCase(actDict, lookupKey, out object actVal)
+                        && string.Equals(lookupKey, "ChildDataSources", StringComparison.OrdinalIgnoreCase))
+                    {
+                        lookupKey = "DataSources";
+                        TryGetDictValueIgnoreCase(actDict, lookupKey, out actVal);
+                    }
+                    if (actVal == null && !ContainsDictKeyIgnoreCase(actDict, lookupKey))
                     {
                         mismatches.Add(path + "." + kv.Key + ": missing");
                         continue;
@@ -402,9 +503,42 @@ namespace XppVsCode.Server.MetaModel
 
             string expText = Convert.ToString(expected, System.Globalization.CultureInfo.InvariantCulture);
             string actText = Convert.ToString(actual, System.Globalization.CultureInfo.InvariantCulture);
-            if (!string.Equals(expText, actText, StringComparison.OrdinalIgnoreCase))
+            if (!SamePropertyValue(actText, expText))
+            {
+                // Computed extension range Name ('<Parent>.<Name>') and staged SKILL.md Instructions path:
+                if (path.EndsWith(".Name", StringComparison.OrdinalIgnoreCase)
+                    && actText.EndsWith("." + expText, StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+                if (path.EndsWith(".Instructions", StringComparison.OrdinalIgnoreCase)
+                    && (string.Equals(actText, "SKILL.md", StringComparison.OrdinalIgnoreCase)
+                        || actText.EndsWith("\\SKILL.md", StringComparison.OrdinalIgnoreCase)
+                        || actText.EndsWith("/SKILL.md", StringComparison.OrdinalIgnoreCase)))
+                {
+                    return;
+                }
                 mismatches.Add(path + ": expected '" + expText + "', actual '" + actText + "'");
+            }
         }
+
+        private static bool TryGetDictValueIgnoreCase(Dictionary<string, object> dict, string key, out object val)
+        {
+            if (dict.TryGetValue(key, out val)) return true;
+            foreach (var kv in dict)
+            {
+                if (string.Equals(kv.Key, key, StringComparison.OrdinalIgnoreCase))
+                {
+                    val = kv.Value;
+                    return true;
+                }
+            }
+            val = null;
+            return false;
+        }
+
+        private static bool ContainsDictKeyIgnoreCase(Dictionary<string, object> dict, string key) =>
+            dict.ContainsKey(key) || dict.Keys.Any(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
 
         private static object[] ToObjectArray(object node)
         {
