@@ -50,6 +50,7 @@ import { clrDefinition, clrHover, clrIndex, CSharpToXppDefinitions } from './clr
 import { XppRename } from './rename';
 import { elementOf as treeElementOf, pickElement } from './d365Tools';
 import { clearSetupStatus, connectEnvironment } from './setup';
+import { ensurePrerequisites } from './prerequisites';
 import { checkVisualStudioTools } from './visualStudioTools';
 import { cleanUpOldVersions, VersionGuard } from './versionGuard';
 import { openTeamRepository } from './teamRepository';
@@ -189,6 +190,7 @@ export function activate(context: vscode.ExtensionContext): void {
             vscode.window.showInformationMessage('Environment connected. The Application Explorer, designers and code views now use it.');
         }
     });
+    command('xpp.checkPrerequisites', () => ensurePrerequisites(context, log, true));
     command('xpp.checkVisualStudioTools', () => checkVisualStudioTools(context, { interactive: true }));
     // Only acts when a Visual Studio with the FinOps tools is installed and they no longer match the active metadata.
     const vsCheck = setTimeout(() => void checkVisualStudioTools(context, { interactive: false }).catch(() => undefined), 15_000);

@@ -17,5 +17,6 @@ export * from './environment/localAos';
 export * from './environment/discovery';
 export * from './environment/ude';
 export * from './environment/setup';
+export * from './environment/prerequisites';
 export * from './environment/configurations';
 export * from './environment/deployState';

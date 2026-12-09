@@ -2,7 +2,7 @@
   "name": "xpp-vscode",
   "displayName": "F&O Studio for VS Code",
   "description": "Dynamics 365 Finance & Operations X++ development without Visual Studio: Application Explorer, designers, X++ code intelligence, build, deploy, debugging, data, performance and trace analysis, and Copilot agent tools on the real metadata API.",
-  "version": "0.21.0",
+  "version": "0.21.1",
   "publisher": "MNazmi",
   "icon": "media/icon.png",
   "galleryBanner": {
@@ -1430,6 +1430,11 @@
       {
         "command": "xpp.connectEnvironment",
         "title": "Connect to Environment…",
+        "category": "F&O Studio"
+      },
+      {
+        "command": "xpp.checkPrerequisites",
+        "title": "Check Prerequisites",
         "category": "F&O Studio"
       },
       {

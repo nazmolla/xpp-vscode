@@ -224,3 +224,31 @@ test('deployed versus built', () => {
     assert.equal(core.staleDeployMessage('testcust', core.deployStaleness({ builtAt: 7 })), `testcust was built (${new Date(7).toLocaleString()}) but not deployed from this machine yet.`);
     assert.equal(core.deployStateKey('Contoso', 'TestCust'), 'contoso/testcust');
 });
+
+const machine = (overrides = {}) => ({
+    windowsBuild: async () => 26100, is64Bit: () => true, tarExists: () => true,
+    dotnetRelease: async () => 533509, sqlLocalDbExe: async () => 'C:\\SQL\\SqlLocalDB.exe',
+    localDbReachable: async () => ({ ok: true }), freeBytes: async () => 100 * 1024 ** 3, ...overrides,
+});
+const byId = list => Object.fromEntries(list.map(p => [p.id, p]));
+
+test('prerequisites: a ready machine passes every check', async () => {
+    const status = await core.checkPrerequisites({ serverExe: 'server.exe', probe: machine() });
+    assert.deepEqual(status.map(p => `${p.id} ${p.ok}`), ['windows true', 'tar true', 'dotnetFramework true', 'localDb true', 'diskSpace true']);
+});
+
+test('prerequisites: missing LocalDB and .NET Framework are installed, a stopped LocalDB is started, the rest is up to the user', async () => {
+    let status = byId(await core.checkPrerequisites({ serverExe: 'server.exe', probe: machine({ sqlLocalDbExe: async () => undefined, dotnetRelease: async () => 461808 }) }));
+    assert.equal(status.localDb.fix, 'install');
+    assert.match(status.localDb.infoUrl, /id=108836/);
+    assert.equal(status.dotnetFramework.fix, 'install');
+
+    status = byId(await core.checkPrerequisites({ serverExe: 'server.exe', probe: machine({ localDbReachable: async () => ({ ok: false, message: 'timeout' }) }) }));
+    assert.deepEqual([status.localDb.ok, status.localDb.fix], [false, 'start']);
+    assert.match(status.localDb.detail, /timeout/);
+
+    status = byId(await core.checkPrerequisites({ probe: machine({ windowsBuild: async () => 10240, tarExists: () => false, freeBytes: async () => 2 * 1024 ** 3 }) }));
+    for (const id of ['windows', 'tar', 'diskSpace']) {
+        assert.deepEqual([status[id].ok, status[id].fix], [false, undefined], id);
+    }
+});

@@ -4,6 +4,12 @@ Release notes of F&O Studio for VS Code. They are generated from the "What's new
 
 ## 0.21
 
+### 0.21.1
+
+**Connect to Environment installs missing prerequisites.**
+- On a machine that isn't set up for development, **Connect to Environment** first checks everything it needs: Windows 10 1803 or later (64-bit), Windows `tar`, .NET Framework 4.8, SQL Server Express LocalDB and 16 GB of free disk space. It lists what's missing, asks once, then downloads Microsoft's installers and installs them. LocalDB comes from the SQL Server 2025 Express installer, which downloads only the LocalDB package (about 60 MB). Windows asks for administrator permission, and each installer's Microsoft signature is checked before it runs. A LocalDB that is installed but not running is created and started without administrator rights.
+- **Check Prerequisites** (Environment group of the Dynamics 365 view, environment menu, Command Palette) runs the same check on its own.
+
 ### 0.21.0
 
 **Incremental custom form editing, model ownership & friend packages, and full metadata coverage across all 78 element and extension types.**

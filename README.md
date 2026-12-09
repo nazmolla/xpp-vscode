@@ -26,7 +26,7 @@ The full list is in the [feature reference](https://github.com/nazmolla/xpp-vsco
 
 - Windows.
 - A Dynamics 365 Finance & Operations unified developer environment (**F&O Studio: Connect to Environment** installs the metadata, compiler and FinOps tools), or a cloud-hosted or VHD environment. On a cloud-hosted or VHD environment, run VS Code as administrator, as Visual Studio does, to build into PackagesLocalDirectory.
-- SQL Server LocalDB, for cross references.
+- SQL Server Express LocalDB, for cross references. **Connect to Environment** checks every prerequisite first (Windows version, .NET Framework 4.8, LocalDB, disk space) and offers to download and install what's missing from Microsoft (LocalDB from SQL Server 2025 Express). **Check Prerequisites** runs the same check on its own.
 - Optional: [Power Platform CLI](https://learn.microsoft.com/power-platform/developer/cli/introduction) (`pac`), only for the `(pac)` commands; deploy and database sync don't need it.
 
 ## Getting started

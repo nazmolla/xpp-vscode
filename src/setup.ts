@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { PhaseId, PhaseState, runUdeSetup, SetupPhases, UdeEnvironment } from './core';
 import { withAbortSignal } from './coreHost';
+import { ensurePrerequisites } from './prerequisites';
 import { notifyEnvironmentChanged, readActiveEnvironment, selectedEnvironmentUrl, useEnvironment } from './environment';
 import { dataverseTokens, resolveDataverseUrl, validateDataverseUrl } from './ude';
 import { recordError } from './reportProblem';
@@ -68,6 +69,9 @@ export async function connectEnvironment(context: vscode.ExtensionContext, log: 
         dataverseUrl = await resolveDataverseUrl(input);
     } catch (err) {
         vscode.window.showErrorMessage((err as Error).message);
+        return false;
+    }
+    if (!await ensurePrerequisites(context, log)) {
         return false;
     }
     log.show(true);

@@ -74,7 +74,7 @@ export async function runUdeSetup(dataverseUrl: string, options: UdeSetupOptions
     step('Checking SQL Server Express LocalDB…', 'sql');
     const sql = await runJson(serverExe, ['--sql-check', LocalDb]);
     if (!sql.ok) {
-        throw new Error(`SQL Server Express LocalDB is not reachable with Windows authentication (${sql.message}). Install it or run "sqllocaldb create MSSQLLocalDB -s".`);
+        throw new Error(`SQL Server Express LocalDB is not reachable with Windows authentication (${sql.message}). Run Check Prerequisites to install or start it.`);
     }
 
     await fs.mkdir(versionPath, { recursive: true });

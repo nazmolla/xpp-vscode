@@ -258,6 +258,7 @@ export class EnvironmentStatus implements ToolsContribution, vscode.Disposable {
                 { label: 'Select Environment…', icon: 'arrow-swap', command: 'xpp.selectEnvironment' },
                 { label: 'Select Configuration…', icon: 'file-code', command: 'xpp.selectConfiguration', description: this.current?.configurationName, udeOnly: true },
                 { label: 'Connect to Environment…', icon: 'plug', command: 'xpp.connectEnvironment' },
+                { label: 'Check Prerequisites', icon: 'checklist', command: 'xpp.checkPrerequisites' },
                 { label: 'Check Environment Connection', icon: 'pulse', command: 'xpp.checkEnvironment' },
                 { label: 'Show Active Configuration', icon: 'info', command: 'xpp.showEnvironment' },
                 { label: 'Clean Up Old Versions…', icon: 'trash', command: 'xpp.cleanUpOldVersions', udeOnly: true },
@@ -278,6 +279,7 @@ export class EnvironmentStatus implements ToolsContribution, vscode.Disposable {
             { label: '$(arrow-swap) Select Environment…', command: 'xpp.selectEnvironment' },
             ...this.current?.local ? [] : [{ label: '$(file-code) Select Configuration…', description: this.current?.configurationName, command: 'xpp.selectConfiguration' }],
             { label: '$(plug) Connect to Environment…', command: 'xpp.connectEnvironment' },
+            { label: '$(checklist) Check Prerequisites', command: 'xpp.checkPrerequisites' },
             { label: '$(pulse) Check Environment Connection', command: 'xpp.checkEnvironment' },
             ...this.current?.local ? [] : [
                 { label: '$(versions) Check Application Version', command: 'xpp.checkVersion' },
