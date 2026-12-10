@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { accountHint, isAccountError, microsoftSession, signedInAccount, switchAccount, SwitchAccountAction } from './account';
 import { checkUdeConnection, resolveDataverseUrl, TokenProvider, validateDataverseUrl } from './core';
 import { orgName, selectedEnvironmentUrl, useEnvironment } from './environment';
 import { showReportableError } from './reportProblem';
@@ -8,13 +9,7 @@ export type { UdeEnvironment } from './core';
 
 /** Access token for the Dataverse org, via VS Code's Microsoft account (optionally with a custom app registration). */
 export async function getDataverseToken(dataverseUrl: string): Promise<string> {
-    const scopes = [`${dataverseUrl}/.default`];
-    const clientId = vscode.workspace.getConfiguration('xpp').get<string>('auth.clientId');
-    if (clientId) {
-        scopes.push(`VSCODE_CLIENT_ID:${clientId}`);
-    }
-    const session = await vscode.authentication.getSession('microsoft', scopes, { createIfNone: true });
-    return session.accessToken;
+    return (await microsoftSession(dataverseUrl, 'interactive'))!.accessToken;
 }
 
 /** The core's sign-in: VS Code's Microsoft account, interactive (may show a sign-in) or silent. */
@@ -24,18 +19,12 @@ export const dataverseTokens: TokenProvider = {
 
 /** The token when VS Code already has a session for the org; never shows a sign-in. */
 export async function getDataverseTokenSilently(dataverseUrl: string): Promise<string | undefined> {
-    const scopes = [`${dataverseUrl}/.default`];
-    const clientId = vscode.workspace.getConfiguration('xpp').get<string>('auth.clientId');
-    if (clientId) {
-        scopes.push(`VSCODE_CLIENT_ID:${clientId}`);
-    }
-    const session = await vscode.authentication.getSession('microsoft', scopes, { silent: true }).then(s => s, () => undefined);
-    return session?.accessToken;
+    return (await microsoftSession(dataverseUrl, 'silent'))?.accessToken;
 }
 
 /** F&O Studio: Check Environment Connection — sign in and run every read-only step of the setup. */
-export async function checkEnvironmentConnection(log: vscode.OutputChannel): Promise<void> {
-    const input = await vscode.window.showInputBox({
+export async function checkEnvironmentConnection(log: vscode.OutputChannel, retryUrl?: string): Promise<void> {
+    const input = retryUrl ?? await vscode.window.showInputBox({
         title: 'Dataverse environment URL',
         prompt: 'The Dataverse URL of your unified developer environment',
         placeHolder: 'https://yourorg.crm.dynamics.com',
@@ -57,7 +46,9 @@ export async function checkEnvironmentConnection(log: vscode.OutputChannel): Pro
     log.appendLine(`--- Checking ${dataverseUrl}`);
 
     try {
-        if (!await checkUdeConnection(dataverseUrl, dataverseTokens, { line: line => log.appendLine(line) })) {
+        const ok = await checkUdeConnection(dataverseUrl, dataverseTokens, { line: line => log.appendLine(line) });
+        log.appendLine(`Account: ${signedInAccount() ?? 'unknown'} (F&O Studio: Switch Account changes it).`);
+        if (!ok) {
             return;
         }
         // A check is not a switch: only the first environment is selected by it.
@@ -69,7 +60,16 @@ export async function checkEnvironmentConnection(log: vscode.OutputChannel): Pro
             await useEnvironment(dataverseUrl);
         }
     } catch (err) {
-        log.appendLine(`FAILED: ${(err as Error).message}`);
+        log.appendLine(`FAILED: ${(err as Error).message}${accountHint(err)}`);
+        if (isAccountError(err)) {
+            const choice = await vscode.window.showErrorMessage(`Environment check failed: ${(err as Error).message}${accountHint(err)}`, SwitchAccountAction, 'Show Log');
+            if (choice === SwitchAccountAction && await switchAccount(dataverseUrl)) {
+                await checkEnvironmentConnection(log, dataverseUrl);
+            } else if (choice === 'Show Log') {
+                log.show(true);
+            }
+            return;
+        }
         showReportableError('checkEnvironment', err, 'Environment check failed: ');
     }
 }

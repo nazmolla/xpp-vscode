@@ -9,6 +9,7 @@ import {
 } from './environment';
 import { resolveDataverseUrl, validateDataverseUrl, normalizeDataverseUrl } from './ude';
 import { onDidChangeSetup, PhaseState, setupStatus } from './setup';
+import { onDidChangeAccount, signedInAccount } from './account';
 import { VersionGuard } from './versionGuard';
 
 type EnvironmentItem = vscode.QuickPickItem & { env?: EnvironmentConfig; action?: 'connect' | 'default' };
@@ -229,7 +230,7 @@ export class EnvironmentStatus implements ToolsContribution, vscode.Disposable {
         this.item.name = 'X++ Environment';
         this.item.command = 'xpp.environment.menu';
         this.subscription = vscode.Disposable.from(onDidChangeEnvironment(() => void this.update()), onDidChangeSetup(() => this.changed.fire()),
-            guard.onDidChange(() => void this.update()));
+            guard.onDidChange(() => void this.update()), onDidChangeAccount(() => void this.update()));
         void this.update();
     }
 
@@ -243,7 +244,10 @@ export class EnvironmentStatus implements ToolsContribution, vscode.Disposable {
                 children: [
                     ...setup.phases.map(p => ({ label: p.label, icon: icons[p.state], description: p.detail, tooltip: `${p.label}: ${p.state}${p.detail ? `\n${p.detail}` : ''}` })),
                     ...setup.running ? [] : [
-                        ...setup.error ? [{ label: 'Retry', icon: 'debug-restart', command: 'xpp.connectEnvironment', commandArgs: [setup.dataverseUrl] }] : [],
+                        ...setup.error ? [
+                            { label: 'Retry', icon: 'debug-restart', command: 'xpp.connectEnvironment', commandArgs: [setup.dataverseUrl] },
+                            { label: 'Use Another Account…', icon: 'account', command: 'xpp.switchAccount', commandArgs: [setup.dataverseUrl], description: signedInAccount() },
+                        ] : [],
                         { label: 'Done', icon: 'check', command: 'xpp.environment.clearSetup' },
                     ],
                 ],
@@ -260,6 +264,7 @@ export class EnvironmentStatus implements ToolsContribution, vscode.Disposable {
                 { label: 'Connect to Environment…', icon: 'plug', command: 'xpp.connectEnvironment' },
                 { label: 'Check Prerequisites', icon: 'checklist', command: 'xpp.checkPrerequisites' },
                 { label: 'Check Environment Connection', icon: 'pulse', command: 'xpp.checkEnvironment' },
+                { label: 'Switch Account…', icon: 'account', command: 'xpp.switchAccount', description: signedInAccount(), udeOnly: true },
                 { label: 'Show Active Configuration', icon: 'info', command: 'xpp.showEnvironment' },
                 { label: 'Clean Up Old Versions…', icon: 'trash', command: 'xpp.cleanUpOldVersions', udeOnly: true },
                 { label: 'Sign In (pac)', icon: 'account', command: 'xpp.pac.signIn', udeOnly: true },
@@ -282,6 +287,7 @@ export class EnvironmentStatus implements ToolsContribution, vscode.Disposable {
             { label: '$(checklist) Check Prerequisites', command: 'xpp.checkPrerequisites' },
             { label: '$(pulse) Check Environment Connection', command: 'xpp.checkEnvironment' },
             ...this.current?.local ? [] : [
+                { label: '$(account) Switch Account…', description: signedInAccount(), command: 'xpp.switchAccount' },
                 { label: '$(versions) Check Application Version', command: 'xpp.checkVersion' },
                 { label: '$(trash) Clean Up Old Versions…', command: 'xpp.cleanUpOldVersions' },
                 { label: '$(account) Sign In (pac)', command: 'xpp.pac.signIn' },
@@ -338,6 +344,7 @@ export class EnvironmentStatus implements ToolsContribution, vscode.Disposable {
             env.applicationVersion && `Application ${env.applicationVersion}`,
             drift && `The environment now runs ${drift.remote}: update the metadata (Dynamics 365 view > Environment).`,
             env.finOpsUrl,
+            !env.local && signedInAccount() && `Signed in as ${signedInAccount()} (Switch Account changes it)`,
             `Configuration: ${env.configurationName}${ConfigurationSources[env.configurationSource] ? ` (${ConfigurationSources[env.configurationSource]})` : ''}`,
             env.modelStoreFolder && `Models: ${env.modelStoreFolder}`,
             mismatch

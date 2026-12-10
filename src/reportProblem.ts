@@ -1,5 +1,6 @@
 import * as os from 'os';
 import * as vscode from 'vscode';
+import { accountHint, isAccountError, SwitchAccountAction } from './account';
 import { readActiveEnvironment } from './environment';
 
 const MaxErrors = 20;
@@ -20,8 +21,11 @@ export function recordError(command: string, error: Error): void {
 export function showReportableError(source: string, err: unknown, prefix = ''): void {
     const error = err instanceof Error ? err : new Error(String(err));
     recordError(source, error);
-    void vscode.window.showErrorMessage(prefix + (error.message || 'Something went wrong.'), 'Report Problem').then(choice => {
-        if (choice === 'Report Problem') {
+    const actions = isAccountError(error) ? [SwitchAccountAction, 'Report Problem'] : ['Report Problem'];
+    void vscode.window.showErrorMessage(prefix + (error.message || 'Something went wrong.') + accountHint(error), ...actions).then(choice => {
+        if (choice === SwitchAccountAction) {
+            void vscode.commands.executeCommand('xpp.switchAccount');
+        } else if (choice === 'Report Problem') {
             void vscode.commands.executeCommand('xpp.reportProblem', source);
         }
     });

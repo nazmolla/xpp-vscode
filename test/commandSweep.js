@@ -24,6 +24,7 @@ const Skip = {
     'xpp.pac.deploy': 'deploys to an environment',
     'xpp.pac.dbSync': 'synchronizes an environment database',
     'xpp.pac.signIn': 'interactive pac sign-in',
+    'xpp.switchAccount': 'interactive Microsoft sign-in (accountSmoke covers it)',
     'xpp.pac.init': 'writes .erp files into the workspace',
     'xpp.database.openSsms': 'starts SSMS',
     'xpp.restartServer': 'run last separately',

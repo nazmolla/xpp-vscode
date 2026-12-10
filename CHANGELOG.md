@@ -4,6 +4,13 @@ Release notes of F&O Studio for VS Code. They are generated from the "What's new
 
 ## 0.21
 
+### 0.21.3
+
+**Switch Account, to recover from signing in with the wrong account.**
+- **F&O Studio: Switch Account** (environment menu, Environment group of the Dynamics 365 view, Command Palette) shows VS Code's account picker, with your other accounts and **Sign in to another account**. The account you pick becomes the one F&O Studio uses from then on. Before, VS Code silently reused the first account you picked, and the only way out was through VS Code's Accounts menu.
+- When signing in or connecting fails because of the account (the user isn't in the environment or the tenant, access denied, sign-in cancelled), the error names the account that was used and offers **Use Another Account**. **Connect to Environment** and **Check Environment Connection** then run again with the new account, and a failed setup in the Dynamics 365 view has a **Use Another Account…** entry next to **Retry**.
+- The environment's status bar tooltip and **Check Environment Connection** show which account F&O Studio is signed in with.
+
 ### 0.21.2
 
 **Any SQL Server for the cross-reference database.**

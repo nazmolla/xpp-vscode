@@ -60,6 +60,7 @@ import { registerIntegration } from './integration';
 import { recordError, reportProblem } from './reportProblem';
 import { registerTests } from './tests';
 import { checkEnvironmentConnection } from './ude';
+import { accountHint, isAccountError, switchAccount, SwitchAccountAction, trackAccount } from './account';
 import { CodeIntelligence } from './codeIntel/providers';
 import { registerProductivity } from './productivity';
 import { registerSecurity } from './security';
@@ -151,9 +152,14 @@ export function activate(context: vscode.ExtensionContext): void {
                 const error = err instanceof Error ? err : new Error(String(err));
                 log.appendLine(`[${id}] ${error.stack ?? error.message}`);
                 recordError(id, error);
-                const message = error.message || 'The command failed.';
-                vscode.window.showErrorMessage(message, 'Show Log', 'Report Problem').then(choice => {
-                    if (choice === 'Show Log') {
+                const message = (error.message || 'The command failed.') + accountHint(error);
+                const actions = isAccountError(error) ? [SwitchAccountAction, 'Show Log', 'Report Problem'] : ['Show Log', 'Report Problem'];
+                vscode.window.showErrorMessage(message, ...actions).then(async choice => {
+                    if (choice === SwitchAccountAction) {
+                        if (await switchAccount().catch(e => { void vscode.window.showErrorMessage((e as Error).message); return false; })) {
+                            void vscode.commands.executeCommand(id, ...args);
+                        }
+                    } else if (choice === 'Show Log') {
                         log.show(true);
                     } else if (choice === 'Report Problem') {
                         void reportProblem(context, UsageKey, id);
@@ -177,6 +183,8 @@ export function activate(context: vscode.ExtensionContext): void {
         await Promise.all([server.bridge('get_environment'), languageServer.bridge('get_environment')]);
     }));
     command('xpp.checkEnvironment', () => checkEnvironmentConnection(log));
+    command('xpp.switchAccount', (dataverseUrl?: unknown) => switchAccount(typeof dataverseUrl === 'string' ? dataverseUrl : undefined));
+    context.subscriptions.push(trackAccount());
     command('xpp.environment.clearSetup', () => clearSetupStatus());
     command('xpp.cleanUpOldVersions', () => cleanUpOldVersions());
     command('xpp.checkVersion', async () => {

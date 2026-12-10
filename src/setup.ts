@@ -4,6 +4,7 @@ import { withAbortSignal } from './coreHost';
 import { ensurePrerequisites } from './prerequisites';
 import { notifyEnvironmentChanged, readActiveEnvironment, selectedEnvironmentUrl, useEnvironment } from './environment';
 import { dataverseTokens, resolveDataverseUrl, validateDataverseUrl } from './ude';
+import { accountHint, isAccountError, switchAccount, SwitchAccountAction } from './account';
 import { recordError } from './reportProblem';
 
 export { SetupPhases } from './core';
@@ -120,8 +121,14 @@ export async function connectEnvironment(context: vscode.ExtensionContext, log: 
                 status!.error = message;
                 setupChanged.fire(status);
                 recordError('connectEnvironment', err as Error);
-                const choice = await vscode.window.showErrorMessage(`Environment setup failed: ${message}`, 'Retry', 'Show Log', 'Report Problem');
-                if (choice === 'Retry') {
+                const accountError = isAccountError(err);
+                const choice = await vscode.window.showErrorMessage(`Environment setup failed: ${message}${accountHint(err)}`,
+                    ...accountError ? [SwitchAccountAction] : [], 'Retry', 'Show Log', 'Report Problem');
+                if (choice === SwitchAccountAction) {
+                    if (await switchAccount(dataverseUrl)) {
+                        void vscode.commands.executeCommand('xpp.connectEnvironment', dataverseUrl);
+                    }
+                } else if (choice === 'Retry') {
                     void vscode.commands.executeCommand('xpp.connectEnvironment', dataverseUrl);
                 } else if (choice === 'Show Log') {
                     log.show(true);

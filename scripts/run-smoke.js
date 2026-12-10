@@ -7,7 +7,7 @@ const path = require('path');
 const { resolveTestConfig } = require('./test-config');
 
 const testConfig = resolveTestConfig();
-const all = ['workflowSmoke', 'databaseSmoke', 'securitySmoke', 'productivitySmoke', 'projectSmoke', 'solutionSmoke', 'definitionSmoke', 'goToSmoke', 'codeIntelSmoke', 'historySmoke', 'dragDropSmoke', 'debugAdapterSmoke', 'reportSmoke', 'formPatternSmoke', 'ownershipAndExtensionsSmoke'];
+const all = ['workflowSmoke', 'databaseSmoke', 'securitySmoke', 'productivitySmoke', 'projectSmoke', 'solutionSmoke', 'definitionSmoke', 'goToSmoke', 'codeIntelSmoke', 'historySmoke', 'dragDropSmoke', 'debugAdapterSmoke', 'reportSmoke', 'formPatternSmoke', 'ownershipAndExtensionsSmoke', 'accountSmoke'];
 const names = process.argv.slice(2).length ? process.argv.slice(2) : all;
 let failed = 0;
 for (const name of names) {
