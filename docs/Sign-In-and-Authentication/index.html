@@ -1520,6 +1520,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#switch-to-another-account" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Switch to another account
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#what-signs-in-and-to-what" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6488,6 +6499,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#switch-to-another-account" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Switch to another account
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#what-signs-in-and-to-what" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6637,7 +6659,16 @@
 <li>Sign in with the account that has access to the environment.</li>
 <li>VS Code keeps the session. Later commands for the same org reuse it without a prompt.</li>
 </ol>
-<p>To see or sign out of the session, use VS Code's <strong>Accounts</strong> menu (the person icon in the activity bar).</p>
+<p>To see or sign out of the session, use VS Code's <strong>Accounts</strong> menu (the person icon in the activity bar). The environment's status bar tooltip and <strong>Check Environment Connection</strong> show which account F&amp;O Studio signed in with.</p>
+<h3 id="switch-to-another-account">Switch to another account<a class="headerlink" href="#switch-to-another-account" title="Permanent link">&para;</a></h3>
+<p>VS Code remembers the account F&amp;O Studio picked and reuses it without asking. If you signed in with the wrong account:</p>
+<ol>
+<li>Run <strong>F&amp;O Studio: Switch Account</strong> (environment menu in the status bar, <strong>Environment</strong> group of the Dynamics 365 view, or the Command Palette). When signing in or connecting fails because of the account, the error also offers <strong>Use Another Account</strong>, and a failed <strong>Connect to Environment</strong> has <strong>Use Another Account…</strong> next to <strong>Retry</strong> in the Dynamics 365 view.</li>
+<li>VS Code shows its account picker. Pick the right account, or <strong>Sign in to another account</strong> and sign in with it in the browser.</li>
+<li>F&amp;O Studio uses that account from then on. After <strong>Use Another Account</strong>, <strong>Connect to Environment</strong> and <strong>Check Environment Connection</strong> run again with the new account. Other commands also run again when you started them from the error.</li>
+</ol>
+<p>If the browser signs you in with the wrong account automatically (Windows single sign-on), choose <strong>Use another account</strong> on the Microsoft sign-in page, or sign in from a private browser window.</p>
+<p>On versions before 0.21.3, which don't have <strong>Switch Account</strong>, run <strong>Accounts: Manage Extension Account Preferences</strong> from the Command Palette, pick <strong>F&amp;O Studio</strong> and choose the account (or <strong>Use a new account</strong>). Or sign out of the wrong account in the <strong>Accounts</strong> menu, which also signs out other extensions that use it.</p>
 <h3 id="what-signs-in-and-to-what">What signs in, and to what<a class="headerlink" href="#what-signs-in-and-to-what" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
@@ -6738,10 +6769,11 @@
 </tbody>
 </table>
 <h2 id="how-it-works">How it works<a class="headerlink" href="#how-it-works" title="Permanent link">&para;</a></h2>
-<p>The sign-in is in <a href="https://github.com/nazmolla/xpp-vscode/blob/main/src/ude.ts">src/ude.ts</a>:</p>
+<p>The sign-in is in <a href="https://github.com/nazmolla/xpp-vscode/blob/main/src/account.ts">src/account.ts</a> and <a href="https://github.com/nazmolla/xpp-vscode/blob/main/src/ude.ts">src/ude.ts</a>:</p>
 <ul>
 <li><code>getDataverseToken(url)</code> calls VS Code's authentication API, <code>vscode.authentication.getSession('microsoft', scopes, { createIfNone: true })</code>, with the scope <code>&lt;url&gt;/.default</code>. When <code>xpp.auth.clientId</code> is set, the scope <code>VSCODE_CLIENT_ID:&lt;id&gt;</code> is added, which tells VS Code's Microsoft provider to use that app.</li>
 <li><code>getDataverseTokenSilently(url)</code> asks with <code>{ silent: true }</code> and returns nothing instead of prompting.</li>
+<li><strong>Switch Account</strong> asks with <code>{ clearSessionPreference: true, createIfNone: true }</code>: VS Code forgets the account it remembered for F&amp;O Studio and shows its account picker. The account is remembered per extension, not per org, so the choice applies to every environment.</li>
 <li><code>dataverseTokens</code> wraps both as the <code>TokenProvider</code> the core library expects (<code>interactive: true</code> or <code>false</code>).</li>
 </ul>
 <p>The core library (<a href="https://github.com/nazmolla/xpp-vscode/blob/main/core/src/host.ts">core/src/host.ts</a>, <a href="https://github.com/nazmolla/xpp-vscode/blob/main/core/src/dataverse.ts">core/src/dataverse.ts</a>) never signs in or shows UI itself: the host passes in the token provider. The same core is used by hosts outside VS Code (such as a Claude Code plugin), which supply their own sign-in. See <a href="../Core-Library/">Core Library</a>.</p>
@@ -6808,12 +6840,12 @@
 <tr>
 <td><code>... returned 401</code> or <code>403</code> from Dataverse</td>
 <td>The account has no access to the org, or lacks rights for the action</td>
-<td>Sign out from the Accounts menu and sign in with the right account; ask for access to the environment.</td>
+<td>Click <strong>Use Another Account</strong> on the error (or run <strong>Switch Account</strong>) and pick the right account; ask for access to the environment.</td>
 </tr>
 <tr>
 <td>You signed in with the wrong account</td>
-<td>VS Code reuses the session for that org</td>
-<td>Sign out of that account in the Accounts menu, then run the command again.</td>
+<td>VS Code reuses the account F&amp;O Studio picked first</td>
+<td>Run <strong>F&amp;O Studio: Switch Account</strong> and pick the right account (<a href="#switch-to-another-account">Switch to another account</a>).</td>
 </tr>
 <tr>
 <td>No drift warning although the environment changed version</td>

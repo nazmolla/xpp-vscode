@@ -7177,6 +7177,11 @@ All read-only setup steps succeeded.
 <td>Run the command again and complete the sign-in. If your tenant blocks VS Code's sign-in, set <code>xpp.auth.clientId</code>.</td>
 </tr>
 <tr>
+<td>Setup fails with <code>401</code>, <code>403</code>, "not a member of the organization" or an <code>AADSTS</code> error</td>
+<td>You signed in with an account that has no access to the environment (often another tenant)</td>
+<td>Click <strong>Use Another Account</strong> on the error, or <strong>Use Another Account…</strong> in the Environment group, and pick the right account; setup runs again. See <a href="../Sign-In-and-Authentication/#switch-to-another-account">Sign-In and Authentication</a>.</td>
+</tr>
+<tr>
 <td>"Not a unified developer environment (type ...)"</td>
 <td>The environment is not <code>OnlineDev</code> (for example a sandbox)</td>
 <td>Use a unified developer environment.</td>
