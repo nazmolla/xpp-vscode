@@ -4,6 +4,12 @@ Release notes of F&O Studio for VS Code. They are generated from the "What's new
 
 ## 0.21
 
+### 0.21.2
+
+**Any SQL Server for the cross-reference database.**
+- **Connect to Environment** no longer requires LocalDB. As in Visual Studio, any SQL Server on the machine works: the one the configuration already uses, LocalDB, or any installed instance, whether a full edition (default instance) or a named one such as `SQLEXPRESS` from SQL Server Express's Basic setup. Before, a machine with SQL Server Express but without LocalDB failed with "Unable to locate a Local Database Runtime installation". The configuration records the server that was used, and the instance's service account gets access to the backup and data files.
+- **Check Prerequisites** accepts any of them and offers to install LocalDB only when no SQL Server answers.
+
 ### 0.21.1
 
 **Connect to Environment installs missing prerequisites.**

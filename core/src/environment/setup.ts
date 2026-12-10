@@ -9,17 +9,17 @@ import { httpFetch } from '../http';
 import { templateConfiguration } from './config';
 import { createRuntimeLinks, freeRuntimeFolder } from './configurations';
 import { compareVersions, configurationOrg, ConfigurationsKey, dynamics365Folder, listConfigurations, readConfig, readRegistryValue, XppEnvironment } from './discovery';
+import { findCrossReferenceServer, LocalDbServer, sqlServiceAccount } from './prerequisites';
 import { ClientAssets, getAssetDownloadUrl, readUdeEnvironment } from './ude';
 
 const RequiredFreeBytes = 16 * 1024 ** 3;
-const LocalDb = '(LocalDB)\\MSSQLLocalDB';
 
 export type PhaseId = 'signIn' | 'sql' | 'download' | 'extract' | 'restore' | 'configure';
 export type PhaseState = 'pending' | 'running' | 'done' | 'failed';
 
 export const SetupPhases: { id: PhaseId; label: string }[] = [
     { id: 'signIn', label: 'Sign in to Dataverse' },
-    { id: 'sql', label: 'Check SQL Server LocalDB' },
+    { id: 'sql', label: 'Find SQL Server (cross references)' },
     { id: 'download', label: 'Download metadata and tools' },
     { id: 'extract', label: 'Extract PackagesLocalDirectory' },
     { id: 'restore', label: 'Restore cross-reference database' },
@@ -33,7 +33,7 @@ export interface SetupProgress extends Progress {
 
 export interface UdeSetupOptions {
     tokens: TokenProvider;
-    /** F&O Studio's server (XppVsCode.Server.exe): checks SQL Server LocalDB and restores the cross-reference database. */
+    /** F&O Studio's server (XppVsCode.Server.exe): finds the SQL Server and restores the cross-reference database. */
     serverExe: string;
     progress: SetupProgress;
     signal?: AbortSignal;
@@ -70,12 +70,19 @@ export async function runUdeSetup(dataverseUrl: string, options: UdeSetupOptions
     const versionPath = path.join(dynamics365, env.applicationVersion);
     const pld = path.join(versionPath, 'PackagesLocalDirectory');
     const serverExe = options.serverExe;
+    const configFolder = path.join(dynamics365, 'XPPConfig');
+    const configFile = path.join(configFolder, `${orgName}___${env.applicationVersion}.json`);
+    const existing = existsSync(configFile) ? JSON.parse((await fs.readFile(configFile, 'utf8')).replace(/^\uFEFF/, '')) : {};
 
-    step('Checking SQL Server Express LocalDB…', 'sql');
-    const sql = await runJson(serverExe, ['--sql-check', LocalDb]);
-    if (!sql.ok) {
-        throw new Error(`SQL Server Express LocalDB is not reachable with Windows authentication (${sql.message}). Run Check Prerequisites to install or start it.`);
+    step('Finding a SQL Server for the cross-reference database…', 'sql');
+    // Like Visual Studio, any SQL Server works: the configuration's, LocalDB, or an instance on this machine.
+    const sqlServer = await findCrossReferenceServer(serverExe,
+        typeof existing.CrossReferencesDbServerName === 'string' ? existing.CrossReferencesDbServerName : undefined);
+    if (!sqlServer) {
+        const sql = await runJson(serverExe, ['--sql-check', LocalDbServer]);
+        throw new Error(`No SQL Server on this machine accepts a Windows-authentication connection (LocalDB: ${sql.message}). Run Check Prerequisites to install SQL Server Express LocalDB.`);
     }
+    step(`Cross-reference database server: ${sqlServer}`);
 
     await fs.mkdir(versionPath, { recursive: true });
     if (!existsSync(pld)) {
@@ -86,11 +93,8 @@ export async function runUdeSetup(dataverseUrl: string, options: UdeSetupOptions
         }
     }
 
-    const configFolder = path.join(dynamics365, 'XPPConfig');
-    const configFile = path.join(configFolder, `${orgName}___${env.applicationVersion}.json`);
-    const existing = existsSync(configFile) ? JSON.parse((await fs.readFile(configFile, 'utf8')).replace(/^\uFEFF/, '')) : {};
     const xrefReady = !!existing.CrossReferencesDatabaseName
-        && (await runJson(serverExe, ['--sql-check', LocalDb, existing.CrossReferencesDatabaseName])).exists === true;
+        && (await runJson(serverExe, ['--sql-check', sqlServer, existing.CrossReferencesDatabaseName])).exists === true;
 
     step('Checking what is already on this machine…', 'download');
     for (const asset of ClientAssets) {
@@ -131,17 +135,21 @@ export async function runUdeSetup(dataverseUrl: string, options: UdeSetupOptions
     step(xrefReady ? 'Cross-reference database already restored.' : 'Restoring the cross-reference database…', 'restore');
     if (!xrefReady && existsSync(bak)) {
         xrefName = `XRef_${orgName}${env.applicationVersion.replace(/\./g, '')}`;
-        for (let i = 1; (await runJson(serverExe, ['--sql-check', LocalDb, xrefName])).exists && i <= 5; i++) {
+        for (let i = 1; (await runJson(serverExe, ['--sql-check', sqlServer, xrefName])).exists && i <= 5; i++) {
             xrefName = `XRef_${orgName}${env.applicationVersion.replace(/\./g, '')}_${i}`;
         }
         const dataFolder = path.join(configFolder, path.basename(configFile, '.json'));
         await fs.mkdir(dataFolder, { recursive: true });
-        // LocalDB runs as the user, but a full SQL Server instance reads the files as NETWORK SERVICE.
+        // LocalDB runs as the user; a SQL Server instance's service reads the backup and writes the data files as its own
+        // account (its virtual account, or NETWORK SERVICE on older setups).
+        const accounts = ['*S-1-5-20', sqlServiceAccount(sqlServer)].filter((a): a is string => !!a);
         for (const folder of [dynamics365, versionPath, dataFolder]) {
-            await exec('icacls', [folder, '/grant', '*S-1-5-20:(OI)(CI)F', '/Q']).catch(() => undefined);
+            for (const account of accounts) {
+                await exec('icacls', [folder, '/grant', `${account}:(OI)(CI)F`, '/Q']).catch(() => undefined);
+            }
         }
-        step(`Restoring cross-reference database ${xrefName}…`);
-        const restore = await runJson(serverExe, ['--restore-xref', LocalDb, xrefName, bak, dataFolder]);
+        step(`Restoring cross-reference database ${xrefName} on ${sqlServer}…`);
+        const restore = await runJson(serverExe, ['--restore-xref', sqlServer, xrefName, bak, dataFolder]);
         if (!restore.ok) {
             throw new Error(`Cross-reference restore failed: ${restore.message}`);
         }
@@ -167,7 +175,7 @@ export async function runUdeSetup(dataverseUrl: string, options: UdeSetupOptions
         ModelStoreFolder: customFolder,
         DebugSourceFolder: own('DebugSourceFolder') ?? customFolder,
         RuntimePackagesDirectory: runtimeFolder,
-        CrossReferencesDbServerName: LocalDb,
+        CrossReferencesDbServerName: sqlServer,
         CrossReferencesDatabaseName: xrefName,
     };
     await fs.writeFile(configFile, JSON.stringify(config, null, 4), 'utf8');
@@ -193,7 +201,7 @@ export async function runUdeSetup(dataverseUrl: string, options: UdeSetupOptions
                 ReferencePackagesPaths: [pld],
                 FrameworkDirectory: pld,
                 RuntimePackagesDirectory: otherLinks,
-                ...sharedXref ? { CrossReferencesDbServerName: LocalDb, CrossReferencesDatabaseName: xrefName } : {},
+                ...sharedXref ? { CrossReferencesDbServerName: sqlServer, CrossReferencesDatabaseName: xrefName } : {},
             };
             await fs.writeFile(target, JSON.stringify(updated, null, 4), { encoding: 'utf8', flag: 'wx' });
             step(`Configuration ${other.name} now has application ${env.applicationVersion}: ${target}`);

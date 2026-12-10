@@ -12,6 +12,10 @@ Documentation for every feature, with end-to-end scenarios: [nazmolla.github.io/
 
 ## What's new in 0.21
 
+**0.21.2: Any SQL Server for the cross-reference database.**
+- **Connect to Environment** no longer requires LocalDB. As in Visual Studio, any SQL Server on the machine works: the one the configuration already uses, LocalDB, or any installed instance, whether a full edition (default instance) or a named one such as `SQLEXPRESS` from SQL Server Express's Basic setup. Before, a machine with SQL Server Express but without LocalDB failed with "Unable to locate a Local Database Runtime installation". The configuration records the server that was used, and the instance's service account gets access to the backup and data files.
+- **Check Prerequisites** accepts any of them and offers to install LocalDB only when no SQL Server answers.
+
 **0.21.1: Connect to Environment installs missing prerequisites.**
 - On a machine that isn't set up for development, **Connect to Environment** first checks everything it needs: Windows 10 1803 or later (64-bit), Windows `tar`, .NET Framework 4.8, SQL Server Express LocalDB and 16 GB of free disk space. It lists what's missing, asks once, then downloads Microsoft's installers and installs them. LocalDB comes from the SQL Server 2025 Express installer, which downloads only the LocalDB package (about 60 MB). Windows asks for administrator permission, and each installer's Microsoft signature is checked before it runs. A LocalDB that is installed but not running is created and started without administrator rights.
 - **Check Prerequisites** (Environment group of the Dynamics 365 view, environment menu, Command Palette) runs the same check on its own.
@@ -564,7 +568,7 @@ The tools are registered automatically. Copilot can:
 - One of these environments:
   - **Unified developer environment:** **Connect to Environment…** installs the metadata, compiler and FinOps tools.
   - **Cloud-hosted or VHD environment:** run VS Code as administrator, as Visual Studio does, to build into PackagesLocalDirectory.
-- SQL Server Express LocalDB, for cross references. **Connect to Environment** checks every prerequisite first (Windows version, .NET Framework 4.8, LocalDB, disk space) and offers to download and install what's missing from Microsoft (LocalDB from SQL Server 2025 Express). **Check Prerequisites** runs the same check on its own.
+- A SQL Server for cross references: LocalDB or any SQL Server instance on the machine (Express, Developer or a full edition), as in Visual Studio. **Connect to Environment** checks every prerequisite first (Windows version, .NET Framework 4.8, SQL Server, disk space) and offers to download and install what's missing from Microsoft (LocalDB from SQL Server 2025 Express). **Check Prerequisites** runs the same check on its own.
 - Optional: [Power Platform CLI](https://learn.microsoft.com/power-platform/developer/cli/introduction) (`pac`), only for the `(pac)` commands. Deploy and database sync don't need it.
 - GitHub Copilot, for the agents and the agent tools. Verify Changes in the Running App also needs the Dynamics 365 ERP MCP server.
 - Optional: the report preview downloads Microsoft's Report Viewer runtime (about 15 MB) from nuget.org once, after you accept Microsoft's licence.

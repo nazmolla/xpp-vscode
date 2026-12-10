@@ -1,4 +1,4 @@
-const assert = require('assert/strict');
+﻿const assert = require('assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -227,8 +227,8 @@ test('deployed versus built', () => {
 
 const machine = (overrides = {}) => ({
     windowsBuild: async () => 26100, is64Bit: () => true, tarExists: () => true,
-    dotnetRelease: async () => 533509, sqlLocalDbExe: async () => 'C:\\SQL\\SqlLocalDB.exe',
-    localDbReachable: async () => ({ ok: true }), freeBytes: async () => 100 * 1024 ** 3, ...overrides,
+    dotnetRelease: async () => 533509, sqlLocalDbExe: async () => 'C:\\SQL\\SqlLocalDB.exe', sqlInstances: async () => [],
+    sqlReachable: async () => ({ ok: true }), freeBytes: async () => 100 * 1024 ** 3, ...overrides,
 });
 const byId = list => Object.fromEntries(list.map(p => [p.id, p]));
 
@@ -238,12 +238,12 @@ test('prerequisites: a ready machine passes every check', async () => {
 });
 
 test('prerequisites: missing LocalDB and .NET Framework are installed, a stopped LocalDB is started, the rest is up to the user', async () => {
-    let status = byId(await core.checkPrerequisites({ serverExe: 'server.exe', probe: machine({ sqlLocalDbExe: async () => undefined, dotnetRelease: async () => 461808 }) }));
+    let status = byId(await core.checkPrerequisites({ serverExe: 'server.exe', probe: machine({ sqlLocalDbExe: async () => undefined, sqlReachable: async () => ({ ok: false }), dotnetRelease: async () => 461808 }) }));
     assert.equal(status.localDb.fix, 'install');
     assert.match(status.localDb.infoUrl, /id=108836/);
     assert.equal(status.dotnetFramework.fix, 'install');
 
-    status = byId(await core.checkPrerequisites({ serverExe: 'server.exe', probe: machine({ localDbReachable: async () => ({ ok: false, message: 'timeout' }) }) }));
+    status = byId(await core.checkPrerequisites({ serverExe: 'server.exe', probe: machine({ sqlReachable: async () => ({ ok: false, message: 'timeout' }) }) }));
     assert.deepEqual([status.localDb.ok, status.localDb.fix], [false, 'start']);
     assert.match(status.localDb.detail, /timeout/);
 
@@ -251,4 +251,22 @@ test('prerequisites: missing LocalDB and .NET Framework are installed, a stopped
     for (const id of ['windows', 'tar', 'diskSpace']) {
         assert.deepEqual([status[id].ok, status[id].fix], [false, undefined], id);
     }
+});
+
+test('cross references use any SQL Server that answers: the configuration\'s, LocalDB, then installed instances (full or Express)', async () => {
+    const tried = [];
+    const probe = answering => ({ sqlInstances: async () => ['.', '.\\SQLEXPRESS'], sqlReachable: async (_exe, server) => { tried.push(server); return { ok: server === answering }; } });
+    assert.equal(await core.findCrossReferenceServer('server.exe', 'SQLBOX\\DEV', probe('.')), '.');
+    assert.deepEqual(tried, ['SQLBOX\\DEV', '(LocalDB)\\MSSQLLocalDB', '.']);
+    assert.equal(await core.findCrossReferenceServer('server.exe', undefined, probe('.\\SQLEXPRESS')), '.\\SQLEXPRESS');
+    assert.equal(await core.findCrossReferenceServer('server.exe', undefined, probe('none')), undefined);
+
+    const status = await core.checkPrerequisites({ serverExe: 'server.exe', probe: machine({ sqlLocalDbExe: async () => undefined, ...probe('.\\SQLEXPRESS') }) });
+    const sql = status.find(p => p.id === 'localDb');
+    assert.deepEqual([sql.ok, sql.fix], [true, undefined]);
+
+    assert.equal(core.sqlServiceAccount('.'), 'NT SERVICE\\MSSQLSERVER');
+    assert.equal(core.sqlServiceAccount('.\\SQLEXPRESS'), 'NT SERVICE\\MSSQL$SQLEXPRESS');
+    assert.equal(core.sqlServiceAccount('(LocalDB)\\MSSQLLocalDB'), undefined);
+    assert.equal(core.sqlServiceAccount('otherhost\\SQL'), undefined);
 });

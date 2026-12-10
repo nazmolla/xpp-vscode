@@ -41,8 +41,10 @@ export interface PrerequisiteProbe {
     dotnetRelease(): Promise<number | undefined>;
     /** SqlLocalDB.exe of the newest installed LocalDB version, undefined when LocalDB is not installed. */
     sqlLocalDbExe(): Promise<string | undefined>;
-    /** Whether (LocalDB)\MSSQLLocalDB accepts a Windows-authentication connection, with the error when it doesn't. */
-    localDbReachable(serverExe: string): Promise<{ ok: boolean; message?: string }>;
+    /** Server names of the SQL Server instances installed on this machine ('.' for the default, '.\NAME' for named ones). */
+    sqlInstances(): Promise<string[]>;
+    /** Whether a SQL Server (LocalDB or an instance) accepts a Windows-authentication connection, with the error when it doesn't. */
+    sqlReachable(serverExe: string, server: string): Promise<{ ok: boolean; message?: string }>;
     freeBytes(folder: string): Promise<number>;
 }
 
@@ -51,6 +53,8 @@ export interface PrerequisiteOptions {
     serverExe?: string;
     /** Free space needed where the metadata is downloaded (%LOCALAPPDATA%\Microsoft\Dynamics365); 0 skips the check. */
     requiredFreeBytes?: number;
+    /** The SQL Server the configuration already uses for cross references, tried first. */
+    crossReferenceServer?: string;
     probe?: Partial<PrerequisiteProbe>;
 }
 
@@ -60,6 +64,34 @@ const DotNet48Release = 528040;
 const MinimumWindowsBuild = 17134;
 export const SetupFreeBytes = 16 * 1024 ** 3;
 const LocalDbInstance = 'MSSQLLocalDB';
+export const LocalDbServer = `(LocalDB)\\${LocalDbInstance}`;
+
+/**
+ * The SQL Server for the cross-reference database, as Visual Studio accepts any: the preferred one (the configuration's)
+ * when it answers, then LocalDB, then every SQL Server instance installed on this machine (default first). Undefined when
+ * none answers.
+ */
+export async function findCrossReferenceServer(serverExe: string, preferred?: string, probe: Partial<PrerequisiteProbe> = {}): Promise<string | undefined> {
+    const reachable = probe.sqlReachable ?? systemProbe.sqlReachable;
+    const instances = await (probe.sqlInstances ?? systemProbe.sqlInstances)();
+    const candidates = [...new Set([preferred, LocalDbServer, ...instances].filter((s): s is string => !!s?.trim()))];
+    for (const server of candidates) {
+        if ((await reachable(serverExe, server)).ok) {
+            return server;
+        }
+    }
+    return undefined;
+}
+
+/** The Windows account a local SQL Server instance's service runs as by default (its virtual account); undefined for LocalDB or a remote server. */
+export function sqlServiceAccount(server: string): string | undefined {
+    const [host, instance, ...rest] = server.trim().split('\\');
+    const local = /^(\.|\(local\)|localhost)$/i.test(host) || host.toLowerCase() === os.hostname().toLowerCase();
+    if (!local || rest.length || /[,:]/.test(server)) {
+        return undefined;
+    }
+    return !instance || instance.toUpperCase() === 'MSSQLSERVER' ? 'NT SERVICE\\MSSQLSERVER' : `NT SERVICE\\MSSQL$${instance}`;
+}
 
 /** SQL Server 2025 Express installer (SSEI); /MEDIATYPE=LocalDB downloads only SqlLocalDB.msi. */
 const SqlExpressInstallerUrl = 'https://go.microsoft.com/fwlink/?linkid=2216019';
@@ -90,18 +122,22 @@ export async function checkPrerequisites(options: PrerequisiteOptions = {}): Pro
     });
 
     const sqlLocalDb = await probe.sqlLocalDbExe();
-    if (!sqlLocalDb) {
-        result.push({
-            id: 'localDb', label: 'SQL Server Express LocalDB', ok: false, detail: 'Not installed',
-            fix: 'install', downloadMb: 60, infoUrl: SqlExpressInfoUrl,
-        });
-    } else if (options.serverExe && dotnetOk) {
-        const reach = await probe.localDbReachable(options.serverExe);
-        result.push(reach.ok
-            ? { id: 'localDb', label: 'SQL Server Express LocalDB', ok: true, detail: `(LocalDB)\\${LocalDbInstance} is reachable` }
-            : { id: 'localDb', label: 'SQL Server Express LocalDB', ok: false, detail: `Installed, but (LocalDB)\\${LocalDbInstance} doesn't answer: ${reach.message ?? 'unknown error'}`, fix: 'start' });
+    const label = 'SQL Server for cross references (LocalDB or any instance)';
+    const installSql = { fix: 'install' as const, downloadMb: 60, infoUrl: SqlExpressInfoUrl };
+    if (options.serverExe && dotnetOk) {
+        const server = await findCrossReferenceServer(options.serverExe, options.crossReferenceServer, probe);
+        if (server) {
+            result.push({ id: 'localDb', label, ok: true, detail: `${server} is reachable` });
+        } else if (sqlLocalDb) {
+            const reach = await probe.sqlReachable(options.serverExe, LocalDbServer);
+            result.push({ id: 'localDb', label, ok: false, detail: `LocalDB is installed, but ${LocalDbServer} doesn't answer: ${reach.message ?? 'unknown error'}`, fix: 'start' });
+        } else {
+            result.push({ id: 'localDb', label, ok: false, detail: 'Neither LocalDB nor a SQL Server instance answers on this machine', ...installSql });
+        }
     } else {
-        result.push({ id: 'localDb', label: 'SQL Server Express LocalDB', ok: true, detail: `Installed (${sqlLocalDb})` });
+        const instances = await probe.sqlInstances();
+        const ok = !!sqlLocalDb || instances.length > 0;
+        result.push({ id: 'localDb', label, ok, detail: ok ? `Installed: ${[sqlLocalDb && 'LocalDB', ...instances].filter(Boolean).join(', ')}` : 'Not installed', ...ok ? {} : installSql });
     }
 
     const required = options.requiredFreeBytes ?? SetupFreeBytes;
@@ -167,9 +203,9 @@ export async function installPrerequisites(missing: PrerequisiteStatus[], option
             report('Starting (LocalDB)\\MSSQLLocalDB…');
             await startLocalDb();
             if (options.serverExe) {
-                const reach = await systemProbe.localDbReachable(options.serverExe);
+                const reach = await systemProbe.sqlReachable(options.serverExe, LocalDbServer);
                 if (!reach.ok) {
-                    throw new Error(`SQL Server Express LocalDB is installed, but (LocalDB)\\${LocalDbInstance} doesn't answer: ${reach.message}`);
+                    throw new Error(`SQL Server Express LocalDB is installed, but ${LocalDbServer} doesn't answer: ${reach.message}`);
                 }
             }
         }
@@ -305,8 +341,16 @@ const systemProbe: PrerequisiteProbe = {
             .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
         return candidates[0];
     },
-    localDbReachable(serverExe) {
-        return new Promise(resolve => execFile(serverExe, ['--sql-check', `(LocalDB)\\${LocalDbInstance}`], { windowsHide: true, timeout: 120_000 }, (_err, stdout) => {
+    async sqlInstances() {
+        // Instance Names\SQL: one value per Database Engine instance (MSSQLSERVER = the default instance).
+        const text = await run('reg', ['query', 'HKLM\\SOFTWARE\\Microsoft\\Microsoft SQL Server\\Instance Names\\SQL', '/reg:64']).catch(() => '');
+        const names = [...text.matchAll(/^\s+(\S+)\s+REG_SZ\s+/gim)].map(m => m[1]);
+        return names
+            .sort((a, b) => (a.toUpperCase() === 'MSSQLSERVER' ? -1 : b.toUpperCase() === 'MSSQLSERVER' ? 1 : a.localeCompare(b)))
+            .map(n => n.toUpperCase() === 'MSSQLSERVER' ? '.' : `.\\${n}`);
+    },
+    sqlReachable(serverExe, server) {
+        return new Promise(resolve => execFile(serverExe, ['--sql-check', server], { windowsHide: true, timeout: 120_000 }, (_err, stdout) => {
             try {
                 const json = JSON.parse(stdout.trim().split('\n').pop() ?? '{}');
                 resolve({ ok: json.ok === true, message: json.message });

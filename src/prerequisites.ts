@@ -38,7 +38,7 @@ export async function ensurePrerequisites(context: vscode.ExtensionContext, log:
     const installs = missing.some(p => p.fix === 'install');
     for (;;) {
         const choice = await vscode.window.showWarningMessage(
-            installs ? 'F&O Studio needs a few things on this machine first' : 'SQL Server Express LocalDB is not running',
+            installs ? 'F&O Studio needs a few things on this machine first' : 'LocalDB is installed but not running',
             {
                 modal: true,
                 detail: `${missing.map(describe).join('\n')}\n\n`
