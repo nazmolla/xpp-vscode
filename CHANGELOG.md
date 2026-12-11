@@ -2,6 +2,25 @@
 
 Release notes of F&O Studio for VS Code. They are generated from the "What's new" sections of [docs/FEATURES.md](https://github.com/nazmolla/xpp-vscode/blob/HEAD/docs/FEATURES.md); edit them there.
 
+## 0.22
+
+### 0.22.0
+
+**Copilot creates metadata the way Microsoft builds it.**
+An audit compared what the agent tools create for all 77 metadata types (everything but classes) with Microsoft's own objects. Many objects were accepted, validated and even compiled, yet differed from every standard object of their type: some broke Visual Studio's designer or the AOS at run time ([#21](https://github.com/nazmolla/xpp-vscode/issues/21)). Defaults, validation and guidance now follow the standard objects, rule by rule.
+- **Security ([#21](https://github.com/nazmolla/xpp-vscode/issues/21)):** a privilege no longer grants Invoke alone on an action menu item. Without a grant, display and output items get Read, action items Read for View privileges and Correct, Create, Delete, Read, Update otherwise, service operations all six. Invoke alone, empty grants and Deny mixed with Allow are refused. "Maintain" includes Correct, as in standard privileges. **Analyze Security** no longer recommends Invoke and reports grants that no standard privilege uses.
+- **Menu items:** licenses are limited to the values standard menu items use (Project, Finance, SCM, HR, Commerce and Functional are refused) and new items get Universal / Enterprise. Output items take a class or an SSRS report (with its design), action items need an object with `main`, and setting the `*Permissions` properties gets a warning. Menus, menu extensions and tiles are checked too.
+- **Enums, EDTs, tables:** extensible enums keep distinct values. Relations get cardinality and relationship type, and RecId and key relations become foreign-key relations. AutoIdentification keeps AutoPopulate, enum fields get their EnumType, and fields added to a standard field group go into a field group extension.
+- **Extensions:** the properties an extension may change follow Microsoft's documented lists for every type (for example, a table extension can no longer change TableGroup or SaveDataPerCompany). EDT size and decimals follow the base EDT.
+- **Data entities:** a public entity with data management gets its staging table, built like standard staging tables. Duplicate public names are refused.
+- **Forms:** `Pattern` in create or update applies the pattern. RecId references get reference groups, and pattern data sources get the standard settings. Quick filters, parts and cues are checked.
+- **Workflow, services, reports:** approvals disable Deny and need menu items for enabled outcomes. Workflow classes must extend or implement what the framework expects, service operations must be public instance methods, and service groups deploy automatically. A report design is refused until its contract class is built. Assembly references read the real assembly version, and event subscriptions that can't be saved are refused with how to subscribe in code.
+- **Validation you can trust:** correct views, entities and queries are no longer reported as failed. Microsoft's validator results that mean an object doesn't work block the save, and `xpp_validate_object` reports them. Unknown input keys are refused with the keys allowed there, and every key the tools accept is documented.
+- **Check Model Conformance:** checks the objects of a model created with earlier versions against the same rules, lists what differs and fixes the safe cases on request. Also a step of the **Pre-Deploy Checklist** and the `xpp_check_conformance` agent tool. Calls stop after a time budget (45 s with Microsoft's validators) and return `continueAfter` to resume, so large models no longer time out.
+- **Foreign keys and lookups:** reading an EDT shows its table references, including inherited ones and the legacy relations of older EDTs (read-only; new references are written as table references). The guidance explains how EDT references, table relations, indexes, replacement keys and reference groups work together, from the standard objects. A PrimaryIndex or ClusterIndex must name an index of the table; leave it empty to use RecId.
+- **Database credentials for agents:** the new `xpp_request_database_credentials` tool requests just-in-time SQL credentials after you confirm the reason and role, so `xpp_query_data` and `xpp_reconcile_data` no longer stop at "no database access".
+- **Deploy and DB sync:** a database sync failing with "FailedDependency" now shows the operation log's errors. Deploys no longer send a module list (the environment's setup failed on it), and deploy, sync and test runs refuse to start while the environment is busy. Agents can check first with the new `xpp_environment_status` tool.
+
 ## 0.21
 
 ### 0.21.3
