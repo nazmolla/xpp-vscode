@@ -35,12 +35,18 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
         {
         }
 
+        // Notes about defaults filled in during validation, reported after the save. Writes run one at a time (bridge lock).
+        private readonly List<string> _notes = new List<string>();
+
         protected override IReadOnlyList<ValidationIssue> ValidateReferences(
             TAx candidate,
             IMetadataProvider provider,
             bool isCreate)
         {
             var issues = new List<ValidationIssue>();
+            _notes.Clear();
+
+            ValidateKindRules(candidate, provider, issues);
 
             // 1. Validate Object & ReportDesign for ObjectType
             if (!string.IsNullOrWhiteSpace(candidate.Object))
@@ -99,7 +105,89 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
             if (!string.IsNullOrWhiteSpace(candidate.FeatureClass) && !provider.Classes.Exists(candidate.FeatureClass))
                 issues.Add(new ValidationIssue("FeatureClass", "FeatureClass '" + candidate.FeatureClass + "' not found in Classes."));
 
+            // 6. Licenses: only the values standard menu items use.
+            foreach (string prop in new[] { "ViewUserLicense", "MaintainUserLicense" })
+            {
+                string err = MenuItemRules.LicenseValueError(prop, MenuItemRules.Read(candidate, prop));
+                if (err != null) issues.Add(new ValidationIssue(prop, err, allowedValues: MenuItemRules.StandardLicenses));
+            }
+
             return issues;
+        }
+
+        /// <summary>
+        /// Rules per menu item kind, from the standard survey: output items run a class or an SSRS report (Class 1,036,
+        /// SSRSReport 389, Form 0 of 1,435) and SSRS output items name a design (388 of 389); no display item uses
+        /// ObjectType Page (0 of 18,423); action items name an Object (4,475 of 4,522) and their class needs a static main.
+        /// </summary>
+        private void ValidateKindRules(TAx candidate, IMetadataProvider provider, List<ValidationIssue> issues)
+        {
+            if (candidate is AxMenuItemDisplay && candidate.ObjectType == MenuItemObjectType.Page)
+                issues.Add(new ValidationIssue("ObjectType", "ObjectType Page is not used by display menu items (no standard item does). "
+                    + "Use Form (default) for a form, or Class, Query or CueGroup."));
+
+            if (candidate is AxMenuItemOutput && candidate.ObjectType != MenuItemObjectType.Class && candidate.ObjectType != MenuItemObjectType.SSRSReport)
+                issues.Add(new ValidationIssue("ObjectType", "An output menu item runs a class (ObjectType Class, a controller with a static main(Args)) "
+                    + "or a report (ObjectType SSRSReport with ReportDesign); ObjectType " + candidate.ObjectType + " is not used by output items.",
+                    allowedValues: new[] { "Class", "SSRSReport" }));
+
+            if (candidate is AxMenuItemAction && string.IsNullOrWhiteSpace(candidate.Object))
+                issues.Add(new ValidationIssue("Object", "An action menu item needs Object: the class it runs (ObjectType Class, a class with a static main(Args))."));
+
+            if (candidate is AxMenuItemAction && candidate.ObjectType == MenuItemObjectType.Class && !string.IsNullOrWhiteSpace(candidate.Object)
+                && provider.Classes.Exists(candidate.Object.Trim()) && !HasMain(provider, candidate.Object.Trim()))
+                issues.Add(new ValidationIssue("Object", "Class '" + candidate.Object.Trim() + "' has no static main(Args) method, so the action menu item cannot run it. "
+                    + "Point Object at the controller or runnable class (with public static void main(Args _args)) or add main to the class."));
+
+            if (candidate is AxMenuItemOutput && candidate.ObjectType == MenuItemObjectType.SSRSReport
+                && !string.IsNullOrWhiteSpace(candidate.Object) && string.IsNullOrWhiteSpace(candidate.ReportDesign))
+            {
+                string obj = candidate.Object.Trim();
+                AxReport report = provider.Reports.Read(obj);
+                if (report != null)
+                {
+                    var designs = (report.Designs ?? Enumerable.Empty<AxReportDesign>()).Where(d => !string.IsNullOrEmpty(d?.Name)).Select(d => d.Name).ToList();
+                    if (designs.Count == 1)
+                    {
+                        candidate.ReportDesign = designs[0];
+                        _notes.Add("ReportDesign set to " + designs[0] + " (the report's only design).");
+                    }
+                    else
+                    {
+                        issues.Add(new ValidationIssue("ReportDesign", "An SSRS output menu item needs ReportDesign: the design of report '" + obj + "' it prints.",
+                            allowedValues: designs));
+                    }
+                }
+            }
+        }
+
+        private static bool HasMain(IMetadataProvider provider, string className)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (string name = className; !string.IsNullOrWhiteSpace(name) && seen.Add(name);)
+            {
+                AxClass cls = provider.Classes.Read(name);
+                if (cls == null) return true; // a kernel or unreadable base class: leave it to the compiler
+                if (cls.Methods != null && cls.Methods.Any(m => string.Equals(m?.Name, "main", StringComparison.OrdinalIgnoreCase)))
+                    return true;
+                name = cls.Extends;
+            }
+            return false;
+        }
+
+        protected override void OnAfterCommit(TAx committed, IMetadataProvider provider, ElementWriteInput input, bool isCreate, List<string> reportLines)
+        {
+            reportLines.AddRange(_notes);
+            _notes.Clear();
+            string order = MenuItemRules.LicenseOrderWarning(MenuItemRules.Read(committed, "ViewUserLicense"), MenuItemRules.Read(committed, "MaintainUserLicense"));
+            if (order != null) reportLines.Add("WARNING: " + order);
+            if (!(committed is AxMenuItemDisplay))
+            {
+                var set = MenuItemRules.SetPermissions(committed).ToList();
+                if (set.Count > 0)
+                    reportLines.Add("WARNING: " + string.Join(", ", set) + " on an " + (committed is AxMenuItemAction ? "action" : "output")
+                        + " menu item: standard action and output items leave the *Permissions properties at Auto; control access with the privilege grant instead.");
+            }
         }
 
         protected override IEnumerable<OverlayEntry> GetAdditionalValidationOverlays(

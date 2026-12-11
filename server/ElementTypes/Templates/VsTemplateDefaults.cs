@@ -473,9 +473,19 @@ namespace XppVsCode.Server.ElementTypes.Templates
         public static AxPartCue CreatePartCue(string name) { RequireName(name); return new AxPartCue { Name = name }; }
         public static AxPartCueGroup CreatePartCueGroup(string name) { RequireName(name); return new AxPartCueGroup { Name = name }; }
         public static AxMenu CreateMenu(string name) { RequireName(name); return new AxMenu { Name = name }; }
-        public static AxMenuItemDisplay CreateMenuItemDisplay(string name) { RequireName(name); return new AxMenuItemDisplay { Name = name }; }
-        public static AxMenuItemAction CreateMenuItemAction(string name) { RequireName(name); return new AxMenuItemAction { Name = name }; }
-        public static AxMenuItemOutput CreateMenuItemOutput(string name) { RequireName(name); return new AxMenuItemOutput { Name = name }; }
+        public static AxMenuItemDisplay CreateMenuItemDisplay(string name) { RequireName(name); return WithLicenses(new AxMenuItemDisplay { Name = name }); }
+        public static AxMenuItemAction CreateMenuItemAction(string name) { RequireName(name); return WithLicenses(new AxMenuItemAction { Name = name, ObjectType = MenuItemObjectType.Class }); }
+        public static AxMenuItemOutput CreateMenuItemOutput(string name) { RequireName(name); return WithLicenses(new AxMenuItemOutput { Name = name, ObjectType = MenuItemObjectType.Class }); }
+
+        // Most standard menu items set View Universal / Maintain Enterprise (display 5,753 of 12,466, output 1,072 of 1,435;
+        // action Maintain Enterprise 2,180 of 4,522) and action/output items run a class (4,416 and 1,036). Explicit
+        // properties override these defaults.
+        private static T WithLicenses<T>(T item) where T : AxMenuItem
+        {
+            XppVsCode.Server.ElementTypes.Handlers.UserInterface.MenuItemRules.SetEnum(item, "ViewUserLicense", "Universal");
+            XppVsCode.Server.ElementTypes.Handlers.UserInterface.MenuItemRules.SetEnum(item, "MaintainUserLicense", "Enterprise");
+            return item;
+        }
         public static AxTile CreateTile(string name) { RequireName(name); return new AxTile { Name = name }; }
 
         // ── Security & Configuration ──

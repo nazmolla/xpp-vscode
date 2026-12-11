@@ -87,6 +87,13 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
                 modMap[mod.Name.Trim()] = mod.Value;
             }
 
+            foreach (string prop in new[] { "ViewUserLicense", "MaintainUserLicense" })
+            {
+                string err = modMap.TryGetValue(prop, out string lic) ? MenuItemRules.LicenseValueError(prop, lic) : null;
+                if (err != null)
+                    issues.Add(new ValidationIssue("PropertyModifications[" + prop + "]", err, allowedValues: MenuItemRules.StandardLicenses));
+            }
+
             // Validate effective Object & ReportDesign if modified
             bool modifiedObject = modMap.TryGetValue("Object", out string newObject);
             bool modifiedDesign = modMap.TryGetValue("ReportDesign", out string newReportDesign);
@@ -163,6 +170,15 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
         protected override void EnrichReadResult(TExt element, IMetadataProvider provider, ReadObjectResult result)
         {
             result.Properties = DataModelReferenceLookup.ExtractPropertyModifications(element.PropertyModifications);
+        }
+
+        protected override void OnAfterCommit(TExt committed, IMetadataProvider provider, ElementWriteInput input, bool isCreate, List<string> reportLines)
+        {
+            var mods = (committed.PropertyModifications ?? Enumerable.Empty<AxPropertyModification>())
+                .Where(m => m != null && !string.IsNullOrWhiteSpace(m.Name)).ToDictionary(m => m.Name, m => m.Value, StringComparer.OrdinalIgnoreCase);
+            if (mods.ContainsKey("ViewUserLicense") || mods.ContainsKey("MaintainUserLicense"))
+                reportLines.Add("WARNING: changing the license of a menu item changes the license every role that grants it needs "
+                    + "(no standard menu item extension does this). Prefer a new menu item with its own license.");
         }
     }
 

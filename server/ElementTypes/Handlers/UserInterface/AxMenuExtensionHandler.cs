@@ -55,6 +55,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
                 patch.RemoveMenuElements.AddRange(removals.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()));
 
             MenuIncrementalPatcher.ParseMenuElementNodes(rawRequest, "menuElements", "menuElements", patch.MenuElements, provider, errors);
+            MenuIncrementalPatcher.RejectDuplicateNames(patch.MenuElements, "menuElements", errors);
 
             return new PatchPlan<MenuExtensionPatch>(patch, errors, warnings);
         }

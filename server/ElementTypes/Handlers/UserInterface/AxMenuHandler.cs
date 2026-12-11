@@ -72,6 +72,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
                 patch.RemoveMenuElements.AddRange(removals.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()));
 
             ParseMenuElementNodes(rawRequest, "menuElements", "menuElements", patch.MenuElements, provider, errors);
+            RejectDuplicateNames(patch.MenuElements, "menuElements", errors);
 
             if (errors.Count == 0 && patch.MenuElements.Count > 0)
             {
@@ -131,6 +132,25 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
             }
 
             return report;
+        }
+
+        /// <summary>
+        /// Two elements with the same name in one container of a request would collapse into one (menu element names are
+        /// keys of their container); reject them instead of reporting both as applied.
+        /// </summary>
+        internal static void RejectDuplicateNames(List<MenuElementPatchNode> nodes, string path, List<ValidationIssue> errors)
+        {
+            foreach (var group in nodes.Where(n => !string.IsNullOrWhiteSpace(n.Name))
+                         .GroupBy(n => (n.Parent ?? "") + "/" + n.Name, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
+            {
+                var first = group.First();
+                errors.Add(new ValidationIssue(path, "Menu element name '" + first.Name + "' appears " + group.Count() + " times"
+                    + (string.IsNullOrWhiteSpace(first.Parent) ? "" : " under '" + first.Parent + "'")
+                    + "; names are unique within a menu or submenu. Give each element its own name (the menu item stays in menuItemName)."));
+            }
+            for (int i = 0; i < nodes.Count; i++)
+                if (nodes[i].Elements.Count > 0)
+                    RejectDuplicateNames(nodes[i].Elements, path + "[" + i + "].elements", errors);
         }
 
         internal static void ParseMenuElementNodes(
