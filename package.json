@@ -624,7 +624,7 @@
       },
       {
         "view": "xpp.results",
-        "contents": "Checks of your code appear here, with findings you can click.\n[Review My Changes](command:xpp.reviewChanges)\n[Pre-Deploy Checklist](command:xpp.preDeployChecklist)\n[Upgrade Readiness](command:xpp.upgradeReadiness)"
+        "contents": "Checks of your code appear here, with findings you can click.\n[Review My Changes](command:xpp.reviewChanges)\n[Pre-Deploy Checklist](command:xpp.preDeployChecklist)\n[Check Model Conformance](command:xpp.checkConformance)\n[Upgrade Readiness](command:xpp.upgradeReadiness)"
       },
       {
         "view": "xpp.infolog",
@@ -831,6 +831,12 @@
         "title": "Review My Changes",
         "category": "F&O Studio",
         "icon": "$(git-pull-request)"
+      },
+      {
+        "command": "xpp.checkConformance",
+        "title": "Check Model Conformance",
+        "category": "F&O Studio",
+        "icon": "$(checklist)"
       },
       {
         "command": "xpp.preDeployChecklist",
@@ -1687,6 +1693,10 @@
         {
           "command": "xpp.preDeployChecklist",
           "group": "1_check@3"
+        },
+        {
+          "command": "xpp.checkConformance",
+          "group": "1_check@4"
         },
         {
           "command": "xpp.runTests",
