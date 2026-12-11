@@ -2,7 +2,7 @@
 const { spawn } = require('child_process');
 const path = require('path');
 const { resolveTestConfig } = require('./test-config');
-const repo = 'C:\\Users\\Mohamed Nazmi\\source\\repos\\xpp-vscode';
+const repo = path.resolve(__dirname, '..');
 const rawArgs = process.argv.slice(2);
 const configIdx = rawArgs.indexOf('--config');
 const config = resolveTestConfig(configIdx >= 0 ? rawArgs[configIdx + 1] : undefined);

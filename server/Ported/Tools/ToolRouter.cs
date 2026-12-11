@@ -1520,8 +1520,8 @@ namespace XppVsCode.Server.Tools
         /// </summary>
         private static void AppendTypedMetadata(StringBuilder sb, string json)
         {
-            // Properties (JSON object)
-            string propsObj = JsonHelpers.ExtractNestedObject(json, "properties");
+            // Properties (JSON object): the object's own, never a nested "properties" (data sources, control modifications)
+            string propsObj = ExtractTopLevelObject(json, "properties");
             if (!string.IsNullOrEmpty(propsObj) && propsObj != "{}")
             {
                 sb.AppendLine("\n=== Properties (use in \"properties\" parameter) ===");
@@ -1546,6 +1546,31 @@ namespace XppVsCode.Server.Tools
             // Form extension controls
             AppendJsonArray(sb, json, "controls", "Controls");
             AppendJsonArray(sb, json, "controlModifications", "Control Modifications");
+        }
+
+        /// <summary>The value of a top-level key of a JSON object when it is an object; null when the key is absent at depth 1.</summary>
+        private static string ExtractTopLevelObject(string json, string key)
+        {
+            if (string.IsNullOrEmpty(json)) return null;
+            string marker = "\"" + key + "\":";
+            int depth = 0; bool inStr = false; bool esc = false;
+            for (int i = 0; i < json.Length - marker.Length; i++)
+            {
+                char c = json[i];
+                if (esc) { esc = false; continue; }
+                if (c == '\\') { esc = true; continue; }
+                if (!inStr && depth == 1 && c == '"' && string.CompareOrdinal(json, i, marker, 0, marker.Length) == 0)
+                {
+                    int start = i + marker.Length;
+                    while (start < json.Length && char.IsWhiteSpace(json[start])) start++;
+                    return start < json.Length && json[start] == '{' ? JsonHelpers.ExtractNestedObject(json.Substring(i), key) : null;
+                }
+                if (c == '"') { inStr = !inStr; continue; }
+                if (inStr) continue;
+                if (c == '{' || c == '[') depth++;
+                if (c == '}' || c == ']') depth--;
+            }
+            return null;
         }
 
         private static void AppendJsonArray(StringBuilder sb, string json, string key, string label)

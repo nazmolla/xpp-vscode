@@ -766,7 +766,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
                     Name = ds.Name,
                     Table = ds.Table,
                     ParentDataSource = ds.JoinSource,
-                    LinkType = string.IsNullOrEmpty(ds.JoinSource) ? null : ds.LinkType.ToString()
+                    LinkType = string.IsNullOrEmpty(ds.JoinSource) ? null : ds.LinkType.ToString(),
+                    Properties = NullIfEmpty(FormAuthoringSupport.NonDefaultScalarProperties(ds, "Table", "JoinSource", "LinkType"))
                 }).ToList();
 
             result.Controls = (element.Controls ?? Enumerable.Empty<AxFormExtensionControl>())
@@ -790,6 +791,9 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
                 }).ToList();
         }
 
+        private static Dictionary<string, string> NullIfEmpty(Dictionary<string, string> d) => d == null || d.Count == 0 ? null : d;
+
+        // Everything the control has set, in the shape the 'controls' input takes, so the read output round-trips.
         private static FormControlDto ExtractControlDto(AxFormControl ctl)
         {
             var dto = new FormControlDto
@@ -800,7 +804,12 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
                 DataField = ctl.GetType().GetProperty("DataField")?.GetValue(ctl) as string,
                 DataGroup = ctl.GetType().GetProperty("DataGroup")?.GetValue(ctl) as string,
                 Label = (ctl.GetType().GetProperty("Label")?.GetValue(ctl) as string)
-                        ?? (ctl.GetType().GetProperty("Caption")?.GetValue(ctl) as string)
+                        ?? (ctl.GetType().GetProperty("Caption")?.GetValue(ctl) as string),
+                Properties = NullIfEmpty(FormAuthoringSupport.NonDefaultScalarProperties(ctl, "DataSource", "DataField", "DataGroup", "Label", "Caption")),
+                Extension = ctl.FormControlExtension?.Name,
+                ExtensionProperties = NullIfEmpty(ctl.FormControlExtension?.ExtensionProperties?.Cast<AxFormControlExtensionProperty>()
+                    .Where(p => !string.IsNullOrEmpty(p?.Name) && !string.IsNullOrEmpty(p.Value))
+                    .GroupBy(p => p.Name).ToDictionary(g => g.Key, g => g.First().Value))
             };
             foreach (var child in FormExtensionMerger.ChildrenOf(ctl))
                 dto.Controls.Add(ExtractControlDto(child));

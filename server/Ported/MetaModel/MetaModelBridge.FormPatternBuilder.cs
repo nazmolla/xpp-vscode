@@ -11,6 +11,7 @@ using Microsoft.Dynamics.AX.Metadata.Storage;
 using Microsoft.Dynamics.AX.Metadata.Validation;
 using Microsoft.Dynamics.AX.Metadata.XppCompiler;
 using FormControlType = Microsoft.Dynamics.AX.Metadata.Core.MetaModel.FormControlType;
+using UiForms = XppVsCode.Server.ElementTypes.Handlers.UserInterface.FormAuthoringSupport;
 
 namespace XppVsCode.Server.MetaModel
 {
@@ -40,6 +41,11 @@ namespace XppVsCode.Server.MetaModel
             /// <summary>When set (re-applying the form's own pattern), the existing containers the pattern check reports as
             /// missing a child; other existing containers get nothing added.</summary>
             public HashSet<string> Incomplete;
+            public string PatternName;
+            /// <summary>Controls this apply created (only these get the data bindings standard forms give them).</summary>
+            public HashSet<AxFormControl> Created = new HashSet<AxFormControl>();
+            /// <summary>Pattern part name -> the control created for it, where the two differ (e.g. SimpleListGrid -> Grid).</summary>
+            public Dictionary<string, string> PartControls = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         }
 
         /// <summary>The form patterns (templates) a form design can use: latest active version of each.</summary>
@@ -106,12 +112,13 @@ namespace XppVsCode.Server.MetaModel
             if (form == null) form = new AxForm { Name = formName };
             if (form.Design == null) form.Design = new AxFormDesign();
 
-            var build = new PatternBuild { Form = form };
+            var build = new PatternBuild { Form = form, PatternName = pattern.Name };
             string error = ResolvePatternDataSource(build, dataSource);
             if (error != null) return json.Serialize(Failure(error));
             CollectControlNames(form.Design.Controls, build.Names);
 
             var design = form.Design;
+            bool newPattern = !string.Equals(design.Pattern, pattern.Name, StringComparison.OrdinalIgnoreCase);
             // Re-applying the form's own pattern adds only what the build's check reports missing: an existing container that
             // passes it is left alone (the analyzer cannot tell every intended structure apart, e.g. on CustTable).
             if (string.Equals(design.Pattern, pattern.Name, StringComparison.OrdinalIgnoreCase) && design.Controls.Count > 0)
@@ -134,6 +141,8 @@ namespace XppVsCode.Server.MetaModel
 
             ConnectQuickFilters(build);
             FixPatternProperties(build, pattern);
+            if (newPattern) ApplyPatternDataSourceDefaults(build);
+            BindTitleFields(build);
             var remaining = ValidateFormPattern(form);
 
             if (!preview)
@@ -179,7 +188,8 @@ namespace XppVsCode.Server.MetaModel
             if (fields == null) return "dataSource '" + dataSource + "' is neither a data source of the form nor a table.";
             var table = MetaService.GetTable(dataSource);
             var root = new AxFormDataSourceRoot { Name = table?.Name ?? dataSource, Table = table?.Name ?? dataSource };
-            foreach (string field in fields.Keys) root.Fields.Add(new AxFormDataSourceField { DataField = field });
+            foreach (string field in UiForms.DataSourceFieldNames(MetadataProvider, root.Table) ?? fields.Keys.ToList())
+                root.Fields.Add(new AxFormDataSourceField { DataField = field });
             form.DataSources.Add(root);
             build.DataSource = root.Name;
             build.Changes.Add("+ data source " + root.Name + " (table " + root.Table + ")");
@@ -251,6 +261,7 @@ namespace XppVsCode.Server.MetaModel
                     var control = CreatePatternControl(build, option);
                     if (control == null) continue;
                     children.Insert(Math.Min(cursor, children.Count), control);
+                    build.Created.Add(control);
                     build.Changes.Add("+ " + control.Name + " [" + DescribeControlType(control) + "] in " + containerName + PartNote(option));
                     matches.Add(control);
                     created = true;
@@ -396,16 +407,6 @@ namespace XppVsCode.Server.MetaModel
             || node.RestrictedProperties?.Any(r => string.Equals(r.Name, "Style", StringComparison.OrdinalIgnoreCase)
                 && (r.ExpectedValue ?? "").IndexOf("Splitter", StringComparison.OrdinalIgnoreCase) >= 0) == true;
 
-        // Extension controls whose kernel control is not the plain form control (as standard forms declare them).
-        private static readonly Dictionary<string, Type> ExtensionControlClasses = new Dictionary<string, Type>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["FormPartControl"] = typeof(AxFormContainerControl),
-            ["SysChart"] = typeof(AxFormContainerControl),
-            ["DimensionEntryControl"] = typeof(AxFormContainerControl),
-            ["DimensionExpressionBuilder"] = typeof(AxFormContainerControl),
-            ["TileButtonControl"] = typeof(AxFormMenuFunctionButtonControl),
-        };
-
         /// <summary>"WorkspaceSections" -> "Workspace sections": a readable placeholder for a caption the pattern requires.</summary>
         private static string Humanize(string name)
         {
@@ -460,16 +461,22 @@ namespace XppVsCode.Server.MetaModel
                 return null;   // a control type without a metadata class
             else
             {
-                control = ExtensionControlClasses.TryGetValue(type, out Type kernel) ? (AxFormControl)Activator.CreateInstance(kernel) : new AxFormControl();
+                control = UiForms.CustomControlKernels.TryGetValue(type, out Type kernel) ? (AxFormControl)Activator.CreateInstance(kernel) : new AxFormControl();
                 control.FormControlExtension = new AxFormControlExtension { Name = type };
             }
 
             string baseName = !string.IsNullOrEmpty(node.Part) ? node.Part : type.TrimStart('$');
             if (PatternPartNames.TryGetValue(baseName, out string usual)) baseName = usual;
+            // Standard SimpleList and SimpleListDetails grids are named Grid (1,481 of 1,942 and most SimpleListDetails).
+            if (control is AxFormGridControl && (build.PatternName ?? "").StartsWith("SimpleList", StringComparison.OrdinalIgnoreCase)
+                && !build.Names.Contains("Grid"))
+                baseName = "Grid";
             string name = baseName;
             for (int i = 2; build.Names.Contains(name); i++) name = baseName + i;
             build.Names.Add(name);
             control.Name = name;
+            if (!string.IsNullOrEmpty(node.Part) && !string.Equals(node.Part, name, StringComparison.OrdinalIgnoreCase))
+                build.PartControls[node.Part] = name;
             return control;
         }
 
@@ -477,9 +484,10 @@ namespace XppVsCode.Server.MetaModel
         private void BindPatternSlot(PatternBuild build, Dictionary<string, object> binding, List<string> errors)
         {
             string slot = binding.TryGetValue("control", out object c) ? c as string : null;
-            var target = FindPatternControl(build.Form.Design.Controls, slot);
+            var target = FindPatternControl(build.Form.Design.Controls, slot) ?? FindPatternPart(build, slot);
             var children = target != null ? ChildControls(target) : null;
             if (children == null) { errors.Add("bindings: '" + slot + "' is not a container on the form (see slots)."); return; }
+            slot = target.Name;
             string dsName = GetStringProperty(target, "DataSource");
             if (string.IsNullOrEmpty(dsName)) dsName = build.DataSource;
             var ds = build.Form.DataSources.FirstOrDefault(d => string.Equals(d.Name, dsName, StringComparison.OrdinalIgnoreCase));
@@ -489,7 +497,7 @@ namespace XppVsCode.Server.MetaModel
 
             foreach (string field in ToObjectArray(binding.TryGetValue("fields", out object f) ? f : null)?.OfType<string>() ?? Enumerable.Empty<string>())
             {
-                var bound = CreateBoundControl(build, slot, ds.Name, field, fields, errors);
+                var bound = CreateBoundControl(build, slot, ds.Name, ds.Table, field, fields, errors);
                 if (bound == null) continue;
                 children.Add(bound);
                 build.Changes.Add("+ " + bound.Name + " [" + bound.Type + "] " + ds.Name + "." + field + " in " + slot);
@@ -507,7 +515,7 @@ namespace XppVsCode.Server.MetaModel
                     var groupControl = new AxFormGroupControl { Name = name, DataSource = ds.Name, DataGroup = group };
                     foreach (string field in groupFields)
                     {
-                        var bound = CreateBoundControl(build, name, ds.Name, field, fields, errors);
+                        var bound = CreateBoundControl(build, name, ds.Name, ds.Table, field, fields, errors);
                         if (bound != null) groupControl.Controls.Add(bound);
                     }
                     children.Add(groupControl);
@@ -515,18 +523,78 @@ namespace XppVsCode.Server.MetaModel
                 }
         }
 
-        private static AxFormControl CreateBoundControl(PatternBuild build, string prefix, string dataSource, string field,
+        private AxFormControl CreateBoundControl(PatternBuild build, string prefix, string dataSource, string table, string field,
             Dictionary<string, AxTableField> fields, List<string> errors)
         {
             if (!fields.TryGetValue(field, out var tableField)) { errors.Add("field '" + field + "' not found on the data source " + dataSource + "."); return null; }
-            string type = InferControlType(tableField) ?? "String";
+            // As standard forms: a RecId foreign key shows as a ReferenceGroup, financial dimensions get the dimension controls.
+            var kind = UiForms.ClassifyBoundField(MetadataProvider, table, tableField);
+            if (kind == UiForms.BoundFieldKind.DimensionSet || kind == UiForms.BoundFieldKind.LedgerDimension)
+            {
+                errors.Add(UiForms.DimensionHint(kind, dataSource, tableField.Name));
+                return null;
+            }
+            string type = kind == UiForms.BoundFieldKind.RecIdReference ? "ReferenceGroup" : InferControlType(tableField) ?? "String";
             var control = (AxFormControl)Activator.CreateInstance(FormControlClasses[type]);
             string baseName = prefix + "_" + tableField.Name, name = baseName;
             for (int i = 2; build.Names.Contains(name); i++) name = baseName + i;
             build.Names.Add(name);
             control.Name = name;
-            ApplyProperties(control, new Dictionary<string, string> { ["DataSource"] = dataSource, ["DataField"] = tableField.Name });
+            ApplyProperties(control, new Dictionary<string, string> { ["DataSource"] = dataSource, [type == "ReferenceGroup" ? "ReferenceField" : "DataField"] = tableField.Name });
             return control;
+        }
+
+        /// <summary>The control the pattern created (or the analyzer matched) for a pattern part, e.g. SimpleListGrid -> Grid.</summary>
+        private static AxFormControl FindPatternPart(PatternBuild build, string part)
+        {
+            if (string.IsNullOrEmpty(part)) return null;
+            if (build.PartControls.TryGetValue(part, out string name)) return FindPatternControl(build.Form.Design.Controls, name);
+            var matched = build.Analyzed?.Where(kv => string.Equals(kv.Value?.Part, part, StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Key).ToList();
+            return matched?.Count == 1 ? matched[0] : null;
+        }
+
+        /// <summary>
+        /// The data behaviour standard forms of the pattern give the root data source (only when the pattern is newly applied,
+        /// reported in the changes): no empty record inserted on SimpleList 1,227/1,942, SimpleListDetails 707/946 and
+        /// DetailsMaster 142/184; list pages read only (AllowEdit No 140/185, AllowCreate No 128/185).
+        /// </summary>
+        private static void ApplyPatternDataSourceDefaults(PatternBuild build)
+        {
+            var ds = build.Form.DataSources.FirstOrDefault(d => string.Equals(d.Name, build.DataSource, StringComparison.OrdinalIgnoreCase));
+            if (ds == null) return;
+            string pattern = build.PatternName ?? "";
+            void Set(string property, NoYes value, NoYes current, Action<NoYes> setter)
+            {
+                if (current == value) return;
+                setter(value);
+                build.Changes.Add(ds.Name + "." + property + " = " + value + " (as standard " + pattern + " forms)");
+            }
+            if (pattern == "SimpleList" || pattern == "SimpleListDetails" || pattern == "DetailsMaster")
+                Set("InsertIfEmpty", NoYes.No, ds.InsertIfEmpty, v => ds.InsertIfEmpty = v);
+            if (pattern == "ListPage")
+            {
+                Set("AllowEdit", NoYes.No, ds.AllowEdit, v => ds.AllowEdit = v);
+                Set("AllowCreate", NoYes.No, ds.AllowCreate, v => ds.AllowCreate = v);
+            }
+        }
+
+        /// <summary>The title control a details pattern creates (Style TitleField, e.g. HeaderTitle) shows the record's title field:
+        /// standard DetailsMaster forms bind it on 159 of 185 (DetailsTransaction 72 of 101). Bound to the table's TitleField1.</summary>
+        private void BindTitleFields(PatternBuild build)
+        {
+            var ds = build.Form.DataSources.FirstOrDefault(d => string.Equals(d.Name, build.DataSource, StringComparison.OrdinalIgnoreCase));
+            if (ds == null) return;
+            foreach (var title in build.Created.OfType<AxFormStringControl>()
+                         .Where(c => c.Style.ToString() == "TitleField" && string.IsNullOrEmpty(c.DataField) && string.IsNullOrEmpty(c.DataMethod)))
+            {
+                string field = MetaService.GetTable(ds.Table)?.TitleField1;
+                if (string.IsNullOrEmpty(field)) continue;
+                var tableField = GetEffectiveTableFields(ds.Table);
+                if (tableField == null || !tableField.TryGetValue(field, out var tf) || !(tf is AxTableFieldString)) continue;
+                title.DataSource = ds.Name;
+                title.DataField = tf.Name;
+                build.Changes.Add(title.Name + " bound to " + ds.Name + "." + tf.Name + " (the table's TitleField1)");
+            }
         }
 
         private static AxFormControl FindPatternControl(KeyedObjectCollection<AxFormControl> controls, string name)

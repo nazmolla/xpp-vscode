@@ -23,11 +23,19 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
             : base(
                 "AxPartCue",
                 providerAccessor,
-                template ?? VsTemplateDefaults.ForType<AxPartCue>("AxPartCue"),
+                template ?? new DelegateElementTemplate<AxPartCue>(CreateWithStandardDefaults),
                 schemaValidator,
                 graphMapper,
                 validatorRunner)
         {
+        }
+
+        // Standard cues always set CueMax (50 on 73 of 106, never 0); 0 shows no count.
+        private static AxPartCue CreateWithStandardDefaults(string name, IReadOnlyDictionary<string, string> properties)
+        {
+            var cue = VsTemplateDefaults.CreatePartCue(name);
+            cue.CueMax = 50;
+            return cue;
         }
 
         protected override IReadOnlyList<ValidationIssue> ValidateReferences(
@@ -36,6 +44,18 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
             bool isCreate)
         {
             var issues = new List<ValidationIssue>();
+
+            if (isCreate && string.IsNullOrWhiteSpace(candidate.Label))
+                issues.Add(new ValidationIssue("Label", "AxPartCue '" + candidate.Name + "' requires 'Label' (a label id such as @MyLabels:OpenOrders): every standard cue has one; it is the text on the tile."));
+
+            if (candidate.ShowSum == Microsoft.Dynamics.AX.Metadata.Core.MetaModel.NoYes.Yes
+                && !string.IsNullOrWhiteSpace(candidate.Table) && !string.IsNullOrWhiteSpace(candidate.DataField))
+            {
+                var field = DataModelReferenceLookup.ResolveSourceField(provider, candidate.Table, candidate.DataField).UnderlyingTableField;
+                if (field != null && !(field is AxTableFieldReal) && !(field is AxTableFieldInt))
+                    issues.Add(new ValidationIssue("DataField", "ShowSum sums DataField, but '" + candidate.Table + "." + candidate.DataField + "' is not a number ("
+                        + field.GetType().Name.Replace("AxTableField", "") + "). Use an amount or quantity field (Real or Int), or set ShowSum to No to show the record count."));
+            }
 
             if (string.IsNullOrWhiteSpace(candidate.MenuItemName))
             {

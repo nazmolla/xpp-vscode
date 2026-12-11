@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Microsoft.Dynamics.AX.Metadata.MetaModel;
+using UiForms = XppVsCode.Server.ElementTypes.Handlers.UserInterface.FormAuthoringSupport;
 
 namespace XppVsCode.Server.MetaModel
 {
@@ -73,6 +74,24 @@ namespace XppVsCode.Server.MetaModel
                     case AxFormExtension formExt:
                         foreach (var c in formExt.Controls.Where(c => c.FormControl != null))
                             CheckControlTexts(c.FormControl, warnings);
+                        CheckFormExtensionColumns(formExt, warnings);
+                        break;
+                    case AxForm form:
+                        CheckForm(form, warnings);
+                        break;
+                    case AxFormPart formPart:
+                        CheckLiteral(formPart, "Form part " + formPart.Name, warnings);
+                        CheckPartForm("Form part " + formPart.Name, formPart.Form, warnings);
+                        break;
+                    case AxInfoPart infoPart:
+                        CheckLiteral(infoPart, "Info part " + infoPart.Name, warnings);
+                        CheckLiteralTexts(infoPart.LayoutGroups, "info part group", warnings);
+                        break;
+                    case AxPartCue cue:
+                        CheckLiteral(cue, "Cue " + cue.Name, warnings);
+                        break;
+                    case AxPartCueGroup cueGroup:
+                        CheckLiteral(cueGroup, "Cue group " + cueGroup.Name, warnings);
                         break;
                     case AxClass cls:
                         CheckExtensionClass(cls, warnings);
@@ -165,8 +184,72 @@ namespace XppVsCode.Server.MetaModel
         private static void CheckControlTexts(AxFormControl control, List<string> warnings)
         {
             CheckLiteral(control, "Control " + control.Name, warnings);
+            // 17,288 of 17,908 standard MenuFunctionButtons name their menu item; the rest set it in code.
+            if (control is AxFormMenuFunctionButtonControl button && string.IsNullOrEmpty(button.MenuItemName))
+                warnings.Add("Control " + control.Name + " (MenuFunctionButton) has no MenuItemName: it does nothing unless code sets it. Set MenuItemName and MenuItemType.");
             foreach (var child in FormExtensionMerger.ChildrenOf(control))
                 CheckControlTexts(child, warnings);
+        }
+
+        private void CheckForm(AxForm form, List<string> warnings)
+        {
+            if (form.Design != null) CheckLiteral(form.Design, "Form " + form.Name + " design", warnings);
+            foreach (var c in form.Design?.Controls ?? new Microsoft.Dynamics.AX.Metadata.Core.Collections.KeyedObjectCollection<AxFormControl>())
+                CheckControlTexts(c, warnings);
+
+            var tables = form.DataSources.Where(d => !string.IsNullOrEmpty(d.Name)).GroupBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First().Table, StringComparer.OrdinalIgnoreCase);
+            foreach (var ds in form.DataSources.Where(d => !string.IsNullOrEmpty(d.JoinSource) && d.DataSourceLinks.Count == 0))
+                if (tables.TryGetValue(ds.JoinSource, out string parentTable)
+                    && !UiForms.TablesRelated(MetadataProvider, ds.Table, parentTable))
+                    warnings.Add("Data source " + ds.Name + " (" + ds.Table + ") joins " + ds.JoinSource + " (" + parentTable + "), but neither table has a relation to the other: "
+                        + "the join cannot be built at run time. Join through a table with a relation, or add the relation to your table.");
+
+            bool hasData = form.DataSources.Count > 0;
+            foreach (var part in form.Parts)
+            {
+                var item = ReadViaMetadataProvider("AxMenuItemDisplay", part.MenuItemName, out _) as AxMenuItemDisplay;
+                if (item != null && item.ObjectType.ToString() == "Form")
+                    CheckPartForm("Part " + part.Name, string.IsNullOrEmpty(item.Object) ? item.Name : item.Object, warnings);
+                if (hasData && string.IsNullOrEmpty(part.DataSource))
+                    warnings.Add("Part " + part.Name + " has no DataSource, so it does not follow the selected record (standard: DataSource set on 697 of 716 part references). Set DataSource (and DataSourceRelation when the tables have several relations).");
+            }
+        }
+
+        /// <summary>A part shows a part form: FormPart* or Custom pattern (0 of 711 standard part references open another kind of form).</summary>
+        private void CheckPartForm(string what, string formName, List<string> warnings)
+        {
+            if (string.IsNullOrEmpty(formName)) return;
+            var target = ReadViaMetadataProvider("AxForm", formName, out _) as AxForm;
+            string pattern = target?.Design?.Pattern ?? "";
+            if (target == null || pattern.StartsWith("FormPart", StringComparison.OrdinalIgnoreCase) || string.Equals(pattern, "Custom", StringComparison.OrdinalIgnoreCase)) return;
+            warnings.Add(what + " opens form " + formName + " (pattern " + (pattern.Length == 0 ? "none" : pattern) + "), which is not a part form: a FactBox shows a form with a "
+                + "FormPartFactboxCard or FormPartFactboxGrid pattern (xpp_apply_form_pattern) that has a data source linked to the host form's record.");
+        }
+
+        /// <summary>A grid column an extension adds for a field the form already shows in that grid duplicates it.</summary>
+        private void CheckFormExtensionColumns(AxFormExtension ext, List<string> warnings)
+        {
+            string baseName = ext.Name.Split('.')[0];
+            var form = ReadViaMetadataProvider("AxForm", baseName, out _) as AxForm;
+            if (form?.Design == null) return;
+            var shown = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            void Index(AxFormControl c, string container)
+            {
+                string ds = c.GetType().GetProperty("DataSource")?.GetValue(c) as string;
+                string field = c.GetType().GetProperty("DataField")?.GetValue(c) as string;
+                if (!string.IsNullOrEmpty(field)) shown[container + "|" + ds + "|" + field] = c.Name;
+                foreach (var child in FormExtensionMerger.ChildrenOf(c)) Index(child, c is AxFormGridControl ? c.Name : container);
+            }
+            foreach (var c in form.Design.Controls) Index(c, "");
+            foreach (var top in ext.Controls.Where(c => c.FormControl != null))
+            {
+                string ds = top.FormControl.GetType().GetProperty("DataSource")?.GetValue(top.FormControl) as string;
+                string field = top.FormControl.GetType().GetProperty("DataField")?.GetValue(top.FormControl) as string;
+                if (!string.IsNullOrEmpty(field) && shown.TryGetValue(top.Parent + "|" + ds + "|" + field, out string existing))
+                    warnings.Add("Control " + top.FormControl.Name + " shows " + ds + "." + field + ", which " + top.Parent + " already shows as " + existing
+                        + ": the column appears twice. Remove it, or make the existing control visible (controlModifications) if it is hidden.");
+            }
         }
 
         private static readonly Regex ExtensionOfPattern = new Regex(@"\[\s*ExtensionOf\s*\(", RegexOptions.IgnoreCase);

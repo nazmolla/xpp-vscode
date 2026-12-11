@@ -1430,6 +1430,9 @@ namespace XppVsCode.Server.MetaModel
                 AppendOptionalJsonString(sb, "dataField", c.DataField);
                 AppendOptionalJsonString(sb, "dataGroup", c.DataGroup);
                 AppendOptionalJsonString(sb, "label", c.Label);
+                AppendStringMap(sb, "properties", c.Properties);
+                AppendOptionalJsonString(sb, "extension", c.Extension);
+                AppendStringMap(sb, "extensionProperties", c.ExtensionProperties);
                 if (c.Controls.Count > 0)
                 {
                     var nested = new StringBuilder();
@@ -1465,6 +1468,12 @@ namespace XppVsCode.Server.MetaModel
         {
             if (!string.IsNullOrEmpty(value))
                 sb.Append(",\"" + key + "\":\"" + EscapeJson(value) + "\"");
+        }
+
+        private static void AppendStringMap(StringBuilder sb, string key, System.Collections.Generic.IDictionary<string, string> map)
+        {
+            if (map == null || map.Count == 0) return;
+            sb.Append(",\"" + key + "\":{" + string.Join(",", map.Select(kv => "\"" + EscapeJson(kv.Key) + "\":\"" + EscapeJson(kv.Value ?? "") + "\"")) + "}");
         }
 
         private static void SerializeEnumValues(StringBuilder sb, System.Collections.Generic.List<EnumValueDto> values)
@@ -1621,6 +1630,7 @@ namespace XppVsCode.Server.MetaModel
                 sb.Append(",\"relations\":" + (ds.Relations.Value ? "true" : "false"));
             if (ds.FirstOnly.HasValue)
                 sb.Append(",\"firstOnly\":" + (ds.FirstOnly.Value ? "true" : "false"));
+            AppendStringMap(sb, "properties", ds.Properties);
 
             if (ds.Ranges != null && ds.Ranges.Count > 0)
             {

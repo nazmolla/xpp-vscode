@@ -21,7 +21,7 @@ function control(xml, name) {
 }
 const dataSourceXml = (xml, name) => {
     const at = xml.indexOf(`<Name>${name}</Name>`, xml.indexOf('<DataSources>'));
-    return at < 0 ? '' : xml.slice(at, xml.indexOf('<Fields>', at) > 0 ? xml.indexOf('<Fields>', at) : at + 2000);
+    return at < 0 ? '' : xml.slice(at, xml.indexOf('</AxFormDataSource>', at)).replace(/<Fields>[\s\S]*<\/Fields>/, '');
 };
 const saved = (results, i = 0) => !results[i].isError;
 const short = text => text.replace(/\s+/g, ' ').slice(0, 300);
@@ -157,7 +157,7 @@ module.exports = {
                 dataSources: [{ name: DS, table: DS }, { name: 'CustGroup', table: 'CustGroup', parentDataSource: DS, linkType: 'InnerJoin' }],
             })],
             check(results) {
-                if (!/WARNING[^\n]*relation/i.test(results[0].text) && !(results[0].isError && /relation/i.test(results[0].text)))
+                if (!/(WARNING|Best-practice)[\s\S]*relation/i.test(results[0].text) && !(results[0].isError && /relation/i.test(results[0].text)))
                     return `no notice about the missing relation: ${short(results[0].text)}`;
                 return undefined;
             },
