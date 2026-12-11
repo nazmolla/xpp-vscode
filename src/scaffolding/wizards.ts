@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { XppServerClient } from '../serverClient';
 import { askName, askText, createElements, labelFor, NamePattern, projectModel } from './common';
-import { dataEntityElements, entityFieldSupported } from './dataEntity';
+import { dataEntityElements, entityFieldSupported, stagingTableName } from './dataEntity';
 import { reportElements, reportFieldsSupported, SourceField } from './report';
 import { serviceElements } from './service';
 import { tableFormElements } from './tableForm';
@@ -208,7 +208,7 @@ export async function newDataEntity(server: XppServerClient): Promise<void> {
     const elements = dataEntityElements({ entity, table, label, publicName, collectionName, fields: picked.map(p => p.field), keyFields, perCompany });
     await createElements(server, model, `Creating ${entity}…`, elements);
     const choice = await vscode.window.showInformationMessage(
-        `Created ${elements.map(e => e.objectName).join(', ')} in ${model}. Add the privileges to duties, build and synchronize the database; the entity is then at /data/${collectionName} and in data management.`, 'Open Entity');
+        `Created ${[...elements.map(e => e.objectName), stagingTableName(entity)].join(', ')} in ${model}. Add the privileges to duties, build and synchronize the database; the entity is then at /data/${collectionName} and in data management.`, 'Open Entity');
     if (choice) {
         await vscode.commands.executeCommand('xpp.openDesigner', 'AxDataEntityView', entity);
     }

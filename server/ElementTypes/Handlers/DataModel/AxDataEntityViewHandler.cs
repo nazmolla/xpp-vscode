@@ -115,6 +115,14 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                     patch.DataSources,
                     patch.RemoveDataSources,
                     errors);
+
+                var replaced = new HashSet<string>(patch.Fields.Select(f => f.Name).Concat(patch.RemoveFields), StringComparer.OrdinalIgnoreCase);
+                var kept = (current?.Fields ?? Enumerable.Empty<AxDataEntityViewField>()).OfType<AxDataEntityViewMappedField>()
+                    .Where(f => !replaced.Contains(f.Name))
+                    .Select(f => new KeyValuePair<AxDataEntityViewMappedField, string>(f, null));
+                var added = patch.Fields.Where(f => f.IsMapped)
+                    .Select(f => new AxDataEntityViewMappedField { Name = f.Name, DataSource = f.DataSource, DataField = f.DataField });
+                warnings.AddRange(DataEntityRules.DuplicateMappingWarnings(added, kept));
             }
 
             return new PatchPlan<DataEntityPatch>(patch, errors, warnings);
@@ -494,13 +502,26 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
     /// </summary>
     public sealed class AxDataEntityViewHandler : ElementHandler<AxDataEntityView>
     {
+        private readonly Action<string, string> _onCompanionElementCreated;
+
+        // Staging table generated for the entity being saved (planned in ValidateReferences, created after the entity).
+        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<AxDataEntityView, StagingPlan> _staging =
+            new System.Runtime.CompilerServices.ConditionalWeakTable<AxDataEntityView, StagingPlan>();
+
+        private sealed class StagingPlan
+        {
+            public AxTable Table;
+            public List<string> NotStaged = new List<string>();
+        }
+
         public AxDataEntityViewHandler(
             Func<IMetadataProvider> providerAccessor,
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
             IPlatformValidatorRunner validatorRunner,
             DataEntityIncrementalPatcher patcher = null,
-            IElementTemplate<AxDataEntityView> template = null)
+            IElementTemplate<AxDataEntityView> template = null,
+            Action<string, string> onCompanionElementCreated = null)
             : base(
                 "AxDataEntityView",
                 providerAccessor,
@@ -510,11 +531,13 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 validatorRunner,
                 patcher: patcher ?? new DataEntityIncrementalPatcher(providerAccessor, graphMapper))
         {
+            _onCompanionElementCreated = onCompanionElementCreated;
         }
 
         protected override IReadOnlyList<ValidationIssue> ValidateReferences(AxDataEntityView candidate, IMetadataProvider provider, bool isCreate)
         {
             var issues = new List<ValidationIssue>();
+            _staging.Remove(candidate);
 
             if (!DataModelReferenceLookup.ConfigurationKeyExists(provider, candidate.ConfigurationKey))
                 issues.Add(new ValidationIssue("ConfigurationKey", "ConfigurationKey '" + candidate.ConfigurationKey + "' not found."));
@@ -522,12 +545,32 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             if (!string.IsNullOrWhiteSpace(candidate.FormRef) && !DataModelReferenceLookup.DisplayOrAnyMenuItemExists(provider, candidate.FormRef))
                 issues.Add(new ValidationIssue("FormRef", "Menu item '" + candidate.FormRef + "' not found for FormRef."));
 
+            foreach (bool collection in new[] { false, true })
+            {
+                string publicName = collection ? candidate.PublicCollectionName : candidate.PublicEntityName;
+                string owner = DataEntityRules.FindPublicNameOwner(provider, candidate.Name, publicName, collection);
+                if (owner != null)
+                {
+                    string prop = collection ? "PublicCollectionName" : "PublicEntityName";
+                    issues.Add(new ValidationIssue(prop, prop + " '" + publicName + "' is already used by data entity '" + owner
+                        + "'. Public names identify the entity in OData (/data/<PublicCollectionName>) and must be unique (no two of the 4,766 standard "
+                        + "public entities share one). Choose another name, e.g. with your prefix."));
+                }
+            }
+
             if (candidate.DataManagementEnabled == NoYes.Yes)
             {
                 if (string.IsNullOrWhiteSpace(candidate.DataManagementStagingTable))
-                    issues.Add(new ValidationIssue("DataManagementStagingTable", "DataManagementStagingTable is required when DataManagementEnabled=Yes."));
-                else if (!provider.Tables.Exists(candidate.DataManagementStagingTable))
-                    issues.Add(new ValidationIssue("DataManagementStagingTable", "Staging table '" + candidate.DataManagementStagingTable + "' not found."));
+                    candidate.DataManagementStagingTable = DataEntityRules.DefaultStagingName(candidate.Name);
+                if (!provider.Tables.Exists(candidate.DataManagementStagingTable))
+                {
+                    var plan = new StagingPlan();
+                    plan.Table = DataEntityRules.BuildStagingTable(candidate, candidate.DataManagementStagingTable, provider, plan.NotStaged, out string stagingError);
+                    if (plan.Table == null)
+                        issues.Add(new ValidationIssue("DataManagementStagingTable", stagingError));
+                    else
+                        _staging.Add(candidate, plan);
+                }
             }
             else if (!string.IsNullOrWhiteSpace(candidate.DataManagementStagingTable) && !provider.Tables.Exists(candidate.DataManagementStagingTable))
             {
@@ -625,22 +668,43 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             return issues;
         }
 
+        protected override IEnumerable<OverlayEntry> GetAdditionalValidationOverlays(
+            AxDataEntityView candidate, IMetadataProvider provider, ElementWriteInput input, bool isCreate)
+        {
+            if (_staging.TryGetValue(candidate, out var plan) && plan.Table != null)
+                return new[] { new OverlayEntry("AxTable", plan.Table.Name, plan.Table, input.TargetModel) };
+            return null;
+        }
+
+        protected override void OnAfterCommit(AxDataEntityView committed, IMetadataProvider provider, ElementWriteInput input, bool isCreate, List<string> reportLines)
+        {
+            DataEntityRules.RecordPublicNames(committed);
+
+            if (_staging.TryGetValue(committed, out var plan) && plan.Table != null)
+            {
+                _staging.Remove(committed);
+                provider.Tables.Create(plan.Table, input.SaveInfo);
+                _onCompanionElementCreated?.Invoke("AxTable", plan.Table.Name);
+                reportLines.Add("Staging table '" + plan.Table.Name + "' created as Visual Studio's data entity wizard does: DefinitionGroup, ExecutionId, "
+                    + "IsSelected, TransferStatus (field group ExtensionList) and the entity fields "
+                    + string.Join(", ", plan.Table.Fields.Skip(4).Select(f => f.Name)) + "; index StagingIdx (primary index and replacement key), "
+                    + "relation DataEntity to " + committed.Name + ", SaveDataPerCompany No."
+                    + (plan.NotStaged.Count > 0 ? " Not staged (Int64/RecId reference or container): " + string.Join(", ", plan.NotStaged) + "." : ""));
+            }
+
+            foreach (string w in QueryMetadataBuilder.UnrelatedJoinWarnings(
+                committed.ViewMetadata, provider, QueryMetadataBuilder.RequestedDataSourceNames(input.ParsedRequest)))
+                reportLines.Add("WARNING: " + w);
+        }
+
         protected override void EnrichReadResult(AxDataEntityView element, IMetadataProvider provider, ReadObjectResult result)
         {
             if (element.ViewMetadata != null)
-                result.DataSources = DataModelReferenceLookup.ExtractQueryDataSources(element.ViewMetadata);
-
-            result.EntityFields = (element.Fields ?? Enumerable.Empty<AxDataEntityViewField>())
-                .Where(f => f != null)
-                .Select(f => new EntityFieldDto
-                {
-                    Name = f.Name,
-                    DataSource = (f as AxDataEntityViewMappedField)?.DataSource,
-                    DataField = (f as AxDataEntityViewMappedField)?.DataField,
-                    Label = f.Label,
-                    Mandatory = f.Mandatory == AutoNoYes.Yes ? true : f.Mandatory == AutoNoYes.No ? (bool?)false : null
-                })
-                .ToList();
+                DataEntityRules.AddReadArray(result, "dataSources", DataEntityRules.QueryDataSourcesForRead(element.ViewMetadata));
+            DataEntityRules.AddReadArray(result, "entityFields", DataEntityRules.EntityFieldsForRead(element.Fields));
+            DataEntityRules.AddReadArray(result, "keys", DataEntityRules.EntityKeysForRead(element.Keys));
+            DataEntityRules.AddReadArray(result, "ranges", DataEntityRules.EntityRangesForRead(element.Ranges));
+            DataEntityRules.AddReadArray(result, "relations", DataEntityRules.EntityRelationsForRead(element.Relations));
         }
 
         internal static void ValidateEntityRelationsCollection(

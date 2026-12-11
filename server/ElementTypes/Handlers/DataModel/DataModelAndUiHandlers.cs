@@ -110,7 +110,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers
                 new AxQuerySimpleExtensionHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, catalog),
 
                 // 13-14. DataEntityViews & DataEntityViewExtensions
-                new AxDataEntityViewHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner),
+                new AxDataEntityViewHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, onCompanionElementCreated: onCompanionElementCreated),
                 new AxDataEntityViewExtensionHandler(
                     providerAccessor,
                     schemaValidator,

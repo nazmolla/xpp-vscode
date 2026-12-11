@@ -1543,6 +1543,10 @@ namespace XppVsCode.Server.Tools
             // Query Data Sources
             AppendJsonArray(sb, json, "dataSources", "Data Sources");
             AppendJsonArray(sb, json, "entityFields", "Entity fields (name, dataSource, dataField)");
+            AppendJsonArray(sb, json, "keys", "Keys");
+            AppendJsonArray(sb, json, "ranges", "Ranges");
+            AppendJsonArray(sb, json, "tables", "Tables");
+            AppendJsonArray(sb, json, "fieldModifications", "Field modifications");
             // Form extension controls
             AppendJsonArray(sb, json, "controls", "Controls");
             AppendJsonArray(sb, json, "controlModifications", "Control Modifications");

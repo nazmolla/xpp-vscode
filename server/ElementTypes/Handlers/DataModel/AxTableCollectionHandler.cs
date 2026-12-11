@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Microsoft.Dynamics.AX.Metadata.Core.MetaModel;
 using Microsoft.Dynamics.AX.Metadata.MetaModel;
 using Microsoft.Dynamics.AX.Metadata.Providers;
 using XppVsCode.Server.ElementTypes.Templates;
+using XppVsCode.Server.MetaModel;
 
 namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
 {
@@ -164,10 +166,34 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 if (!DataModelReferenceLookup.TableExists(provider, tr.Name))
                 {
                     issues.Add(new ValidationIssue("Tables[" + tr.Name + "]", "Table '" + tr.Name + "' does not exist in IMetadataProvider.Tables."));
+                    continue;
+                }
+
+                // A table collection shares the data of its tables across the companies of a virtual company, so it only makes
+                // sense for regular tables that save data per company (as in both standard collections).
+                var table = DataModelReferenceLookup.ReadTable(provider, tr.Name);
+                if (table == null) continue;
+                if (table.TableType.ToString() != "Regular")
+                {
+                    issues.Add(new ValidationIssue("Tables[" + tr.Name + "]", "Table '" + tr.Name + "' is a " + table.TableType
+                        + " table. A table collection shares stored data across the companies of a virtual company, so it can only hold regular tables "
+                        + "that save data per company (both standard collections hold only those). Remove it from 'tables'."));
+                }
+                else if (table.SaveDataPerCompany == NoYes.No)
+                {
+                    issues.Add(new ValidationIssue("Tables[" + tr.Name + "]", "Table '" + tr.Name + "' has SaveDataPerCompany=No: its data is already shared "
+                        + "by all companies, so it has no place in a table collection (which shares per-company data across a virtual company; both standard "
+                        + "collections hold only company-specific tables). Remove it from 'tables'."));
                 }
             }
 
             return issues;
+        }
+
+        protected override void EnrichReadResult(AxTableCollection element, IMetadataProvider provider, ReadObjectResult result)
+        {
+            DataEntityRules.AddReadArray(result, "tables",
+                (element.Tables ?? Enumerable.Empty<AxTableCollectionTableReference>()).Where(t => t != null && !string.IsNullOrEmpty(t.Name)).Select(t => t.Name).ToList());
         }
     }
 }

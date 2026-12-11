@@ -183,6 +183,16 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             if (!DataModelReferenceLookup.ConfigurationKeyExists(provider, candidate.ConfigurationKey))
                 issues.Add(new ValidationIssue("ConfigurationKey", "ConfigurationKey '" + candidate.ConfigurationKey + "' not found."));
 
+            // None of the 66 standard composite entities sets these: a composite is imported/exported by data management as one
+            // XML document through its member entities, and OData does not serve composite entities.
+            if (candidate.IsPublic == NoYes.Yes)
+                issues.Add(new ValidationIssue("IsPublic", "IsPublic=Yes is not used on composite entities (0 of 66 standard composites): OData does not "
+                    + "serve composite entities. Leave IsPublic at No and make the member data entities public instead."));
+            if (candidate.DataManagementEnabled == NoYes.Yes)
+                issues.Add(new ValidationIssue("DataManagementEnabled", "DataManagementEnabled=Yes is not used on composite entities (0 of 66 standard composites): "
+                    + "data management imports and exports a composite through its member entities, which must be DataManagementEnabled with their own "
+                    + "staging tables. Leave it at No here and enable data management on the member data entities."));
+
             var roots = (candidate.RootDataEntities ?? Enumerable.Empty<AxDataEntityViewReferenceRoot>()).ToList();
             if (roots.Count > 1)
                 issues.Add(new ValidationIssue("RootDataEntities", "AxCompositeDataEntityView allows at most one root data entity reference (found " + roots.Count + ")."));
