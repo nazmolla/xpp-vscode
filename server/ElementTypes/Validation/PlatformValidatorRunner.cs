@@ -169,6 +169,28 @@ namespace XppVsCode.Server.ElementTypes
             return new PlatformValidationResult(candidateDiagnostics.Select(e => e.Value), baselineErrors, newErrors, newWarnings);
         }
 
+        /// <summary>The validators on an element as it is stored, against the real provider (no overlay): every blocking diagnostic is new.</summary>
+        public PlatformValidationResult ValidateStored<TAx>(IMetadataProvider provider, string objectType, string objectName, TAx element)
+            where TAx : class
+        {
+            if (provider == null) throw new ArgumentNullException(nameof(provider));
+            if (element == null) throw new ArgumentNullException(nameof(element));
+            var applicable = GetApplicableValidators(element.GetType());
+            if (applicable.Count == 0)
+                return PlatformValidationResult.Empty;
+            var diagnostics = ExecuteValidators(applicable, element, objectType, objectName, provider, ModelCustomizationLevel.Allow);
+            var errors = new List<DiagnosticItem>();
+            var warnings = new List<DiagnosticItem>();
+            foreach (var entry in diagnostics)
+            {
+                if (_diagnosticPolicy.IsBlocking(entry.Key, entry.Value, element, provider))
+                    errors.Add(entry.Value);
+                else if (PlatformValidationResult.IsWarningSeverity(entry.Value) || PlatformValidationResult.IsErrorSeverity(entry.Value))
+                    warnings.Add(entry.Value);
+            }
+            return new PlatformValidationResult(diagnostics.Select(e => e.Value), new DiagnosticItem[0], errors, warnings);
+        }
+
         private IReadOnlyList<ValidatorDescriptor> GetApplicableValidators(Type runtimeElementType) =>
             _validatorsByElementType.GetOrAdd(runtimeElementType, elemType =>
                 _allValidators

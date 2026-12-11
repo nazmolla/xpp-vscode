@@ -91,5 +91,43 @@ namespace XppVsCode.Server.ElementTypes
         MetaModelResult Update(ElementWriteInput input);
 
         ReadObjectResult Read(string objectName);
+
+        /// <summary>The names of this type's elements stored in <paramref name="modelName"/> (metadata provider's ListObjectsForModel).</summary>
+        IReadOnlyList<string> NamesInModel(string modelName);
+
+        /// <summary>A copy of the stored element (changing it changes nothing until <see cref="SaveStored"/>), or null when it does not exist.</summary>
+        object ReadStoredCopy(string objectName);
+
+        /// <summary>
+        /// The rules a save applies, run on an element as it is (a copy is checked): the extension rules, the handler's
+        /// reference rules as an update applies them, and with <paramref name="includePlatform"/> Microsoft's platform validators
+        /// (blocking diagnostics only; they take seconds per element on form and data entity extensions).
+        /// </summary>
+        StoredElementCheck CheckStored(object element, bool includePlatform);
+
+        /// <summary>Saves an element read with <see cref="ReadStoredCopy"/> and changed by the caller, through the metadata provider.</summary>
+        void SaveStored(object element, ModelSaveInfo saveInfo);
+    }
+
+    /// <summary>What <see cref="IElementHandler.CheckStored"/> found.</summary>
+    public sealed class StoredElementCheck
+    {
+        public static readonly StoredElementCheck None = new StoredElementCheck(new ValidationIssue[0], new string[0], null);
+
+        public StoredElementCheck(IReadOnlyList<ValidationIssue> ruleIssues, IReadOnlyList<string> platformErrors, object checkedCopy)
+        {
+            RuleIssues = ruleIssues ?? new ValidationIssue[0];
+            PlatformErrors = platformErrors ?? new string[0];
+            CheckedCopy = checkedCopy;
+        }
+
+        /// <summary>The handler's own rules (extension and reference rules): a save of the element as it is would be refused.</summary>
+        public IReadOnlyList<ValidationIssue> RuleIssues { get; }
+
+        /// <summary>Blocking diagnostics of Microsoft's platform validators (described for the agent).</summary>
+        public IReadOnlyList<string> PlatformErrors { get; }
+
+        /// <summary>The checked copy, with what the handler's rules fill in (e.g. an assembly reference's identity).</summary>
+        public object CheckedCopy { get; }
     }
 }

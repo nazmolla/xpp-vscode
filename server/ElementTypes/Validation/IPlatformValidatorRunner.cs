@@ -58,6 +58,10 @@ namespace XppVsCode.Server.ElementTypes
             IEnumerable<OverlayEntry> additionalOverlays = null)
             where TAx : class;
 
+        /// <summary>The validators on a stored element against the real provider; blocking diagnostics are its NewErrors.</summary>
+        PlatformValidationResult ValidateStored<TAx>(IMetadataProvider provider, string objectType, string objectName, TAx element)
+            where TAx : class;
+
         /// <summary>A diagnostic for the agent, saying why a warning blocks when <paramref name="blocking"/> is set (see <see cref="IPlatformDiagnosticPolicy"/>).</summary>
         string DescribeDiagnostic(DiagnosticItem diagnostic, bool blocking);
 
