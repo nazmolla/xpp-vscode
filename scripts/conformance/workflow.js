@@ -46,7 +46,10 @@ module.exports = {
                 cls('AutoHandler', `class ${p('AutoHandler')} implements WorkflowElementExecutionEventHandler\n{\n}`, [
                     `public void execute(${elementArgs})\n{\n}`,
                 ]),
-                actionItem('Submit', 'WorkflowSubmitDialog'),
+                cls('SubmitManager', `class ${p('SubmitManager')}\n{\n}`,
+                    ['public static void main(Args _args)\n{\n}']),
+                actionItem('Submit', p('SubmitManager')),
+                actionItem('Resubmit', p('SubmitManager')),
                 actionItem('Cancel', 'WorkflowCancelManager'),
                 actionItem('Approve', 'WorkflowWorkItemActionManager'),
                 actionItem('Reject', 'WorkflowWorkItemActionManager'),

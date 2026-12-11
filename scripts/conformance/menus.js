@@ -107,13 +107,13 @@ module.exports = {
             name: 'a menu item extension with license Project is rejected',
             standard: '0 of 4 standard menu item extensions touch licenses; 0 of 18,423 items use Project',
             calls: [create('AxMenuItemDisplayExtension', `CustTable.${prefix}Ext`, { properties: { MaintainUserLicense: 'Project' } })],
-            check: (results, { xml }) => rejected(results, xml, 'AxMenuItemDisplayExtension', `CustTable.${prefix}Ext`, ['Project']),
+            check: (results, { xml }) => rejected(results, xml, 'AxMenuItemDisplayExtension', `CustTable.${prefix}Ext`, ['MaintainUserLicense']),
         },
         {
-            name: 'a menu item extension changing a license warns',
+            name: 'a menu item extension cannot change a license (not in Microsoft\'s list of modifiable properties)',
             standard: '0 of 4 standard menu item extensions touch licenses',
             calls: [create('AxMenuItemDisplayExtension', `CustTable.${prefix}Lic`, { properties: { ViewUserLicense: 'Universal' } })],
-            check: (results, { xml }) => warns(results, xml, 'AxMenuItemDisplayExtension', `CustTable.${prefix}Lic`, /WARNING:.*license/i),
+            check: (results, { xml }) => rejected(results, xml, 'AxMenuItemDisplayExtension', `CustTable.${prefix}Lic`, ['ViewUserLicense']),
         },
         {
             name: 'a menu item extension with a literal label gets a best-practice warning',

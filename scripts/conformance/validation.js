@@ -261,7 +261,9 @@ module.exports = {
                 fields: [{ name: 'GroupId', extendedDataType: 'XvsDemoGroupId', mandatry: 'Yes' }],
             })],
             check([r], { xml }) {
-                if (!xml('AxTable', `${prefix}Table`)) return `not saved: ${short(r.text)}`;
+                // Reported as a warning (object saved) where a handler only ignores the key, refused where the
+                // handler itself rejects unknown keys (tables): either way the key and the allowed keys are named.
+                if (!r.isError && !xml('AxTable', `${prefix}Table`)) return `not saved: ${short(r.text)}`;
                 if (!/mandatry/.test(r.text)) return `ignored key 'mandatry' not reported: ${short(r.text)}`;
                 if (!/extendedDataType/.test(r.text.slice(r.text.indexOf('mandatry')))) return `allowed keys not listed: ${short(r.text)}`;
             },
