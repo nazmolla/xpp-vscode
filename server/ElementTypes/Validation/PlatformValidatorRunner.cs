@@ -111,14 +111,15 @@ namespace XppVsCode.Server.ElementTypes
             {
                 var baselineDiagnostics = ExecuteValidators(
                     applicable, existingOrNull, objectType, objectName, provider, customization);
-                foreach (var diag in baselineDiagnostics)
+                foreach (var entry in baselineDiagnostics)
                 {
-                    if (PlatformValidationResult.IsErrorSeverity(diag))
+                    var diag = entry.Value;
+                    if (PlatformDiagnosticPolicy.IsBlocking(entry.Key, diag, existingOrNull, provider))
                     {
                         baselineErrors.Add(diag);
                         baselineErrorKeys.Add(DiagnosticSignature(diag));
                     }
-                    else if (PlatformValidationResult.IsWarningSeverity(diag))
+                    else if (PlatformValidationResult.IsWarningSeverity(diag) || PlatformValidationResult.IsErrorSeverity(diag))
                     {
                         baselineWarningKeys.Add(DiagnosticSignature(diag));
                     }
@@ -145,21 +146,23 @@ namespace XppVsCode.Server.ElementTypes
             var newErrors = new List<DiagnosticItem>();
             var newWarnings = new List<DiagnosticItem>();
 
-            foreach (var diag in candidateDiagnostics)
+            // Blocking = errors plus the warnings PlatformDiagnosticPolicy classifies as "the element is broken".
+            foreach (var entry in candidateDiagnostics)
             {
-                if (PlatformValidationResult.IsErrorSeverity(diag))
+                var diag = entry.Value;
+                if (PlatformDiagnosticPolicy.IsBlocking(entry.Key, diag, candidate, overlayProvider))
                 {
                     if (!baselineErrorKeys.Contains(DiagnosticSignature(diag)))
                         newErrors.Add(diag);
                 }
-                else if (PlatformValidationResult.IsWarningSeverity(diag))
+                else if (PlatformValidationResult.IsWarningSeverity(diag) || PlatformValidationResult.IsErrorSeverity(diag))
                 {
                     if (!baselineWarningKeys.Contains(DiagnosticSignature(diag)))
                         newWarnings.Add(diag);
                 }
             }
 
-            return new PlatformValidationResult(candidateDiagnostics, baselineErrors, newErrors, newWarnings);
+            return new PlatformValidationResult(candidateDiagnostics.Select(e => e.Value), baselineErrors, newErrors, newWarnings);
         }
 
         private IReadOnlyList<ValidatorDescriptor> GetApplicableValidators(Type runtimeElementType) =>
@@ -168,7 +171,8 @@ namespace XppVsCode.Server.ElementTypes
                     .Where(v => v.TargetElementType.IsAssignableFrom(elemType) && v.ValidateMethod != null)
                     .ToArray());
 
-        private List<DiagnosticItem> ExecuteValidators<TAx>(
+        /// <summary>Runs the validators, each with its own sink, and returns every diagnostic with the validator that reported it.</summary>
+        private List<KeyValuePair<string, DiagnosticItem>> ExecuteValidators<TAx>(
             IReadOnlyList<ValidatorDescriptor> descriptors,
             TAx element,
             string objectType,
@@ -177,7 +181,8 @@ namespace XppVsCode.Server.ElementTypes
             ModelCustomizationLevel customization)
             where TAx : class
         {
-            var sink = new DiagnosticsHandler();
+            var found = new List<KeyValuePair<string, DiagnosticItem>>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
             var uri = new Uri("dynamics://Metadata/" + Uri.EscapeDataString(objectType) + "/" + Uri.EscapeDataString(objectName));
 
             foreach (var desc in descriptors)
@@ -189,6 +194,7 @@ namespace XppVsCode.Server.ElementTypes
                     continue;
                 }
 
+                var sink = new DiagnosticsHandler();
                 try
                 {
                     object validator = desc.Constructor.Invoke(null);
@@ -209,9 +215,12 @@ namespace XppVsCode.Server.ElementTypes
                     // Individual validator internal exceptions (e.g. missing optional external files on synthetic elements)
                     // must not crash the server; diagnostics emitted prior to throwing are still preserved in sink.
                 }
+                foreach (var d in sink.Diagnostics())
+                    if (d != null && !d.Ignored && seen.Add(((int)d.Severity) + "|" + DiagnosticSignature(d)))
+                        found.Add(new KeyValuePair<string, DiagnosticItem>(desc.ValidatorType.Name, d));
             }
 
-            return sink.Diagnostics().Where(d => d != null && !d.Ignored).ToList();
+            return found;
         }
 
         private void InjectCachedTableExtendedByList(AxFormExtensionValidator targetValidator, IMetadataProvider realOrOverlayProvider)

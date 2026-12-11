@@ -4,6 +4,8 @@
 // Each area module in scripts/conformance/<area>.js exports { prefix, cases }. A case is
 //   { name, standard: '<the standard statistic the rule rests on>', calls: [ { name, arguments } ... ],
 //     check(results, ctx) => string | undefined }   // a message when the case fails
+// or, for cases whose later calls depend on earlier results, { name, standard, async run(call, ctx) => string | undefined }
+// with call(name, arguments) => { text, isError }.
 // The calls run through F&O Studio's MCP server exactly as an agent sends them, on the XvsDemo test configuration
 // (model testcust), with a copy of the XvsDemo project. results[i] = { text, isError } per call; ctx.xml(type, name)
 // reads the saved XML of a testcust object (undefined when missing). Objects must be named with the area's prefix; the
@@ -124,9 +126,14 @@ async function cleanup(server, prefix) {
             if (!keep) await cleanup(server, mod.prefix);
             for (const c of mod.cases) {
                 const results = [];
-                for (const call of c.calls) results.push(await server.call(call.name, call.arguments));
                 let message;
-                try { message = c.check(results, { xml, prefix: mod.prefix }); } catch (err) { message = `check threw: ${err.message}`; }
+                if (c.run) {
+                    // A case may drive the calls itself: run(call, ctx) => message | undefined, call(name, args) => { text, isError }.
+                    try { message = await c.run((name, a) => server.call(name, a), { xml, prefix: mod.prefix }); } catch (err) { message = `run threw: ${err.message}`; }
+                } else {
+                    for (const call of c.calls) results.push(await server.call(call.name, call.arguments));
+                    try { message = c.check(results, { xml, prefix: mod.prefix }); } catch (err) { message = `check threw: ${err.message}`; }
+                }
                 if (message) {
                     failed++;
                     console.log(`FAIL ${area}: ${c.name}\n     ${message}\n     standard: ${c.standard ?? '-'}`);

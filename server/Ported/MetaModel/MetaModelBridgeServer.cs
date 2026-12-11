@@ -686,6 +686,7 @@ namespace XppVsCode.Server.MetaModel
                 ParseDataSources(body));
             req.Controls = ParseFormControls(body, "controls");
             req.Parts = ParseFormParts(body);
+            req.RunPlatformValidators = true;
             var result = _objects.ValidateObject(req);
             BridgeLog("HandleValidateObject DONE type=" + objectType + " name=" + objectName + " valid=" + result?.Valid);
             return SerializeValidateResult(result);

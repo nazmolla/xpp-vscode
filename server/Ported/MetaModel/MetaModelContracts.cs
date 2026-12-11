@@ -477,6 +477,9 @@ namespace XppVsCode.Server.MetaModel
         public List<QueryDataSourceDto> DataSources { get; set; }
         public List<FormControlDto> Controls { get; set; }
         public List<FormPartRefDto> Parts { get; set; }
+        // xpp_validate_object: also re-run Microsoft's platform validators on the saved element (the post-save check
+        // after create/update does not: those already ran before the save).
+        public bool RunPlatformValidators { get; set; }
     }
 
     public sealed class ValidateObjectResult
@@ -489,6 +492,9 @@ namespace XppVsCode.Server.MetaModel
         public string ModelName { get; set; }
         public string Message { get; set; }
         public List<string> Mismatches { get; set; } = new List<string>();
+        // Platform validator results that mean the element is broken / advisory ones (RunPlatformValidators only).
+        public List<string> PlatformErrors { get; set; } = new List<string>();
+        public List<string> PlatformWarnings { get; set; } = new List<string>();
     }
 
     public sealed class ObjectTypeSchemaResult

@@ -192,11 +192,24 @@ namespace XppVsCode.Server.MetaModel
                     ? readResult.Fields.Where(x => x.Name != null)
                         .ToDictionary(x => x.Name, x => x, StringComparer.OrdinalIgnoreCase)
                     : new Dictionary<string, FieldDto>(StringComparer.OrdinalIgnoreCase);
+                Dictionary<string, object> liveFields = null;
 
                 foreach (var f in req.Fields)
                 {
                     if (!actualFieldMap.TryGetValue(f.Name ?? "", out var actual))
                     {
+                        // Views, data entities and their extensions map fields to data source fields: the read result has no
+                        // table-style field list, so look at the element's own Fields collection.
+                        if (liveFields == null)
+                            liveFields = NamedChildren(ReadViaMetadataProvider(req.ObjectType, req.ObjectName, out _), "Fields");
+                        if (liveFields.TryGetValue(f.Name ?? "", out object liveField))
+                        {
+                            string liveLabel = liveField.GetType().GetProperty("Label")?.GetValue(liveField) as string;
+                            if (!string.IsNullOrEmpty(f.Label) && liveLabel != null
+                                && !string.Equals(f.Label, liveLabel, StringComparison.OrdinalIgnoreCase))
+                                mismatches.Add("Field '" + f.Name + "'.Label: expected '" + f.Label + "', actual '" + liveLabel + "'");
+                            continue;
+                        }
                         mismatches.Add("Field '" + f.Name + "': expected to exist, not found");
                         continue;
                     }
@@ -360,7 +373,7 @@ namespace XppVsCode.Server.MetaModel
 
             if (req.DataSources != null)
             {
-                ValidateDataSources(req.DataSources, readResult.DataSources, "", mismatches);
+                ValidateDataSources(req.ObjectType, req.ObjectName, req.DataSources, readResult.DataSources, mismatches);
             }
 
             if (req.Controls != null)
@@ -409,7 +422,9 @@ namespace XppVsCode.Server.MetaModel
             }
 
             result.Mismatches = mismatches;
-            result.Valid = (result.InProject || !membershipApplies) && mismatches.Count == 0;
+            if (req.RunPlatformValidators)
+                RunPlatformValidators(req.ObjectType, req.ObjectName, result.PlatformErrors, result.PlatformWarnings);
+            result.Valid = (result.InProject || !membershipApplies) && mismatches.Count == 0 && result.PlatformErrors.Count == 0;
             string projectNote = routedWorkspaceProject != null
                 ? " Object is in workspace project " + routedWorkspaceProject.Caption + " (model " + objectModel + ")."
                 : !hasProject
@@ -418,14 +433,25 @@ namespace XppVsCode.Server.MetaModel
                         ? " Project membership not checked: the object belongs to model " + objectModel + ", and project "
                           + activeProjectNode.Caption + " holds objects of model " + projectModel + " only."
                         : (result.InProject ? " Object is in project " + activeProjectNode.Caption + "." : "");
+            string platformNote = "";
+            if (result.PlatformErrors.Count > 0)
+                platformNote += "\nPlatform validation errors (the element does not work until they are fixed):\n  - " + string.Join("\n  - ", result.PlatformErrors);
+            if (result.PlatformWarnings.Count > 0)
+                platformNote += "\nPlatform validation warnings:\n  - " + string.Join("\n  - ", result.PlatformWarnings);
             if (result.Valid)
             {
-                result.Message = "Validation passed. All specified metadata is present." + projectNote;
+                result.Message = "Validation passed. All specified metadata is present." + projectNote
+                    + (req.RunPlatformValidators ? " Platform validators: no errors." : "") + platformNote;
+            }
+            else if (mismatches.Count == 0 && result.PlatformErrors.Count > 0)
+            {
+                result.Message = "Validation failed (" + result.PlatformErrors.Count + " platform error(s), InProject=" + result.InProject + ")."
+                    + platformNote;
             }
             else if (!result.InProject && mismatches.Count == 0)
             {
                 result.Message = "Object metadata is correct but it is NOT in the active project " + activeProjectNode.Caption
-                    + ". Add it with xpp_add_to_project.";
+                    + ". Add it with xpp_add_to_project." + platformNote;
             }
             else
             {
@@ -435,7 +461,7 @@ namespace XppVsCode.Server.MetaModel
                 {
                     msgBuilder.Append("\n  - " + m);
                 }
-                result.Message = msgBuilder.ToString();
+                result.Message = msgBuilder.ToString() + platformNote;
             }
 
             return result;
@@ -552,58 +578,6 @@ namespace XppVsCode.Server.MetaModel
                 return list.ToArray();
             }
             return null;
-        }
-
-        private static void ValidateDataSources(List<QueryDataSourceDto> expected, List<QueryDataSourceDto> actual, string prefix, List<string> mismatches)
-        {
-            if (expected == null || expected.Count == 0) return;
-
-            var actualMap = actual != null
-                ? actual.Where(x => x.Name != null)
-                    .ToDictionary(x => x.Name, x => x, StringComparer.OrdinalIgnoreCase)
-                : new Dictionary<string, QueryDataSourceDto>(StringComparer.OrdinalIgnoreCase);
-
-            foreach (var ds in expected)
-            {
-                string dsPath = string.IsNullOrEmpty(prefix)
-                    ? "DataSource '" + ds.Name + "'"
-                    : prefix + ".DataSource '" + ds.Name + "'";
-
-                if (!actualMap.TryGetValue(ds.Name ?? "", out var act))
-                {
-                    mismatches.Add(dsPath + ": expected to exist, not found");
-                    continue;
-                }
-                if (!string.IsNullOrEmpty(ds.Table) &&
-                    !string.Equals(ds.Table, act.Table, StringComparison.OrdinalIgnoreCase))
-                    mismatches.Add(dsPath + ".Table: expected '" + ds.Table + "', actual '" + (act.Table ?? "") + "'");
-                if (!string.IsNullOrEmpty(ds.JoinMode) &&
-                    !string.Equals(ds.JoinMode, act.JoinMode, StringComparison.OrdinalIgnoreCase))
-                    mismatches.Add(dsPath + ".JoinMode: expected '" + ds.JoinMode + "', actual '" + (act.JoinMode ?? "") + "'");
-                if (!string.IsNullOrEmpty(ds.LinkType) &&
-                    !string.Equals(ds.LinkType, act.LinkType, StringComparison.OrdinalIgnoreCase))
-                    mismatches.Add(dsPath + ".LinkType: expected '" + ds.LinkType + "', actual '" + (act.LinkType ?? "") + "'");
-                if (ds.DynamicFields.HasValue && ds.DynamicFields != act.DynamicFields)
-                    mismatches.Add(dsPath + ".DynamicFields: expected " + ds.DynamicFields + ", actual " + act.DynamicFields);
-                if (ds.Relations.HasValue && ds.Relations != act.Relations)
-                    mismatches.Add(dsPath + ".Relations: expected " + ds.Relations + ", actual " + act.Relations);
-                if (ds.FirstOnly.HasValue && ds.FirstOnly != act.FirstOnly)
-                    mismatches.Add(dsPath + ".FirstOnly: expected " + ds.FirstOnly + ", actual " + act.FirstOnly);
-                if (ds.Ranges != null && ds.Ranges.Count > 0)
-                {
-                    var actualRanges = act.Ranges ?? new List<QueryRangeDto>();
-                    foreach (var r in ds.Ranges)
-                    {
-                        bool found = actualRanges.Any(ar =>
-                            string.Equals(ar.Field, r.Field, StringComparison.OrdinalIgnoreCase) &&
-                            string.Equals(ar.Value, r.Value, StringComparison.OrdinalIgnoreCase));
-                        if (!found)
-                            mismatches.Add(dsPath + ".Range: expected Field='" + (r.Field ?? "") + "' Value='" + (r.Value ?? "") + "', not found");
-                    }
-                }
-                if (ds.ChildDataSources != null && ds.ChildDataSources.Count > 0)
-                    ValidateDataSources(ds.ChildDataSources, act.ChildDataSources, dsPath, mismatches);
-            }
         }
     }
 }

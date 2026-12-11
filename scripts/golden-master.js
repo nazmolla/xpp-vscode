@@ -176,6 +176,14 @@ const steps = [
     b('set_report_dataset_query', { objectType: 'AxReport', objectName: 'XvsGmBlank', dataSet: 'DataSet1', dataSourceType: 'EnumProvider', source: 'NoYes' }),
     b('get_element_tree', { objectType: 'AxReport', objectName: 'XvsGmBlank' }),
     b('delete_object', { objectType: 'AxReport', objectName: 'XvsGmBlank' }),
+
+    // Validation: a platform warning that means the element is broken blocks the save; an item key the handler does not
+    // read is reported; xpp_validate_object re-runs the platform validators.
+    t('xpp_create_object', { objectType: 'AxWorkflowDueDateCalculationProvider', objectName: 'XvsGmDueDate', modelName: M, properties: { Label: '@XvsDemoLabels:Group' } }),
+    t('xpp_create_object', { objectType: 'AxTable', objectName: 'XvsGmKeys', modelName: M, properties: { Label: '@XvsDemoLabels:Group' },
+        fields: [{ name: 'GroupId', extendedDataType: 'XvsDemoGroupId', mandatry: 'Yes' }] }),
+    t('xpp_validate_object', { objectType: 'AxTable', objectName: 'XvsGmKeys' }),
+    t('xpp_delete_object', { objectType: 'AxTable', objectName: 'XvsGmKeys' }),
 ];
 
 const args = ['--config', config, '--project', project];

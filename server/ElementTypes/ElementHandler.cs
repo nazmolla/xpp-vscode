@@ -119,27 +119,32 @@ namespace XppVsCode.Server.ElementTypes
             var reportLines = new List<string>();
             string applyError = ApplyInputToCandidate(candidate, input, isCreate: true, reportLines);
             if (applyError != null)
-                return Fail(applyError + " Nothing was saved.");
+                return FailWithIgnoredKeys(applyError + " Nothing was saved.", input, isCreate: true);
 
             if (_extensionRules != null)
             {
                 var extIssues = _extensionRules.ValidateExtension(candidate, provider);
                 if (extIssues != null && extIssues.Count > 0)
-                    return Fail(string.Join("; ", extIssues.Select(i => i.Format())) + " Nothing was saved.");
+                    return FailWithIgnoredKeys(string.Join("; ", extIssues.Select(i => i.Format())) + " Nothing was saved.", input, isCreate: true);
             }
 
             var refIssues = ValidateReferences(candidate, provider, isCreate: true);
             if (refIssues != null && refIssues.Count > 0)
-                return Fail(string.Join("; ", refIssues.Select(i => i.Format())) + " Nothing was saved.");
+                return FailWithIgnoredKeys(string.Join("; ", refIssues.Select(i => i.Format())) + " Nothing was saved.", input, isCreate: true);
 
             var extraOverlays = GetAdditionalValidationOverlays(candidate, provider, input, isCreate: true);
             var validation = _validatorRunner.ValidateCandidate(
                 provider, ObjectType, input.ObjectName, candidate, existingOrNull: null, targetModel: input.TargetModel, additionalOverlays: extraOverlays);
             if (!validation.IsValid)
-                return Fail("Platform validation failed: " + string.Join("; ", validation.NewErrors.Select(FormatDiagnostic)) + " Nothing was saved.");
+                return FailWithIgnoredKeys("Platform validation failed: " + string.Join("; ", validation.NewErrors.Select(FormatBlocking)) + " Nothing was saved.", input, isCreate: true);
+
+            if (InputKeyUsage.IgnoredKeysAreErrors && IgnoredKeysReport(input, isCreate: true) is string unknownKeys)
+                return Fail(unknownKeys + " Nothing was saved.");
 
             subProvider.Create(candidate, input.SaveInfo);
             OnAfterCommit(candidate, provider, input, isCreate: true, reportLines);
+            if (!InputKeyUsage.IgnoredKeysAreErrors && IgnoredKeysReport(input, isCreate: true) is string ignoredKeys)
+                reportLines.Add(ignoredKeys);
 
             string message = "Created " + ObjectType + " '" + input.ObjectName + "'.";
             if (reportLines.Count > 0)
@@ -181,27 +186,32 @@ namespace XppVsCode.Server.ElementTypes
             var reportLines = new List<string>();
             string applyError = ApplyInputToCandidate(candidate, input, isCreate: false, reportLines);
             if (applyError != null)
-                return Fail(applyError + " Nothing was saved.");
+                return FailWithIgnoredKeys(applyError + " Nothing was saved.", input, isCreate: false);
 
             if (_extensionRules != null)
             {
                 var extIssues = _extensionRules.ValidateExtension(candidate, provider);
                 if (extIssues != null && extIssues.Count > 0)
-                    return Fail(string.Join("; ", extIssues.Select(i => i.Format())) + " Nothing was saved.");
+                    return FailWithIgnoredKeys(string.Join("; ", extIssues.Select(i => i.Format())) + " Nothing was saved.", input, isCreate: false);
             }
 
             var refIssues = ValidateReferences(candidate, provider, isCreate: false);
             if (refIssues != null && refIssues.Count > 0)
-                return Fail(string.Join("; ", refIssues.Select(i => i.Format())) + " Nothing was saved.");
+                return FailWithIgnoredKeys(string.Join("; ", refIssues.Select(i => i.Format())) + " Nothing was saved.", input, isCreate: false);
 
             var extraOverlays = GetAdditionalValidationOverlays(candidate, provider, input, isCreate: false);
             var validation = _validatorRunner.ValidateCandidate(
                 provider, ObjectType, input.ObjectName, candidate, existingOrNull: existing, targetModel: input.TargetModel, additionalOverlays: extraOverlays);
             if (!validation.IsValid)
-                return Fail("Platform validation failed: " + string.Join("; ", validation.NewErrors.Select(FormatDiagnostic)) + " Nothing was saved.");
+                return FailWithIgnoredKeys("Platform validation failed: " + string.Join("; ", validation.NewErrors.Select(FormatBlocking)) + " Nothing was saved.", input, isCreate: false);
+
+            if (InputKeyUsage.IgnoredKeysAreErrors && IgnoredKeysReport(input, isCreate: false) is string unknownKeys)
+                return Fail(unknownKeys + " Nothing was saved.");
 
             subProvider.Update(candidate, input.SaveInfo);
             OnAfterCommit(candidate, provider, input, isCreate: false, reportLines);
+            if (!InputKeyUsage.IgnoredKeysAreErrors && IgnoredKeysReport(input, isCreate: false) is string ignoredKeys)
+                reportLines.Add(ignoredKeys);
 
             string message = "Updated " + ObjectType + " '" + input.ObjectName + "'.";
             if (reportLines.Count > 0)
@@ -769,10 +779,20 @@ namespace XppVsCode.Server.ElementTypes
             return new ReadOnlyCollection<string>(set.OrderBy(k => k, StringComparer.Ordinal).ToList());
         }
 
-        private static string FormatDiagnostic(DiagnosticItem d) =>
-            (string.IsNullOrEmpty(d.Moniker) ? "" : "[" + d.Moniker + "] ")
-            + (string.IsNullOrEmpty(d.Path) ? "" : d.Path + ": ")
-            + d.Message;
+        private static string FormatDiagnostic(DiagnosticItem d) => PlatformDiagnosticPolicy.Describe(d, blocking: false);
+
+        /// <summary>The report of request keys this handler ignored, or null when it read them all.</summary>
+        private static string IgnoredKeysReport(ElementWriteInput input, bool isCreate)
+        {
+            string report = InputKeyUsage.Report(InputKeyUsage.FindIgnored(input.ParsedRequest, isCreate));
+            return report.Length == 0 ? null : report;
+        }
+
+        /// <summary>A failure, with the ignored keys appended: a misspelled key often explains why the request failed.</summary>
+        private static MetaModelResult FailWithIgnoredKeys(string message, ElementWriteInput input, bool isCreate) =>
+            Fail(IgnoredKeysReport(input, isCreate) is string keys ? message + "\n" + keys : message);
+
+        private static string FormatBlocking(DiagnosticItem d) => PlatformDiagnosticPolicy.Describe(d, blocking: true);
 
         private static MetaModelResult Fail(string message) =>
             new MetaModelResult { Success = false, Message = message };
