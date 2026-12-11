@@ -1549,11 +1549,20 @@ Instead, specify objects semantically. The tooling will create the correct metad
   key field), as CustAccount -> CustTable.AccountNum or SalesId -> SalesTable.SalesId. Never add a table
   reference to a table where the EDT is only part of a key, or only a non-key field.
   RecId foreign keys: an EDT extending RefRecId references the table's RecId (e.g. HcmPositionRecId ->
-  HcmPosition.RecId). The UI then shows the related table's ReplacementKey fields instead of the number,
-  so that table needs a ReplacementKey (a unique index on its natural key); the form control is a
-  ReferenceGroup. Some EDTs go further: HcmWorkerRecId resolves its display value from another table
-  (the worker's person/name) and has its own lookup classes. For those, reuse the standard EDT (read it
-  and its table first) instead of recreating the pattern.
+  HcmPosition.RecId). The UI shows the related table's replacement key / AutoIdentification field group
+  instead of the number, so that table needs ReplacementKey set to a unique AlternateKey index on its
+  natural key, plus a matching AutoIdentification field group (HcmPosition: index PositionIdx on PositionId,
+  AutoIdentification = PositionId). On forms the field is a ReferenceGroup control.
+  Advanced pattern (build one like it only when a user-facing name lives in another table), as
+  HcmWorkerRecId does:
+    - EDT: Extends RefRecId, ReferenceTable HcmWorker, FormHelp = a custom lookup form (HcmWorkerLookup,
+      with a class and query of the same name), optionally PresenceClass/PresenceMethod.
+    - Referenced table HcmWorker: ReplacementKey HcmWorker_AK2 (PersonnelNumber, Person); AutoIdentification
+      = Person, which is itself a RecId foreign key (DirPartyRecId) to DirPerson.
+    - DirPerson extends DirPartyTable, whose AutoIdentification is Name (replacement key PartyNumberIdx), so
+      the displayed value resolves through the chain to the person's name.
+  Read the standard objects (xpp_read_object on the EDT, its table and the next table) before building
+  one, and reuse a standard EDT when it already fits.
 
 --- Table Relation ---
   Properties: Name, RelatedTable, Cardinality (ZeroMore default, OneMore, ZeroOne, ExactlyOne),
