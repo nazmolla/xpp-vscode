@@ -771,7 +771,7 @@ namespace XppVsCode.Server.Tests
                 ["TableGroup"] = "__NotATableGroup__"
             });
             Assert.False(badTableExtModProps.IsValid);
-            Assert.Contains("Main", badTableExtModProps.FormatSummary(), StringComparison.Ordinal);
+            Assert.Contains("TableGroup", badTableExtModProps.FormatSummary(), StringComparison.Ordinal);
         }
 
         [Fact]
@@ -1693,6 +1693,10 @@ namespace XppVsCode.Server.Tests
                 new XppVsCode.Server.MetaModel.MetaModelResult { Success = true };
             public XppVsCode.Server.MetaModel.ReadObjectResult Read(string objectName) =>
                 new XppVsCode.Server.MetaModel.ReadObjectResult { Success = true, ObjectType = ObjectType, ObjectName = objectName };
+            public IReadOnlyList<string> NamesInModel(string modelName) => EmptyKeys;
+            public object ReadStoredCopy(string objectName) => null;
+            public StoredElementCheck CheckStored(object element, bool includePlatform) => throw new NotSupportedException();
+            public void SaveStored(object element, ModelSaveInfo saveInfo) => throw new NotSupportedException();
         }
 
         /// <summary>

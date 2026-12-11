@@ -1541,7 +1541,7 @@ namespace XppVsCode.Server.Tests
             Assert.NotNull(invalidSec);
             Assert.Contains("privileges apply only to AxSecurityDuty", invalidSec);
             Assert.Contains("MenuItemDisplay 'NoSuchMenuItem' not found", invalidSec);
-            Assert.Contains("unknown grant 'BogusGrant'", invalidSec);
+            Assert.Contains("Unknown grant 'BogusGrant'", invalidSec);
         }
 
         [Fact]

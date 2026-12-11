@@ -529,7 +529,7 @@ namespace XppVsCode.Server.Tests
             "duplicate_element_node", "move_element_node", "drop_on_node", "drop_on_property", "set_element_method", "replace_references",
             "set_report_design", "create_precision_design", "add_report_data_region", "set_report_dataset_query", "apply_form_pattern",
         };
-        internal static readonly string[] CreateActions = { "create_object", "duplicate_object", "add_reference", "remove_reference" };
+        internal static readonly string[] CreateActions = { "create_object", "duplicate_object", "add_reference", "remove_reference", "fix_conformance" };
 
         private const string Body = "{\"objectType\":\"AxClass\",\"objectName\":\"Mine\",\"modelName\":\"testcust\",\"name\":\"testcust\",\"id\":\"1\"}";
 
@@ -586,7 +586,7 @@ namespace XppVsCode.Server.Tests
                 if (session.Calls.SequenceEqual(new[] { "scope", "checkpoint" })) scoped.Add(action);
                 else Assert.Empty(session.Calls);
             }
-            Assert.Equal(EditActions.Concat(new[] { "create_object", "add_reference", "remove_reference" }).OrderBy(a => a), scoped.OrderBy(a => a));
+            Assert.Equal(EditActions.Concat(new[] { "create_object", "add_reference", "remove_reference", "fix_conformance" }).OrderBy(a => a), scoped.OrderBy(a => a));
         }
 
         [Fact]
@@ -663,7 +663,7 @@ namespace XppVsCode.Server.Tests
         {
             var all = CreateWithXRef().Actions.All;
             Assert.Equal(BridgeDispatchTests.EditActions.OrderBy(a => a), all.Where(a => a.Write == WriteKind.Edit).Select(a => a.Name).OrderBy(a => a));
-            Assert.Equal(new[] { "add_reference", "create_object", "remove_reference" }, all.Where(a => a.Write == WriteKind.Create).Select(a => a.Name).OrderBy(a => a, StringComparer.Ordinal));
+            Assert.Equal(new[] { "add_reference", "create_object", "fix_conformance", "remove_reference" }, all.Where(a => a.Write == WriteKind.Create).Select(a => a.Name).OrderBy(a => a, StringComparer.Ordinal));
             Assert.Equal(new[] { "duplicate_object" }, all.Where(a => a.Write == WriteKind.Copy).Select(a => a.Name));
         }
 
@@ -751,7 +751,7 @@ namespace XppVsCode.Server.Tests
             "xpp_get_model_info", "xpp_list_models", "xpp_read_label", "xpp_create_label", "xpp_add_to_project", "xpp_list_project_items",
             "xpp_get_environment", "xpp_search_docs", "xpp_validate_object", "xpp_get_form_layout", "xpp_apply_form_pattern", "xpp_delete_object", "xpp_remove_from_project",
             "xpp_select_project", "xpp_build", "xpp_package", "xpp_diff_changes", "xpp_check_best_practice", "xpp_find_deprecations",
-            "xpp_analyze_trace", "xpp_analyze_performance", "xpp_get_object_type_schema",
+            "xpp_analyze_trace", "xpp_analyze_performance", "xpp_check_conformance", "xpp_get_object_type_schema",
             "xpp_get_report_design", "xpp_set_report_design", "xpp_render_report", "xpp_measure_image", "xpp_compare_layout",
             "xpp_describe_data_model", "xpp_generate_data_dictionary", "xpp_plan_fabric_link", "xpp_assess_bi_migration", "xpp_generate_semantic_model", "xpp_draft_bi_security",
         };
