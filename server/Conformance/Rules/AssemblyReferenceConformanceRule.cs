@@ -35,10 +35,10 @@ namespace XppVsCode.Server.Conformance.Rules
             bool invented = Norm(reference.Version) == "1.0.0.0" && Norm(reference.PublicKeyToken) == "" && !sameVersion;
             if (sameToken && !invented) return;
 
-            findings.Add(new ConformanceFinding(Identity, ConformanceSeverity.Error, sameToken ? "Version" : "PublicKeyToken",
+            findings.Add(new ConformanceFinding(Identity, ConformanceSeverity.Warning, sameToken ? "Version" : "PublicKeyToken",
                 "Reference '" + reference.Name + "' names " + (reference.AssemblyDisplayName ?? reference.AssemblyName) + ", but the assembly the compiler loads is "
-                + actual.AssemblyDisplayName + ": the build looks for an assembly that does not exist.",
-                "standard references carry the assembly's own PublicKeyToken (361 of 427, the rest unsigned); their Version may be older than the installed file",
+                + actual.AssemblyDisplayName + ": the reference does not describe the assembly it uses.",
+                "most standard references carry the assembly's own PublicKeyToken (361 of 427); about 1 in 6 keep an older or unsigned identity and still build, because the compiler loads the assembly by name",
                 "Safe: take Version, PublicKeyToken and AssemblyDisplayName from the assembly (" + actual.AssemblyDisplayName + ").",
                 () =>
                 {

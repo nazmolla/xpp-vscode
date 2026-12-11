@@ -43,7 +43,7 @@ const expected = [
     ['Sub', 'event-subscription-binding', 'error', false],
     ['Group', 'service-group-autodeploy', 'warning', false],
     ['Approval', 'workflow-outcome-menu-item', 'error', true],
-    ['Ref', 'reference-identity', 'error', true],
+    ['Ref', 'reference-identity', 'warning', true],
 ];
 
 module.exports = {
