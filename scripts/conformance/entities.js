@@ -68,6 +68,28 @@ module.exports = {
             },
         },
         {
+            name: 'an entity accepts its own read output back (keys, fields, data sources)',
+            standard: 'read output is documented as "use in ... parameter"',
+            calls: [{
+                name: 'xpp_update_object',
+                arguments: {
+                    objectType: 'AxDataEntityView', objectName: entity,
+                    dataSources: [{ name: 'CustGroup', table: 'CustGroup', dynamicFields: true, firstOnly: false }],
+                    entityFields: [
+                        { name: 'CustomerGroupId', dataSource: 'CustGroup', dataField: 'CustGroup' },
+                        { name: 'Description', dataSource: 'CustGroup', dataField: 'Name', mandatory: false, properties: { AllowEdit: 'Yes' } },
+                    ],
+                    keys: [{ name: 'EntityKey', fields: ['CustomerGroupId'] }],
+                },
+            }],
+            check([r], { xml }) {
+                if (!/^Updated AxDataEntityView/m.test(r.text) || /Nothing was saved/.test(r.text)) return r.text.slice(0, 600);
+                const x = xml('AxDataEntityView', entity) ?? '';
+                if (!/<Name>Description<\/Name>((?!<\/AxDataEntityViewField>)[\s\S])*<Mandatory>No<\/Mandatory>/.test(x)) return 'Description not saved with Mandatory No';
+                return undefined;
+            },
+        },
+        {
             name: 'duplicate PublicEntityName/PublicCollectionName is refused (D2)',
             standard: '4,766 standard public entities, 0 share a PublicEntityName or PublicCollectionName',
             calls: [{
@@ -220,6 +242,26 @@ module.exports = {
             check([r]) {
                 if (r.isError) return r.text.slice(0, 300);
                 if (!/"joinMode":"InnerJoin"/.test(r.text) || !/"relations":true/.test(r.text)) return `join not in read output: ${r.text.slice(0, 1500)}`;
+                return undefined;
+            },
+        },
+        {
+            name: 'a query accepts its own read output back',
+            standard: 'read output is documented as "use in ... parameter"',
+            calls: [{
+                name: 'xpp_update_object',
+                arguments: {
+                    objectType: 'AxQuery', objectName: `${prefix}QueryOk`,
+                    dataSources: [{
+                        name: 'CustGroup', table: 'CustGroup', dynamicFields: true, firstOnly: false,
+                        dataSources: [{ name: 'CustTable', table: 'CustTable', parentDataSource: 'CustGroup', joinMode: 'InnerJoin', dynamicFields: true, relations: true, firstOnly: false }],
+                    }],
+                },
+            }],
+            check([r], { xml }) {
+                if (!/^Updated AxQuery/m.test(r.text) || /Nothing was saved/.test(r.text)) return r.text.slice(0, 600);
+                const x = xml('AxQuery', `${prefix}QueryOk`) ?? '';
+                if ((x.match(/<Name>CustTable<\/Name>/g) || []).length !== 1 || !/<UseRelations>Yes<\/UseRelations>/.test(x)) return 'join changed by resending the read output';
                 return undefined;
             },
         },

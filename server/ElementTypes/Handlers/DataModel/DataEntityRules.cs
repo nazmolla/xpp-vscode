@@ -70,17 +70,69 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 if (_entityNames != null) return;
                 var entities = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 var collections = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                foreach (string key in provider.DataEntityViews.GetPrimaryKeys())
+                if (!ScanEntityFiles(provider, entities, collections))
                 {
-                    AxDataEntityView e;
-                    try { e = provider.DataEntityViews.Read(key); } catch { continue; }
-                    if (e == null) continue;
-                    if (!string.IsNullOrWhiteSpace(e.PublicEntityName)) entities[e.PublicEntityName.Trim()] = e.Name;
-                    if (!string.IsNullOrWhiteSpace(e.PublicCollectionName)) collections[e.PublicCollectionName.Trim()] = e.Name;
+                    foreach (string key in provider.DataEntityViews.GetPrimaryKeys())
+                    {
+                        AxDataEntityView e;
+                        try { e = provider.DataEntityViews.Read(key); } catch { continue; }
+                        if (e == null) continue;
+                        if (!string.IsNullOrWhiteSpace(e.PublicEntityName)) entities[e.PublicEntityName.Trim()] = e.Name;
+                        if (!string.IsNullOrWhiteSpace(e.PublicCollectionName)) collections[e.PublicCollectionName.Trim()] = e.Name;
+                    }
                 }
                 _entityNames = entities;
                 _collectionNames = collections;
             }
+        }
+
+        // Reading ~6,000 entities through the provider takes about a minute; their files' root properties take seconds.
+        // Only candidates come from the files: a hit is confirmed through the metadata API (FindPublicNameOwner).
+        private static bool ScanEntityFiles(IMetadataProvider provider, Dictionary<string, string> entities, Dictionary<string, string> collections)
+        {
+            if (!(provider.ModelManifest is Microsoft.Dynamics.AX.Metadata.Storage.DiskProviders.IDiskModelManifestProvider disk)) return false;
+            try
+            {
+                var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var model in provider.ModelManifest.ListModelInfos())
+                {
+                    string folder = disk.GetFolderForModel(model);
+                    if (!string.IsNullOrEmpty(folder)) folders.Add(System.IO.Path.Combine(folder, "AxDataEntityView"));
+                }
+                foreach (string dir in folders.Where(System.IO.Directory.Exists))
+                {
+                    foreach (string file in System.IO.Directory.EnumerateFiles(dir, "*.xml"))
+                    {
+                        string entity = System.IO.Path.GetFileNameWithoutExtension(file), publicName = null, collection = null;
+                        foreach (string line in System.IO.File.ReadLines(file))
+                        {
+                            if (line.StartsWith("\t<DeleteActions", StringComparison.Ordinal) || line.StartsWith("\t<FieldGroups", StringComparison.Ordinal)
+                                || line.StartsWith("\t<Fields", StringComparison.Ordinal)) break;
+                            publicName = publicName ?? ElementText(line, "PublicEntityName");
+                            collection = collection ?? ElementText(line, "PublicCollectionName");
+                            if (publicName != null && collection != null) break;
+                        }
+                        if (!string.IsNullOrWhiteSpace(publicName)) entities[publicName.Trim()] = entity;
+                        if (!string.IsNullOrWhiteSpace(collection)) collections[collection.Trim()] = entity;
+                    }
+                }
+                return true;
+            }
+            catch (Exception)
+            {
+                entities.Clear();
+                collections.Clear();
+                return false;
+            }
+        }
+
+        private static string ElementText(string line, string element)
+        {
+            string open = "<" + element + ">";
+            int a = line.IndexOf(open, StringComparison.Ordinal);
+            if (a < 0) return null;
+            int b = line.IndexOf("</" + element + ">", a, StringComparison.Ordinal);
+            return b < 0 ? null : System.Net.WebUtility.HtmlDecode(line.Substring(a + open.Length, b - a - open.Length));
         }
 
         // ── A data-source field mapped twice ──
