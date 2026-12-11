@@ -29,13 +29,16 @@ namespace XppVsCode.Server.Conformance.Rules
 
             bool sameVersion = string.Equals(Norm(reference.Version), Norm(actual.Version), StringComparison.OrdinalIgnoreCase);
             bool sameToken = string.Equals(Norm(reference.PublicKeyToken), Norm(actual.PublicKeyToken), StringComparison.OrdinalIgnoreCase);
-            bool sameDisplay = string.Equals(Compact(reference.AssemblyDisplayName), Compact(actual.AssemblyDisplayName), StringComparison.OrdinalIgnoreCase);
-            if (sameVersion && sameToken && sameDisplay) return;
+            // A lower Version than the installed assembly is normal (standard references keep the version they were built
+            // against: Azure.Core 1.25 vs 1.45, application assemblies 7.0 vs 10.0). What breaks the load is another public key
+            // token, and the identity older tools invented (1.0.0.0 without a token) for a signed or differently versioned file.
+            bool invented = Norm(reference.Version) == "1.0.0.0" && Norm(reference.PublicKeyToken) == "" && !sameVersion;
+            if (sameToken && !invented) return;
 
-            findings.Add(new ConformanceFinding(Identity, ConformanceSeverity.Error, sameVersion ? (sameToken ? "AssemblyDisplayName" : "PublicKeyToken") : "Version",
+            findings.Add(new ConformanceFinding(Identity, ConformanceSeverity.Error, sameToken ? "Version" : "PublicKeyToken",
                 "Reference '" + reference.Name + "' names " + (reference.AssemblyDisplayName ?? reference.AssemblyName) + ", but the assembly the compiler loads is "
                 + actual.AssemblyDisplayName + ": the build looks for an assembly that does not exist.",
-                "standard references carry the assembly's own Version (421 of 427) and PublicKeyToken (361 of 427)",
+                "standard references carry the assembly's own PublicKeyToken (361 of 427, the rest unsigned); their Version may be older than the installed file",
                 "Safe: take Version, PublicKeyToken and AssemblyDisplayName from the assembly (" + actual.AssemblyDisplayName + ").",
                 () =>
                 {
@@ -48,7 +51,5 @@ namespace XppVsCode.Server.Conformance.Rules
 
         private static string Norm(string value) =>
             string.IsNullOrWhiteSpace(value) || string.Equals(value.Trim(), "null", StringComparison.OrdinalIgnoreCase) ? "" : value.Trim();
-
-        private static string Compact(string value) => new string((value ?? "").Where(c => !char.IsWhiteSpace(c)).ToArray());
     }
 }

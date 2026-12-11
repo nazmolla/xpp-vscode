@@ -92,7 +92,7 @@ namespace XppVsCode.Server.Conformance.Rules
                     "The " + what + " grants " + _grants.GrantToString(grant) + " without Correct: standard full control is Read,Update,Create,Correct,Delete.",
                     "0 of 30,285 standard entry points and 0 of 11,719 data entity permissions grant Read,Update,Create,Delete without Correct",
                     "Safe: add Correct (the full control grant).",
-                    () => { grant.Correct = AccessGrantPermission.Allow; return path + " = " + _grants.GrantToString(grant); }));
+                    () => { var changed = grant; changed.Correct = AccessGrantPermission.Allow; setGrant(changed); return path + " = " + _grants.GrantToString(changed); }));
             }
         }
     }
