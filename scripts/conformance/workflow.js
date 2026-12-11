@@ -54,6 +54,7 @@ module.exports = {
                 actionItem('Approve', 'WorkflowWorkItemActionManager'),
                 actionItem('Reject', 'WorkflowWorkItemActionManager'),
                 actionItem('RequestChange', 'WorkflowWorkItemActionManager'),
+                actionItem('Delegate', 'WorkflowWorkItemActionManager'),
                 create('AxWorkflowCategory', 'Category', { properties: { Label: 'Conformance', Module: 'Customer' } }),
                 cls('SvcClass', `class ${p('SvcClass')}\n{\n}`, [
                     'public str getName()\n{\n    return \'name\';\n}',
@@ -80,7 +81,8 @@ module.exports = {
             name: 'approval: Deny is disabled by default; enabled outcomes keep their action menu items',
             standard: 'Deny disabled in 89/116 standard approvals; 0/116 have an enabled outcome without ActionMenuItem',
             calls: [create('AxWorkflowApproval', 'Approval', {
-                properties: { Label: 'Conformance approval', Document: p('Document'), DocumentPreviewFieldGroup: 'Overview' }, outcomes,
+                properties: { Label: 'Conformance approval', Document: p('Document'), DocumentPreviewFieldGroup: 'Overview',
+                    DocumentMenuItem: 'XvsDemoGroup', ResubmitMenuItem: p('Resubmit'), DelegateMenuItem: p('Delegate') }, outcomes,
             })],
             check(results, { xml }) {
                 const saved = xml('AxWorkflowApproval', p('Approval'));
