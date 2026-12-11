@@ -8,8 +8,8 @@ const entity = `${prefix}GroupEntity`;
 const staging = `${prefix}GroupStaging`;
 const extension = `CustCustomerGroupEntity.${prefix}`;
 
-const field = (xml, name) => new RegExp(`<Name>${name}</Name>[\\s\\S]*?</AxTableField>`).exec(xml)?.[0] ?? '';
-const saved = (r, xml) => `${r.isError ? 'isError ' : ''}${r.text.slice(0, 400)}${xml ? '' : ' (nothing saved)'}`;
+const field = (el, name) => el.item('Fields', name);
+const saved = (r, el) => `${r.isError ? 'isError ' : ''}${r.text.slice(0, 400)}${el ? '' : ' (nothing saved)'}`;
 
 const groupEntity = {
     objectType: 'AxDataEntityView', objectName: entity, modelName: 'testcust',
@@ -33,27 +33,27 @@ module.exports = {
             standard: 'of 4,653 standard staging tables: ExtensionList group 4,642, relation DataEntity 4,504, DefinitionGroup/ExecutionId AllowEdit No + Mandatory 4,513, '
                 + 'IsSelected via DMFIsSelected 4,459, PrimaryIndex+ReplacementKey StagingIdx 4,571, SaveDataPerCompany No 4,637; named <entity without Entity>Staging 4,513',
             calls: [{ name: 'xpp_create_object', arguments: groupEntity }],
-            check(results, { xml }) {
-                if (!xml('AxDataEntityView', entity)) return `entity not saved: ${results[0].text.slice(0, 400)}`;
-                const t = xml('AxTable', staging);
+            async check(results, { element, exists }) {
+                if (!await exists('AxDataEntityView', entity)) return `entity not saved: ${results[0].text.slice(0, 400)}`;
+                const t = await element('AxTable', staging);
                 if (!t) return `no staging table ${staging}: ${results[0].text.slice(0, 400)}`;
                 const problems = [];
-                if (!/<TableGroup>Staging<\/TableGroup>/.test(t)) problems.push('TableGroup not Staging');
-                if (!/<SaveDataPerCompany>No<\/SaveDataPerCompany>/.test(t)) problems.push('SaveDataPerCompany not No');
-                if (!/<PrimaryIndex>StagingIdx<\/PrimaryIndex>/.test(t) || !/<ReplacementKey>StagingIdx<\/ReplacementKey>/.test(t)) problems.push('PrimaryIndex/ReplacementKey not StagingIdx');
-                const group = /<Name>ExtensionList<\/Name>[\s\S]*?<\/AxTableFieldGroup>/.exec(t)?.[0] ?? '';
-                if (!['DefinitionGroup', 'IsSelected', 'TransferStatus', 'ExecutionId'].every(f => group.includes(`<DataField>${f}</DataField>`))) problems.push('ExtensionList group missing or incomplete');
-                const rel = /<Name>DataEntity<\/Name>[\s\S]*?<\/AxTableRelation>/.exec(t)?.[0] ?? '';
-                if (!rel.includes(`<RelatedTable>${entity}</RelatedTable>`) || !/<Field>CustomerGroupId<\/Field>/.test(rel)) problems.push('relation DataEntity to the entity on its key missing');
+                if (t.prop('TableGroup') !== 'Staging') problems.push('TableGroup not Staging');
+                if (t.prop('SaveDataPerCompany') !== 'No') problems.push('SaveDataPerCompany not No');
+                if (t.prop('PrimaryIndex') !== 'StagingIdx' || t.prop('ReplacementKey') !== 'StagingIdx') problems.push('PrimaryIndex/ReplacementKey not StagingIdx');
+                const group = t.item('Field Groups', 'ExtensionList');
+                if (!group || !['DefinitionGroup', 'IsSelected', 'TransferStatus', 'ExecutionId'].every(f => group.some('DataField', f))) problems.push('ExtensionList group missing or incomplete');
+                const rel = t.item('Relations', 'DataEntity');
+                if (rel?.prop('RelatedTable') !== entity || !rel.some('Field', 'CustomerGroupId')) problems.push('relation DataEntity to the entity on its key missing');
                 for (const f of ['DefinitionGroup', 'ExecutionId']) {
                     const x = field(t, f);
-                    if (!/<AllowEdit>No<\/AllowEdit>/.test(x) || !/<Mandatory>Yes<\/Mandatory>/.test(x)) problems.push(`${f} not AllowEdit No + Mandatory`);
+                    if (x?.prop('AllowEdit') !== 'No' || x.prop('Mandatory') !== 'Yes') problems.push(`${f} not AllowEdit No + Mandatory`);
                 }
-                if (!/<ExtendedDataType>DMFIsSelected<\/ExtendedDataType>/.test(field(t, 'IsSelected'))) problems.push('IsSelected without DMFIsSelected');
-                if (!/<Mandatory>Yes<\/Mandatory>/.test(field(t, 'CustomerGroupId'))) problems.push('key field CustomerGroupId not Mandatory');
-                if (!/<ExtendedDataType>CustGroupId<\/ExtendedDataType>/.test(field(t, 'CustomerGroupId'))) problems.push('CustomerGroupId does not carry the source EDT');
-                const idx = /<Name>StagingIdx<\/Name>[\s\S]*?<\/AxTableIndex>/.exec(t)?.[0] ?? '';
-                if (!/<AlternateKey>Yes/.test(idx) || !['DefinitionGroup', 'ExecutionId', 'CustomerGroupId'].every(f => idx.includes(`<DataField>${f}</DataField>`))) problems.push('StagingIdx not DefinitionGroup, ExecutionId + key, alternate key');
+                if (field(t, 'IsSelected')?.prop('ExtendedDataType') !== 'DMFIsSelected') problems.push('IsSelected without DMFIsSelected');
+                if (field(t, 'CustomerGroupId')?.prop('Mandatory') !== 'Yes') problems.push('key field CustomerGroupId not Mandatory');
+                if (field(t, 'CustomerGroupId')?.prop('ExtendedDataType') !== 'CustGroupId') problems.push('CustomerGroupId does not carry the source EDT');
+                const idx = t.item('Indexes', 'StagingIdx');
+                if (idx?.prop('AlternateKey') !== 'Yes' || !['DefinitionGroup', 'ExecutionId', 'CustomerGroupId'].every(f => idx.some('DataField', f))) problems.push('StagingIdx not DefinitionGroup, ExecutionId + key, alternate key');
                 return problems.length ? problems.join('; ') : undefined;
             },
         },
@@ -82,10 +82,10 @@ module.exports = {
                     keys: [{ name: 'EntityKey', fields: ['CustomerGroupId'] }],
                 },
             }],
-            check([r], { xml }) {
+            async check([r], { element }) {
                 if (!/^Updated AxDataEntityView/m.test(r.text) || /Nothing was saved/.test(r.text)) return r.text.slice(0, 600);
-                const x = xml('AxDataEntityView', entity) ?? '';
-                if (!/<Name>Description<\/Name>((?!<\/AxDataEntityViewField>)[\s\S])*<Mandatory>No<\/Mandatory>/.test(x)) return 'Description not saved with Mandatory No';
+                const x = await element('AxDataEntityView', entity);
+                if (x?.item('Fields', 'Description')?.prop('Mandatory') !== 'No') return 'Description not saved with Mandatory No';
                 return undefined;
             },
         },
@@ -99,8 +99,8 @@ module.exports = {
                     properties: { ...groupEntity.properties, PublicEntityName: 'CustomerGroup', PublicCollectionName: 'CustomerGroups', DataManagementEnabled: 'No', DataManagementStagingTable: '' },
                 },
             }],
-            check([r], { xml }) {
-                const x = xml('AxDataEntityView', `${prefix}DupEntity`);
+            async check([r], { element }) {
+                const x = await element('AxDataEntityView', `${prefix}DupEntity`);
                 if (x || !r.isError || !/CustCustomerGroupEntity/.test(r.text)) return `not refused with the entity that owns the name: ${saved(r, x)}`;
                 return undefined;
             },
@@ -134,8 +134,8 @@ module.exports = {
                     entityFields: [{ name: `${prefix}TaxPeriod`, dataSource: 'CustGroup', dataField: 'TaxPeriodPaymentCode_PL', mandatory: true }],
                 },
             }],
-            check([r], { xml }) {
-                const x = xml('AxDataEntityViewExtension', extension);
+            async check([r], { element }) {
+                const x = await element('AxDataEntityViewExtension', extension);
                 if (x || !r.isError || !/Mandatory/i.test(r.text)) return `not refused: ${saved(r, x)}`;
                 return undefined;
             },
@@ -150,10 +150,10 @@ module.exports = {
                     entityFields: [{ name: `${prefix}TaxPeriod`, dataSource: 'CustGroup', dataField: 'TaxPeriodPaymentCode_PL' }],
                 },
             }],
-            check([r], { xml }) {
-                if (!xml('AxDataEntityViewExtension', extension)) return `not saved: ${r.text.slice(0, 400)}`;
-                const s = xml('AxTableExtension', `CustCustomerGroupEntityStaging.${prefix}`);
-                if (!s || !s.includes(`<Name>${prefix}TaxPeriod</Name>`)) return `staging extension not created with the field: ${r.text.slice(0, 600)}`;
+            async check([r], { element, exists }) {
+                if (!await exists('AxDataEntityViewExtension', extension)) return `not saved: ${r.text.slice(0, 400)}`;
+                const s = await element('AxTableExtension', `CustCustomerGroupEntityStaging.${prefix}`);
+                if (!s || !s.named(`${prefix}TaxPeriod`)) return `staging extension not created with the field: ${r.text.slice(0, 600)}`;
                 return undefined;
             },
         },
@@ -182,8 +182,8 @@ module.exports = {
                     properties: { IsPublic: 'Yes' }, rootDataEntities: [{ name: 'Header', dataEntity: 'DMFTestHeaderEntity' }],
                 },
             }],
-            check([r], { xml }) {
-                const x = xml('AxCompositeDataEntityView', `${prefix}Composite`);
+            async check([r], { element }) {
+                const x = await element('AxCompositeDataEntityView', `${prefix}Composite`);
                 if (x || !r.isError || !/IsPublic/.test(r.text)) return `not refused: ${saved(r, x)}`;
                 return undefined;
             },
@@ -198,8 +198,8 @@ module.exports = {
                     properties: { DataManagementEnabled: 'Yes' }, rootDataEntities: [{ name: 'Header', dataEntity: 'DMFTestHeaderEntity' }],
                 },
             }],
-            check([r], { xml }) {
-                const x = xml('AxCompositeDataEntityView', `${prefix}Composite2`);
+            async check([r], { element }) {
+                const x = await element('AxCompositeDataEntityView', `${prefix}Composite2`);
                 if (x || !r.isError || !/DataManagementEnabled/.test(r.text)) return `not refused: ${saved(r, x)}`;
                 return undefined;
             },
@@ -229,8 +229,8 @@ module.exports = {
                     dataSources: [{ name: 'CustGroup', table: 'CustGroup' }, { name: 'CustTable', table: 'CustTable', parentDataSource: 'CustGroup', joinMode: 'InnerJoin', relations: true }],
                 },
             }],
-            check([r], { xml }) {
-                if (!xml('AxQuery', `${prefix}QueryOk`)) return `not saved: ${r.text.slice(0, 400)}`;
+            async check([r], { exists }) {
+                if (!await exists('AxQuery', `${prefix}QueryOk`)) return `not saved: ${r.text.slice(0, 400)}`;
                 if (/WARNING[^\n]*relation/i.test(r.text)) return `false relation warning: ${r.text.slice(0, 600)}`;
                 return undefined;
             },
@@ -258,10 +258,10 @@ module.exports = {
                     }],
                 },
             }],
-            check([r], { xml }) {
+            async check([r], { element }) {
                 if (!/^Updated AxQuery/m.test(r.text) || /Nothing was saved/.test(r.text)) return r.text.slice(0, 600);
-                const x = xml('AxQuery', `${prefix}QueryOk`) ?? '';
-                if ((x.match(/<Name>CustTable<\/Name>/g) || []).length !== 1 || !/<UseRelations>Yes<\/UseRelations>/.test(x)) return 'join changed by resending the read output';
+                const x = await element('AxQuery', `${prefix}QueryOk`);
+                if (!x || x.nodes().filter(n => n.name === 'CustTable').length !== 1 || !x.some('UseRelations', 'Yes')) return 'join changed by resending the read output';
                 return undefined;
             },
         },
@@ -295,8 +295,8 @@ module.exports = {
             name: 'a table collection refuses a TempDB table (L1)',
             standard: 'both standard table collections (32 tables) hold only regular, company-specific tables',
             calls: [{ name: 'xpp_create_object', arguments: { objectType: 'AxTableCollection', objectName: `${prefix}Collection`, modelName: 'testcust', tables: ['CustGroup', 'TmpProjListOfTransId'] } }],
-            check([r], { xml }) {
-                const x = xml('AxTableCollection', `${prefix}Collection`);
+            async check([r], { element }) {
+                const x = await element('AxTableCollection', `${prefix}Collection`);
                 if (x || !r.isError || !/TmpProjListOfTransId/.test(r.text)) return `not refused: ${saved(r, x)}`;
                 return undefined;
             },
@@ -305,8 +305,8 @@ module.exports = {
             name: 'a table collection refuses a table shared across companies (L1)',
             standard: 'both standard table collections (32 tables) hold only regular, company-specific tables',
             calls: [{ name: 'xpp_create_object', arguments: { objectType: 'AxTableCollection', objectName: `${prefix}Collection`, modelName: 'testcust', tables: ['CustGroup', 'CustSharedTable'] } }],
-            check([r], { xml }) {
-                const x = xml('AxTableCollection', `${prefix}Collection`);
+            async check([r], { element }) {
+                const x = await element('AxTableCollection', `${prefix}Collection`);
                 if (x || !r.isError || !/CustSharedTable/.test(r.text)) return `not refused: ${saved(r, x)}`;
                 return undefined;
             },
@@ -318,8 +318,8 @@ module.exports = {
                 { name: 'xpp_create_object', arguments: { objectType: 'AxTableCollection', objectName: `${prefix}Collection`, modelName: 'testcust', tables: ['CustGroup', 'VendGroup'] } },
                 { name: 'xpp_read_object', arguments: { objectType: 'AxTableCollection', objectName: `${prefix}Collection` } },
             ],
-            check([c, r], { xml }) {
-                if (!xml('AxTableCollection', `${prefix}Collection`)) return `not saved: ${c.text.slice(0, 400)}`;
+            async check([c, r], { exists }) {
+                if (!await exists('AxTableCollection', `${prefix}Collection`)) return `not saved: ${c.text.slice(0, 400)}`;
                 if (!/"tables"/.test(r.text) || !/VendGroup/.test(r.text)) return `tables not in read output: ${r.text.slice(0, 800)}`;
                 return undefined;
             },
@@ -331,8 +331,8 @@ module.exports = {
                 name: 'xpp_create_object',
                 arguments: { objectType: 'AxMapExtension', objectName: `CustVendTable.${prefix}`, modelName: 'testcust', fields: [{ name: `${prefix}Code`, fieldType: 'String', extendedDataType: 'Name' }] },
             }],
-            check([r], { xml }) {
-                const x = xml('AxMapExtension', `CustVendTable.${prefix}`);
+            async check([r], { element }) {
+                const x = await element('AxMapExtension', `CustVendTable.${prefix}`);
                 if (x || !r.isError || !/AxTableExtension/.test(r.text) || !/AxMap\b/.test(r.text)) return `not refused with guidance: ${saved(r, x)}`;
                 return undefined;
             },

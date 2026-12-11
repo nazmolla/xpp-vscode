@@ -42,16 +42,16 @@ function reusableSections(text) {
     return found;
 }
 
-/** XML without volatile parts, for comparing two saves of the same object. */
-const normalizeXml = x => (x || '').replace(/\r/g, '').replace(/^\s+/gm, '').replace(/<\?xml[^>]*\?>/, '').trim();
+/** An element dump without indentation and line-ending differences, for comparing two saves of the same object. */
+const normalizeDump = x => (x || '').replace(/\r/g, '').replace(/^\s+/gm, '').trim();
 
 /**
  * Read-output round trip: reads an object, sends every section the read output marks `(use in "<parameter>" parameter)`
- * back as xpp_update_object and diffs the saved XML. Returns undefined when it round-trips, otherwise
+ * back as xpp_update_object and diffs the saved element (dump_element before and after). Returns undefined when it round-trips, otherwise
  * a short description of what changed or why the update was refused.
  */
-async function roundTrip(call, xml, objectType, objectName) {
-    const before = xml(objectType, objectName);
+async function roundTrip(call, { dump }, objectType, objectName) {
+    const before = await dump(objectType, objectName);
     if (!before) return 'object not saved';
     const read = await call('xpp_read_object', { objectType, objectName });
     if (read.isError) return `read failed: ${short(read.text)}`;
@@ -71,11 +71,11 @@ async function roundTrip(call, xml, objectType, objectName) {
         }
     }
     if (upd.isError) return `update with the read JSON refused${note}: ${short(upd.text)}`;
-    const after = xml(objectType, objectName);
-    if (normalizeXml(before) === normalizeXml(after)) return note ? `round-trips only${note}` : undefined;
-    const a = normalizeXml(before).split('\n'), b = normalizeXml(after).split('\n');
+    const after = await dump(objectType, objectName);
+    if (normalizeDump(before) === normalizeDump(after)) return note ? `round-trips only${note}` : undefined;
+    const a = normalizeDump(before).split('\n'), b = normalizeDump(after).split('\n');
     const removed = a.filter(l => !b.includes(l)).slice(0, 4), added = b.filter(l => !a.includes(l)).slice(0, 4);
-    return `XML changed${note}: -[${removed.join(' ')}] +[${added.join(' ')}]`;
+    return `metadata changed${note}: -[${removed.join(' ')}] +[${added.join(' ')}]`;
 }
 
 module.exports = {
@@ -98,8 +98,8 @@ module.exports = {
                     { name: 'CustGroupName', dataSource: 'CustGroup', dataField: 'Name' },
                 ],
             })],
-            check([r], { xml }) {
-                if (!xml('AxView', `${prefix}View`)) return `not saved: ${short(r.text)}`;
+            async check([r], { exists }) {
+                if (!await exists('AxView', `${prefix}View`)) return `not saved: ${short(r.text)}`;
                 if (falseFailure(r)) return `correct view reported as failed: ${short(r.text)}`;
             },
         },
@@ -114,8 +114,8 @@ module.exports = {
                     { name: 'Description', dataSource: 'XvsDemoGroup', dataField: 'Description' },
                 ],
             })],
-            check([r], { xml }) {
-                if (!xml('AxDataEntityView', `${prefix}Entity`)) return `not saved: ${short(r.text)}`;
+            async check([r], { exists }) {
+                if (!await exists('AxDataEntityView', `${prefix}Entity`)) return `not saved: ${short(r.text)}`;
                 if (falseFailure(r)) return `correct entity reported as failed: ${short(r.text)}`;
             },
         },
@@ -136,8 +136,8 @@ module.exports = {
                     },
                 },
             ],
-            check([c, u], { xml }) {
-                if (!xml('AxQuery', `${prefix}Query`)) return `not saved: ${short(c.text)}`;
+            async check([c, u], { exists }) {
+                if (!await exists('AxQuery', `${prefix}Query`)) return `not saved: ${short(c.text)}`;
                 if (falseFailure(c)) return `correct query create reported as failed: ${short(c.text)}`;
                 if (falseFailure(u)) return `correct query update reported as failed: ${short(u.text)}`;
             },
@@ -148,8 +148,8 @@ module.exports = {
             calls: [create('AxViewExtension', `LogisticsPostalAddressView.${prefix}`, {
                 fields: [{ name: `${prefix}County`, dataSource: 'LogisticsPostalAddress', dataField: 'County' }],
             })],
-            check([r], { xml }) {
-                if (!xml('AxViewExtension', `LogisticsPostalAddressView.${prefix}`)) return `not saved: ${short(r.text)}`;
+            async check([r], { exists }) {
+                if (!await exists('AxViewExtension', `LogisticsPostalAddressView.${prefix}`)) return `not saved: ${short(r.text)}`;
                 if (falseFailure(r)) return `correct view extension reported as failed: ${short(r.text)}`;
             },
         },
@@ -170,8 +170,8 @@ module.exports = {
             name: 'workflow provider without ProviderClass is refused (RequiredProperty)',
             standard: 'Microsoft logs it through AxWorkflowValidatorBase.LogWorkflowError; 0 standard providers lack ProviderClass',
             calls: [create('AxWorkflowDueDateCalculationProvider', `${prefix}DueDate`, { properties: { Label: '@XvsDemoLabels:Group' } })],
-            check([r], { xml }) {
-                if (xml('AxWorkflowDueDateCalculationProvider', `${prefix}DueDate`)) return `saved although ProviderClass is missing: ${short(r.text)}`;
+            async check([r], { exists }) {
+                if (await exists('AxWorkflowDueDateCalculationProvider', `${prefix}DueDate`)) return `saved although ProviderClass is missing: ${short(r.text)}`;
                 if (!r.isError || !/ProviderClass/.test(r.text)) return `not reported as an error about ProviderClass: ${short(r.text)}`;
             },
         },
@@ -179,8 +179,8 @@ module.exports = {
             name: 'string EDT above the maximum size is refused (InvalidIntegerValue)',
             standard: 'no standard string EDT exceeds the platform maximum string size',
             calls: [create('AxEdt', `${prefix}TooLong`, { properties: { EdtType: 'String', StringSize: '5000', Label: '@XvsDemoLabels:Group' } })],
-            check([r], { xml }) {
-                if (xml('AxEdt', `${prefix}TooLong`)) return `saved with StringSize 5000: ${short(r.text)}`;
+            async check([r], { exists }) {
+                if (await exists('AxEdt', `${prefix}TooLong`)) return `saved with StringSize 5000: ${short(r.text)}`;
                 if (!r.isError || !/StringSize/.test(r.text)) return `not reported as an error about StringSize: ${short(r.text)}`;
             },
         },
@@ -190,8 +190,8 @@ module.exports = {
             calls: [create('AxMenuItemAction', `${prefix}NoMain`, {
                 properties: { Label: '@XvsDemoLabels:Post', ObjectType: 'Class', Object: 'XvsDemoPostContract' },
             })],
-            check([r], { xml }) {
-                if (xml('AxMenuItemAction', `${prefix}NoMain`)) return `saved pointing at a class without main: ${short(r.text)}`;
+            async check([r], { exists }) {
+                if (await exists('AxMenuItemAction', `${prefix}NoMain`)) return `saved pointing at a class without main: ${short(r.text)}`;
                 if (!r.isError || !/main/.test(r.text)) return `not reported as an error about main: ${short(r.text)}`;
             },
         },
@@ -202,9 +202,9 @@ module.exports = {
                 create('AxClass', `${prefix}Fresh`, { declaration: `internal final class ${prefix}Fresh extends RunBaseBatch\n{\n}`, methods: ['public static void main(Args _args)\n{\n}'] }),
                 create('AxMenuItemAction', `${prefix}FreshItem`, { properties: { Label: '@XvsDemoLabels:Post', ObjectType: 'Class', Object: `${prefix}Fresh` } }),
             ],
-            check([c, m], { xml }) {
-                if (!xml('AxClass', `${prefix}Fresh`)) return `class not saved: ${short(c.text)}`;
-                if (m.isError || !xml('AxMenuItemAction', `${prefix}FreshItem`)) return `refused for an uncompiled but correct class: ${short(m.text)}`;
+            async check([c, m], { exists }) {
+                if (!await exists('AxClass', `${prefix}Fresh`)) return `class not saved: ${short(c.text)}`;
+                if (m.isError || !await exists('AxMenuItemAction', `${prefix}FreshItem`)) return `refused for an uncompiled but correct class: ${short(m.text)}`;
             },
         },
         {
@@ -213,8 +213,8 @@ module.exports = {
             calls: [create('AxMenuItemAction', `${prefix}Post`, {
                 properties: { Label: '@XvsDemoLabels:Post', ObjectType: 'Class', Object: 'XvsDemoPostController' },
             })],
-            check([r], { xml }) {
-                if (!xml('AxMenuItemAction', `${prefix}Post`)) return `not saved: ${short(r.text)}`;
+            async check([r], { exists }) {
+                if (!await exists('AxMenuItemAction', `${prefix}Post`)) return `not saved: ${short(r.text)}`;
                 if (r.isError) return `reported as an error: ${short(r.text)}`;
             },
         },
@@ -225,8 +225,8 @@ module.exports = {
                 create('AxEdt', `${prefix}Short`, { properties: { EdtType: 'String', Extends: 'Name', StringSizeIsExtensible: 'Yes', StringSize: '10', Label: '@XvsDemoLabels:Group' } }),
                 { name: 'xpp_validate_object', arguments: { objectType: 'AxEdt', objectName: `${prefix}Short` } },
             ],
-            check([c, v], { xml }) {
-                if (!xml('AxEdt', `${prefix}Short`)) return `advisory warning blocked the save: ${short(c.text)}`;
+            async check([c, v], { exists }) {
+                if (!await exists('AxEdt', `${prefix}Short`)) return `advisory warning blocked the save: ${short(c.text)}`;
                 if (!/WARNING/i.test(c.text)) return `create did not report the platform warning: ${short(c.text)}`;
                 if (v.isError) return `validate failed for an advisory warning: ${short(v.text)}`;
                 if (!/StringSize|SmallerThanBase/i.test(v.text)) return `validate did not repeat the platform warning: ${short(v.text)}`;
@@ -235,15 +235,15 @@ module.exports = {
         {
             name: 'xpp_validate_object is never PASSED when the platform reports a blocking problem',
             standard: 'an action item whose class lost main is broken (MethodDoesNotExistOnClass)',
-            async run(call, { xml }) {
+            async run(call, { exists }) {
                 const cls = `${prefix}Runner`, item = `${prefix}Run`;
                 let r = await call('xpp_create_object', {
                     objectType: 'AxClass', objectName: cls, modelName: M, declaration: `internal final class ${cls}\n{\n}`,
                     methods: ['public static void main(Args _args)\n{\n}'],
                 });
-                if (!xml('AxClass', cls)) return `helper class not saved: ${short(r.text)}`;
+                if (!await exists('AxClass', cls)) return `helper class not saved: ${short(r.text)}`;
                 r = await call('xpp_create_object', { objectType: 'AxMenuItemAction', objectName: item, modelName: M, properties: { Label: '@XvsDemoLabels:Post', ObjectType: 'Class', Object: cls } });
-                if (!xml('AxMenuItemAction', item)) return `menu item not saved: ${short(r.text)}`;
+                if (!await exists('AxMenuItemAction', item)) return `menu item not saved: ${short(r.text)}`;
                 r = await call('xpp_update_object', { objectType: 'AxClass', objectName: cls, removeMethodNames: ['main'] });
                 if (r.isError) return `could not remove main: ${short(r.text)}`;
                 const v = await call('xpp_validate_object', { objectType: 'AxMenuItemAction', objectName: item });
@@ -260,10 +260,10 @@ module.exports = {
                 properties: { Label: '@XvsDemoLabels:Group' },
                 fields: [{ name: 'GroupId', extendedDataType: 'XvsDemoGroupId', mandatry: 'Yes' }],
             })],
-            check([r], { xml }) {
+            async check([r], { exists }) {
                 // Reported as a warning (object saved) where a handler only ignores the key, refused where the
                 // handler itself rejects unknown keys (tables): either way the key and the allowed keys are named.
-                if (!r.isError && !xml('AxTable', `${prefix}Table`)) return `not saved: ${short(r.text)}`;
+                if (!r.isError && !await exists('AxTable', `${prefix}Table`)) return `not saved: ${short(r.text)}`;
                 if (!/mandatry/.test(r.text)) return `ignored key 'mandatry' not reported: ${short(r.text)}`;
                 if (!/extendedDataType/.test(r.text.slice(r.text.indexOf('mandatry')))) return `allowed keys not listed: ${short(r.text)}`;
             },
@@ -273,7 +273,8 @@ module.exports = {
         {
             name: 'read output round trip (report only; lists the types that do not round-trip)',
             standard: 'tool output tells agents to reuse read JSON as update input',
-            async run(call, { xml }) {
+            async run(call, ctx) {
+                const { exists } = ctx;
                 const objects = [
                     ['AxEnum', `${prefix}RtEnum`, { properties: { Label: '@XvsDemoLabels:Group', IsExtensible: 'Yes' }, enumValues: [{ name: 'Open', label: '@XvsDemoLabels:Group' }, { name: 'Closed', label: '@XvsDemoLabels:Group' }] }],
                     ['AxEdt', `${prefix}RtEdt`, { properties: { EdtType: 'String', StringSize: '20', Label: '@XvsDemoLabels:Group' } }],
@@ -304,9 +305,9 @@ module.exports = {
                 ];
                 const report = [];
                 for (const [type, name, extra] of objects) {
-                    if (extra && !xml(type, name)) await call('xpp_create_object', { objectType: type, objectName: name, modelName: M, ...extra });
+                    if (extra && !await exists(type, name)) await call('xpp_create_object', { objectType: type, objectName: name, modelName: M, ...extra });
                     let res;
-                    try { res = await roundTrip(call, xml, type, name); } catch (err) { res = `threw: ${err.message}`; }
+                    try { res = await roundTrip(call, ctx, type, name); } catch (err) { res = `threw: ${err.message}`; }
                     report.push(`${res ? 'NO ' : 'OK '} ${type} ${name}${res ? `: ${res}` : ''}`);
                 }
                 console.log('     round trip:\n' + report.map(l => `       ${l}`).join('\n'));

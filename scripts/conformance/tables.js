@@ -8,22 +8,15 @@ const create = (objectType, objectName, body = {}) => ({ name: 'xpp_create_objec
 const update = (objectType, objectName, body = {}) => ({ name: 'xpp_update_object', arguments: { objectType, objectName, ...body } });
 const read = (objectType, objectName) => ({ name: 'xpp_read_object', arguments: { objectType, objectName } });
 
-/** Values of an enum's XML in order; a missing <Value> is 0. */
-function enumValues(xml) {
-    return [...xml.matchAll(/<AxEnumValue>([\s\S]*?)<\/AxEnumValue>/g)].map(m => +((/<Value>(-?\d+)<\/Value>/.exec(m[1]) || [])[1] ?? 0));
-}
-/** The XML of the relation named `name` (between its opening tag and </AxTableRelation>). */
-function relation(xml, name) {
-    return [...xml.matchAll(/<AxTableRelation\b([\s\S]*?)<\/AxTableRelation>/g)].map(m => m[0]).find(r => r.includes(`<Name>${name}</Name>`));
-}
-const tag = (xml, t) => (new RegExp(`<${t}>([^<]*)</${t}>`).exec(xml || '') || [])[1];
-const groupNames = xml => [...((/<FieldGroups>([\s\S]*?)<\/FieldGroups>/.exec(xml) || [])[1] || '').matchAll(/<AxTableFieldGroup>\s*<Name>(\w+)<\/Name>/g)].map(m => m[1]);
+/** Stored values of an enum in order (dump_element shows Value for every enum value, 0 included). */
+const enumValues = el => el.list('Enum Values').map(v => +(v.prop('Value') ?? 0));
+const groupNames = el => el.list('Field Groups').map(g => g.name);
 const short = r => r.text.replace(/\s+/g, ' ').slice(0, 300);
 
 /** A rejected call: isError and nothing saved. */
-function rejected(results, i, xml, type, name) {
+async function rejected(results, i, exists, type, name) {
     if (!results[i].isError) return `accepted: ${short(results[i])}`;
-    if (xml(type, name)) return 'reported an error but saved the object';
+    if (await exists(type, name)) return 'reported an error but saved the object';
     return undefined;
 }
 
@@ -38,12 +31,12 @@ module.exports = {
             name: 'extensible enum keeps distinct values 0..n on create (E1)',
             standard: '2,119 of 2,133 standard extensible enums store distinct values; 0 set UseEnumValue=Yes',
             calls: [create('AxEnum', `${prefix}Status`, { enumValues: [{ name: 'Draft', value: 0 }, { name: 'Active', value: 1 }, { name: 'Closed', value: 2 }] })],
-            check(results, { xml }) {
-                const saved = xml('AxEnum', `${prefix}Status`);
+            async check(results, { element }) {
+                const saved = await element('AxEnum', `${prefix}Status`);
                 if (!saved) return `not saved: ${short(results[0])}`;
                 const values = enumValues(saved);
                 if (values.join() !== '0,1,2') return `saved values ${values.join()}, expected 0,1,2`;
-                if (/<UseEnumValue>Yes/.test(saved)) return 'UseEnumValue=Yes on an extensible enum';
+                if (saved.prop('UseEnumValue') === 'Yes') return 'UseEnumValue=Yes on an extensible enum';
                 return undefined;
             },
         },
@@ -54,8 +47,8 @@ module.exports = {
                 create('AxEnum', `${prefix}Phase`, { enumValues: [{ name: 'One' }, { name: 'Two' }] }),
                 update('AxEnum', `${prefix}Phase`, { enumValues: [{ name: 'Three' }] }),
             ],
-            check(results, { xml }) {
-                const saved = xml('AxEnum', `${prefix}Phase`);
+            async check(results, { element }) {
+                const saved = await element('AxEnum', `${prefix}Phase`);
                 if (!saved) return `not saved: ${short(results[0])}`;
                 const values = enumValues(saved);
                 if (values.join() !== '0,1,2') return `saved values ${values.join()}, expected 0,1,2 (${short(results[1])})`;
@@ -72,8 +65,8 @@ module.exports = {
                 }),
                 update('AxEnum', `${prefix}Fixed`, { properties: { IsExtensible: 'true' } }),
             ],
-            check(results, { xml }) {
-                const saved = xml('AxEnum', `${prefix}Fixed`);
+            async check(results, { element }) {
+                const saved = await element('AxEnum', `${prefix}Fixed`);
                 if (!saved) return `not saved: ${short(results[0])}`;
                 const values = enumValues(saved);
                 if (values.join() !== '0,10,20') return `values after the switch ${values.join()}, expected 0,10,20 (${short(results[1])})`;
@@ -85,18 +78,18 @@ module.exports = {
             name: 'enum EDT without EnumType is refused (T2)',
             standard: '4,764 of 4,767 standard enum EDTs have EnumType (the rest extend another EDT)',
             calls: [create('AxEdt', `${prefix}NoEnumType`, { properties: { EdtType: 'Enum', Label: 'No type' } })],
-            check(results, { xml }) { return rejected(results, 0, xml, 'AxEdt', `${prefix}NoEnumType`); },
+            async check(results, { exists }) { return rejected(results, 0, exists, 'AxEdt', `${prefix}NoEnumType`); },
         },
         {
             name: 'string EDT with ReferenceTable gets its table reference (T3)',
             standard: '629 of 845 standard string EDTs with ReferenceTable also carry AxEdtTableReference',
             calls: [create('AxEdt', `${prefix}GroupRef`, { properties: { EdtType: 'String', StringSize: '20', ReferenceTable: 'XvsDemoGroup' } })],
-            check(results, { xml }) {
-                const saved = xml('AxEdt', `${prefix}GroupRef`);
+            async check(results, { element }) {
+                const saved = await element('AxEdt', `${prefix}GroupRef`);
                 if (!saved) return `not saved: ${short(results[0])}`;
-                const ref = /<AxEdtTableReference>([\s\S]*?)<\/AxEdtTableReference>/.exec(saved);
+                const ref = saved.list('Table References')[0];
                 if (!ref) return /WARNING/.test(results[0].text) ? undefined : 'no table reference and no warning';
-                if (tag(ref[1], 'RelatedField') !== 'XvsDemoGroupId' || tag(ref[1], 'Table') !== 'XvsDemoGroup') return `table reference ${ref[1].replace(/\s+/g, ' ')}`;
+                if (ref.prop('RelatedField') !== 'XvsDemoGroupId' || ref.prop('Table') !== 'XvsDemoGroup') return `table reference ${ref.text.replace(/\s+/g, ' ')}`;
                 return undefined;
             },
         },
@@ -109,17 +102,17 @@ module.exports = {
                 fields: [{ name: 'VehicleId', fieldType: 'String', extendedDataType: 'Name' }, groupKeyField],
                 relations: [groupRelation],
             })],
-            check(results, { xml }) {
-                const saved = xml('AxTable', `${prefix}Vehicle`);
+            async check(results, { element }) {
+                const saved = await element('AxTable', `${prefix}Vehicle`);
                 if (!saved) return `not saved: ${short(results[0])}`;
-                const rel = relation(saved, 'XvsDemoGroup');
+                const rel = saved.item('Relations', 'XvsDemoGroup');
                 if (!rel) return 'relation missing';
                 const problems = [];
-                if (tag(rel, 'Cardinality') !== 'ZeroMore') problems.push(`Cardinality ${tag(rel, 'Cardinality')}`);
-                if (tag(rel, 'RelatedTableCardinality') !== 'ZeroOne') problems.push(`RelatedTableCardinality ${tag(rel, 'RelatedTableCardinality')}`);
-                if (tag(rel, 'RelationshipType') !== 'Association') problems.push(`RelationshipType ${tag(rel, 'RelationshipType')}`);
-                if (!/AxTableRelationForeignKey/.test(rel) || tag(rel, 'Index') !== 'XvsDemoGroupIdIdx') problems.push('not a foreign key relation on XvsDemoGroupIdIdx');
-                if (!/<AxTableRelationConstraint[\s\S]*?<Name>GroupId<\/Name>/.test(rel)) problems.push('constraint not named after the field');
+                if (rel.prop('Cardinality') !== 'ZeroMore') problems.push(`Cardinality ${rel.prop('Cardinality')}`);
+                if (rel.prop('RelatedTableCardinality') !== 'ZeroOne') problems.push(`RelatedTableCardinality ${rel.prop('RelatedTableCardinality')}`);
+                if (rel.prop('RelationshipType') !== 'Association') problems.push(`RelationshipType ${rel.prop('RelationshipType')}`);
+                if (rel.kind !== 'TableRelationForeignKey' || rel.prop('Index') !== 'XvsDemoGroupIdIdx') problems.push('not a foreign key relation on XvsDemoGroupIdIdx');
+                if (!rel.item('Constraints', 'GroupId')) problems.push('constraint not named after the field');
                 return problems.length ? problems.join('; ') : undefined;
             },
         },
@@ -130,13 +123,13 @@ module.exports = {
                 fields: [{ ...groupKeyField, properties: { Mandatory: 'Yes' } }],
                 relations: [{ ...groupRelation, cardinality: 'OneMore', relationshipType: 'Composition' }],
             })],
-            check(results, { xml }) {
-                const saved = xml('AxTable', `${prefix}Line`);
+            async check(results, { element }) {
+                const saved = await element('AxTable', `${prefix}Line`);
                 if (!saved) return `not saved: ${short(results[0])}`;
-                const rel = relation(saved, 'XvsDemoGroup');
+                const rel = saved.item('Relations', 'XvsDemoGroup');
                 if (!rel) return 'relation missing';
-                if (tag(rel, 'RelatedTableCardinality') !== 'ExactlyOne') return `RelatedTableCardinality ${tag(rel, 'RelatedTableCardinality')}`;
-                if (tag(rel, 'Cardinality') !== 'OneMore' || tag(rel, 'RelationshipType') !== 'Composition') return `given keys not saved: ${rel.replace(/\s+/g, ' ').slice(0, 300)}`;
+                if (rel.prop('RelatedTableCardinality') !== 'ExactlyOne') return `RelatedTableCardinality ${rel.prop('RelatedTableCardinality')}`;
+                if (rel.prop('Cardinality') !== 'OneMore' || rel.prop('RelationshipType') !== 'Composition') return `given keys not saved: ${rel.text.replace(/\s+/g, ' ').slice(0, 300)}`;
                 return undefined;
             },
         },
@@ -147,11 +140,11 @@ module.exports = {
                 fields: [{ name: 'Code', fieldType: 'String', extendedDataType: 'Name' }],
                 fieldGroups: [{ name: 'AutoIdentification', fields: ['Code'] }],
             })],
-            check(results, { xml }) {
-                const saved = xml('AxTable', `${prefix}Group`);
+            async check(results, { element }) {
+                const saved = await element('AxTable', `${prefix}Group`);
                 if (!saved) return `not saved: ${short(results[0])}`;
-                const group = /<AxTableFieldGroup>\s*<Name>AutoIdentification<\/Name>([\s\S]*?)<\/AxTableFieldGroup>/.exec(saved);
-                if (!group || !/<AutoPopulate>Yes<\/AutoPopulate>/.test(group[1])) return 'AutoIdentification without AutoPopulate=Yes';
+                const group = saved.item('Field Groups', 'AutoIdentification');
+                if (!group || group.prop('AutoPopulate') !== 'Yes') return 'AutoIdentification without AutoPopulate=Yes';
                 const names = groupNames(saved);
                 if (names.indexOf('AutoIdentification') > names.indexOf('AutoSummary')) return `group order ${names.join(',')}`;
                 return undefined;
@@ -164,10 +157,10 @@ module.exports = {
                 create('AxEdt', `${prefix}StatusEdt`, { properties: { EdtType: 'Enum', EnumType: 'XvsDemoStatus' } }),
                 create('AxTable', `${prefix}EnumField`, { fields: [{ name: 'Status', fieldType: 'Enum', extendedDataType: `${prefix}StatusEdt` }] }),
             ],
-            check(results, { xml }) {
-                const saved = xml('AxTable', `${prefix}EnumField`);
+            async check(results, { element }) {
+                const saved = await element('AxTable', `${prefix}EnumField`);
                 if (!saved) return `not saved: ${short(results[1])}`;
-                return /<EnumType>XvsDemoStatus<\/EnumType>/.test(saved) ? undefined : 'enum field saved without EnumType';
+                return saved.some('EnumType', 'XvsDemoStatus') ? undefined : 'enum field saved without EnumType';
             },
         },
         {
@@ -177,13 +170,13 @@ module.exports = {
                 fields: [{ name: 'Code', fieldType: 'String', extendedDataType: 'Name' }],
                 indexes: [{ name: 'CodeIdx', allowDuplicates: true, alternateKey: true, fields: ['Code'] }],
             })],
-            check(results, { xml }) { return rejected(results, 0, xml, 'AxTable', `${prefix}BadKey`); },
+            async check(results, { exists }) { return rejected(results, 0, exists, 'AxTable', `${prefix}BadKey`); },
         },
         {
             name: 'unknown item key is refused instead of dropped (A6)',
             standard: 'a dropped Mandatory leaves a field optional that the agent asked to be mandatory',
             calls: [create('AxTable', `${prefix}Unknown`, { fields: [{ name: 'Code', fieldType: 'String', extendedDataType: 'Name', mandatory: true }] })],
-            check(results, { xml }) { return rejected(results, 0, xml, 'AxTable', `${prefix}Unknown`); },
+            async check(results, { exists }) { return rejected(results, 0, exists, 'AxTable', `${prefix}Unknown`); },
         },
         {
             name: 'delete action gets the child table relation (A8)',
@@ -200,12 +193,12 @@ module.exports = {
                 }),
                 update('AxTable', `${prefix}Parent`, { deleteActions: [{ table: `${prefix}Child`, deleteAction: 'Cascade' }] }),
             ],
-            check(results, { xml }) {
-                const saved = xml('AxTable', `${prefix}Parent`);
+            async check(results, { element }) {
+                const saved = await element('AxTable', `${prefix}Parent`);
                 if (!saved) return `not saved: ${short(results[0])}`;
-                const da = /<AxTableDeleteAction>([\s\S]*?)<\/AxTableDeleteAction>/.exec(saved);
+                const da = saved.list('Delete Actions')[0];
                 if (!da) return `no delete action: ${short(results[2])}`;
-                return tag(da[1], 'Relation') === 'Parent' ? undefined : `delete action Relation '${tag(da[1], 'Relation') ?? ''}'`;
+                return da.prop('Relation') === 'Parent' ? undefined : `delete action Relation '${da.prop('Relation') ?? ''}'`;
             },
         },
         {
@@ -215,8 +208,8 @@ module.exports = {
                 properties: { TableGroup: 'Staging', CacheLookup: 'None', SaveDataPerCompany: 'No', Label: 'Staging' },
                 fields: [{ name: 'Status', fieldType: 'Enum', enumType: 'XvsDemoStatus' }],
             })],
-            check(results, { xml }) {
-                if (!xml('AxTable', `${prefix}Staging`)) return `not saved: ${short(results[0])}`;
+            async check(results, { exists }) {
+                if (!await exists('AxTable', `${prefix}Staging`)) return `not saved: ${short(results[0])}`;
                 const t = results[0].text;
                 const bad = [/CacheLookup/i.test(t) && 'CacheLookup advice', /AutoIdentification|AutoLookup/.test(t) && 'Auto group advice', /Status[^\n]*no label/i.test(t) && 'enum field label warning'].filter(Boolean);
                 return bad.length ? `${bad.join(', ')}: ${short(results[0])}` : undefined;
@@ -245,15 +238,15 @@ module.exports = {
             name: 'table extension refuses root properties outside Microsoft\'s list (X1)',
             standard: 'Learn "Modify table properties through extension": CountryRegionCodes, CreatedBy, CreatedDateTime, FormRef, ModifiedBy, ModifiedDateTime, PreviewPartRef, Tags, TitleField1, TitleField2; standard: 6 root modifications in 1,019 extensions, all Created*/Modified*',
             calls: [create('AxTableExtension', `CustGroup.${prefix}`, { properties: { SaveDataPerCompany: 'No' } })],
-            check(results, { xml }) { return rejected(results, 0, xml, 'AxTableExtension', `CustGroup.${prefix}`); },
+            async check(results, { exists }) { return rejected(results, 0, exists, 'AxTableExtension', `CustGroup.${prefix}`); },
         },
         {
             name: 'table extension accepts a documented root property (X1)',
             standard: 'ModifiedDateTime is the most used standard root modification (3 of 6)',
             calls: [create('AxTableExtension', `CustGroup.${prefix}Ok`, { properties: { ModifiedDateTime: 'Yes' } })],
-            check(results, { xml }) {
-                const saved = xml('AxTableExtension', `CustGroup.${prefix}Ok`);
-                return saved && /ModifiedDateTime/.test(saved) ? undefined : `not saved: ${short(results[0])}`;
+            async check(results, { element }) {
+                const saved = await element('AxTableExtension', `CustGroup.${prefix}Ok`);
+                return saved?.item('Property Modifications', 'ModifiedDateTime') ? undefined : `not saved: ${short(results[0])}`;
             },
         },
         {
@@ -263,75 +256,75 @@ module.exports = {
                 fields: [{ name: `${prefix}Note`, fieldType: 'String', extendedDataType: 'Description' }],
                 fieldGroups: [{ name: 'Overview', fields: [`${prefix}Note`] }],
             })],
-            check(results, { xml }) {
-                const saved = xml('AxTableExtension', `CustGroup.${prefix}Fg`);
+            async check(results, { element }) {
+                const saved = await element('AxTableExtension', `CustGroup.${prefix}Fg`);
                 if (!saved) return `not saved: ${short(results[0])}`;
                 if (groupNames(saved).includes('Overview')) return 'a second field group named Overview was created';
-                return /<AxTableFieldGroupExtension>\s*<Name>Overview<\/Name>[\s\S]*?Note/.test(saved) ? undefined : 'no field group extension for Overview';
+                return saved.list('Field Group Extensions').some(g => g.name === 'Overview' && /Note/.test(g.text)) ? undefined : 'no field group extension for Overview';
             },
         },
         {
             name: 'EDT extension refuses StringSize above 1000 (Y1)',
             standard: 'the platform validator: StringSize cannot be higher than 1000',
             calls: [create('AxEdtExtension', `Name.${prefix}`, { properties: { StringSize: '2000' } })],
-            check(results, { xml }) { return rejected(results, 0, xml, 'AxEdtExtension', `Name.${prefix}`); },
+            async check(results, { exists }) { return rejected(results, 0, exists, 'AxEdtExtension', `Name.${prefix}`); },
         },
         {
             name: 'EDT extension refuses StringSize when the base says StringSizeIsExtensible=No (Y1)',
             standard: '100 standard string EDTs set StringSizeIsExtensible=No',
             calls: [create('AxEdtExtension', `AssetIntercompanyTransferMappingStringValue.${prefix}`, { properties: { StringSize: '1000' } })],
-            check(results, { xml }) { return rejected(results, 0, xml, 'AxEdtExtension', `AssetIntercompanyTransferMappingStringValue.${prefix}`); },
+            async check(results, { exists }) { return rejected(results, 0, exists, 'AxEdtExtension', `AssetIntercompanyTransferMappingStringValue.${prefix}`); },
         },
         {
             name: 'EDT extension refuses NoOfDecimals unless the base has NoOfDecimalsIsExtensible (Y2)',
             standard: 'Learn extensible-edts: NoOfDecimals changes only when NoOfDecimalsIsExtensible is true (73 standard Real EDTs); RealBase is not',
             calls: [create('AxEdtExtension', `RealBase.${prefix}`, { properties: { NoOfDecimals: '4' } })],
-            check(results, { xml }) { return rejected(results, 0, xml, 'AxEdtExtension', `RealBase.${prefix}`); },
+            async check(results, { exists }) { return rejected(results, 0, exists, 'AxEdtExtension', `RealBase.${prefix}`); },
         },
         {
             name: 'EDT extension accepts NoOfDecimals on an EDT marked NoOfDecimalsIsExtensible (Y2)',
             standard: 'AmountQty has NoOfDecimalsIsExtensible=true (Learn decimal-point-precision)',
             calls: [create('AxEdtExtension', `AmountQty.${prefix}`, { properties: { NoOfDecimals: '4' } })],
-            check(results, { xml }) {
-                const saved = xml('AxEdtExtension', `AmountQty.${prefix}`);
-                return saved && /NoOfDecimals/.test(saved) ? undefined : `not saved: ${short(results[0])}`;
+            async check(results, { element }) {
+                const saved = await element('AxEdtExtension', `AmountQty.${prefix}`);
+                return saved?.item('Property Modifications', 'NoOfDecimals') ? undefined : `not saved: ${short(results[0])}`;
             },
         },
         {
             name: 'EDT extension refuses properties outside Microsoft\'s list (Y3)',
             standard: 'Learn modify-edt: Label, HelpText, FormHelp, CountryRegionCodes, StringSize, NoOfDecimals; standard uses StringSize/FormHelp/Label/CountryRegionCodes only',
             calls: [create('AxEdtExtension', `Description.${prefix}`, { properties: { DisplayLength: '40' } })],
-            check(results, { xml }) { return rejected(results, 0, xml, 'AxEdtExtension', `Description.${prefix}`); },
+            async check(results, { exists }) { return rejected(results, 0, exists, 'AxEdtExtension', `Description.${prefix}`); },
         },
         {
             name: 'enum extension refuses a root Label change',
             standard: '0 of 277 standard enum extensions modify root properties; Learn documents only CountryRegionCodes',
             calls: [create('AxEnumExtension', `AccountOrder.${prefix}`, { properties: { Label: 'Order' } })],
-            check(results, { xml }) { return rejected(results, 0, xml, 'AxEnumExtension', `AccountOrder.${prefix}`); },
+            async check(results, { exists }) { return rejected(results, 0, exists, 'AxEnumExtension', `AccountOrder.${prefix}`); },
         },
         {
             name: 'view extension refuses root Label/TitleField1 (W2)',
             standard: '0 of 17 standard view extensions modify root properties; Learn documents only CountryRegionCodes',
             calls: [create('AxViewExtension', `LogisticsPostalAddressView.${prefix}`, { properties: { Label: 'Addresses' } })],
-            check(results, { xml }) { return rejected(results, 0, xml, 'AxViewExtension', `LogisticsPostalAddressView.${prefix}`); },
+            async check(results, { exists }) { return rejected(results, 0, exists, 'AxViewExtension', `LogisticsPostalAddressView.${prefix}`); },
         },
         {
             name: 'query extension refuses a root Title change (S2)',
             standard: '0 of 19 standard query extensions modify root properties; Learn: ranges, data sources and fields only',
             calls: [create('AxQuerySimpleExtension', `VendTableCube.${prefix}`, { properties: { Title: 'Vendors' } })],
-            check(results, { xml }) { return rejected(results, 0, xml, 'AxQuerySimpleExtension', `VendTableCube.${prefix}`); },
+            async check(results, { exists }) { return rejected(results, 0, exists, 'AxQuerySimpleExtension', `VendTableCube.${prefix}`); },
         },
         {
             name: 'form extension refuses a root TitleDataSource change (forms E3)',
             standard: '0 of 1,110 standard form extensions modify TitleDataSource/DataSource (root mods: Pattern 3, Caption 1, UseCaptionFromMenuItem 1)',
             calls: [create('AxFormExtension', `CustGroup.${prefix}`, { properties: { TitleDataSource: 'CustGroup' } })],
-            check(results, { xml }) { return rejected(results, 0, xml, 'AxFormExtension', `CustGroup.${prefix}`); },
+            async check(results, { exists }) { return rejected(results, 0, exists, 'AxFormExtension', `CustGroup.${prefix}`); },
         },
         {
             name: 'menu item extension refuses a license change (menus E1)',
             standard: '0 of 4 standard menu item extensions touch licenses (all change Object only)',
             calls: [create('AxMenuItemDisplayExtension', `CustGroup.${prefix}`, { properties: { MaintainUserLicense: 'Project' } })],
-            check(results, { xml }) { return rejected(results, 0, xml, 'AxMenuItemDisplayExtension', `CustGroup.${prefix}`); },
+            async check(results, { exists }) { return rejected(results, 0, exists, 'AxMenuItemDisplayExtension', `CustGroup.${prefix}`); },
         },
     ],
 };
