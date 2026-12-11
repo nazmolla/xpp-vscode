@@ -94,5 +94,14 @@ namespace XppVsCode.Server.ElementTypes
         SchemaValidationResult ValidateTypedMetadataNode(
             Type rootType,
             IReadOnlyDictionary<string, object> node);
+
+        /// <summary>True: request keys no handler read refuse the request; false: they are reported as a warning.</summary>
+        bool IgnoredKeysAreErrors { get; }
+
+        /// <summary>
+        /// After a handler applied <paramref name="request"/>: the report of nested request keys it never read (see
+        /// <see cref="IRequestKeyUsage"/>), or null when it read them all.
+        /// </summary>
+        string IgnoredKeysReport(IReadOnlyDictionary<string, object> request, bool isCreate);
     }
 }

@@ -174,7 +174,7 @@ namespace XppVsCode.Server.MetaModel
                     EntryPointType grantType = grantOnly
                         ? (target as AxSecurityPrivilege).EntryPoints.First(e => string.Equals(e.Name, ep.Name, StringComparison.OrdinalIgnoreCase)).ObjectType
                         : (TryParseEntryPointType(ep.ObjectType, out EntryPointType parsed) ? parsed : EntryPointType.MenuItemDisplay);
-                    if (!SecurityGrantHelpers.TryParseGrantFor(ep.Grant, SecurityGrantHelpers.TargetOf(grantType), out _, out string grantError))
+                    if (!_grants.TryParseGrantFor(ep.Grant, _grants.TargetOf(grantType), out _, out string grantError))
                         errors.Add("Entry point '" + ep.Name + "': " + grantError);
                 }
             }
@@ -191,7 +191,7 @@ namespace XppVsCode.Server.MetaModel
             {
                 if (MetaService.GetDataEntityView(perm.Name) == null)
                     errors.Add("Data entity '" + perm.Name + "' not found.");
-                if (perm.Grant != null && !SecurityGrantHelpers.TryParseGrantFor(perm.Grant, SecurityGrantHelpers.GrantTarget.DataEntity, out _, out string grantError))
+                if (perm.Grant != null && !_grants.TryParseGrantFor(perm.Grant, GrantTarget.DataEntity, out _, out string grantError))
                     errors.Add("Data entity permission '" + perm.Name + "': " + grantError);
                 if (perm.IntegrationMode != null && !Enum.TryParse(perm.IntegrationMode, true, out IntegrationMode _))
                     errors.Add("Data entity permission '" + perm.Name + "': integrationMode must be All, DataServices or DataManagement.");
@@ -222,14 +222,14 @@ namespace XppVsCode.Server.MetaModel
             return Enum.TryParse(v, true, out type) && type != EntryPointType.None;
         }
 
-        // Grants are parsed, defaulted and compared by SecurityGrantHelpers, shared with the element handlers.
-        private static string GrantToString(AccessGrant grant) => SecurityGrantHelpers.GrantToString(grant);
+        // Grants are parsed, defaulted and compared by the grant policy, shared with the element handlers.
+        private string GrantToString(AccessGrant grant) => _grants.GrantToString(grant);
 
-        private static bool GrantsEqual(string expected, string actual) => SecurityGrantHelpers.GrantsEqual(expected, actual);
+        private bool GrantsEqual(string expected, string actual) => _grants.GrantsEqual(expected, actual);
 
         /// <summary>Adds or updates entry points by name; new ones without a grant get the standard default
-        /// (SecurityGrantHelpers.DefaultGrantForEntryPoint).</summary>
-        private static void ApplyEntryPoints(object secObj, List<EntryPointDto> entryPoints)
+        /// (ISecurityGrantPolicy.DefaultGrantForEntryPoint).</summary>
+        private void ApplyEntryPoints(object secObj, List<EntryPointDto> entryPoints)
         {
             var priv = secObj as AxSecurityPrivilege;
             if (priv == null || entryPoints == null) return;
@@ -256,16 +256,16 @@ namespace XppVsCode.Server.MetaModel
                     }
                 }
 
-                if (ep.Grant != null && SecurityGrantHelpers.TryParseGrantString(ep.Grant, out AccessGrant grant, out _))
+                if (ep.Grant != null && _grants.TryParseGrant(ep.Grant, out AccessGrant grant, out _))
                     axEp.Grant = grant;
                 else if (existing == null)
-                    axEp.Grant = SecurityGrantHelpers.DefaultGrantForEntryPoint(axEp.ObjectType, priv.Name);
+                    axEp.Grant = _grants.DefaultGrantForEntryPoint(axEp.ObjectType, priv.Name);
 
                 if (existing == null) priv.EntryPoints.Add(axEp);
             }
         }
 
-        private static void ApplySecurityReferences(object target, UpdateObjectRequest req)
+        private void ApplySecurityReferences(object target, UpdateObjectRequest req)
         {
             var privileges = (target as AxSecurityDuty)?.Privileges
                 ?? (target as AxSecurityRole)?.Privileges
@@ -291,7 +291,7 @@ namespace XppVsCode.Server.MetaModel
                     var perm = priv.DataEntityPermissions.FirstOrDefault(p => string.Equals(p.Name, dto.Name, StringComparison.OrdinalIgnoreCase));
                     bool isNew = perm == null;
                     if (isNew) perm = new AxSecurityDataEntityPermission { Name = dto.Name };
-                    if (SecurityGrantHelpers.TryParseGrantString(dto.Grant ?? "Read", out AccessGrant grant, out _))
+                    if (_grants.TryParseGrant(dto.Grant ?? "Read", out AccessGrant grant, out _))
                         perm.Grant = grant;
                     if (dto.IntegrationMode != null && Enum.TryParse(dto.IntegrationMode, true, out IntegrationMode mode))
                         perm.IntegrationMode = mode;
@@ -318,7 +318,7 @@ namespace XppVsCode.Server.MetaModel
             if (item != null) collection.Remove(item);
         }
 
-        private static List<EntryPointDto> ExtractEntryPoints(AxSecurityPrivilege priv) =>
+        private List<EntryPointDto> ExtractEntryPoints(AxSecurityPrivilege priv) =>
             priv.EntryPoints.Select(e => new EntryPointDto
             {
                 Name = e.Name,
@@ -328,7 +328,7 @@ namespace XppVsCode.Server.MetaModel
             }).ToList();
 
         /// <summary>Human-readable summary of what a security object grants after an update.</summary>
-        private static string DescribeSecurity(object target)
+        private string DescribeSecurity(object target)
         {
             var sb = new StringBuilder();
             if (target is AxSecurityPrivilege priv)

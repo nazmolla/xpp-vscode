@@ -4,6 +4,9 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using XppVsCode.Server.ElementTypes;
 using XppVsCode.Server.ElementTypes.Handlers;
+using XppVsCode.Server.ElementTypes.Handlers.DataModel;
+using XppVsCode.Server.ElementTypes.Handlers.SecurityAndConfig;
+using XppVsCode.Server.ElementTypes.Handlers.UserInterface;
 using XppVsCode.Server.Host;
 using XppVsCode.Server.MetaModel;
 using XppVsCode.Server.Ownership;
@@ -63,7 +66,10 @@ namespace XppVsCode.Server
         {
             CallerKind callerKind = ActivityLog.Enabled ? CallerKind.Agent : CallerKind.ExtensionUi;
             var labels = new LabelStore(config);
-            var bridge = new MetaModelBridge(new MetadataHost(config), labels, projectFile, projectStateFile, workspaceFolders);
+            var grantPolicy = new SecurityGrantPolicy();
+            var queryJoins = new QueryJoinRules();
+            var formFields = new FormFieldRules();
+            var bridge = new MetaModelBridge(new MetadataHost(config), labels, grantPolicy, queryJoins, formFields, projectFile, projectStateFile, workspaceFolders);
             var modelProfiles = new ModelProfileService(bridge);
             var ownershipClassifier = new OwnershipClassifier(bridge, modelProfiles);
             var ownershipPolicy = new OwnershipPolicy(callerKind, ownershipClassifier, modelProfiles);
@@ -91,12 +97,13 @@ namespace XppVsCode.Server
                     if (workspaceFolders != null)
                         roots.AddRange(workspaceFolders);
                     return roots;
-                });
+                },
+                grantPolicy: grantPolicy,
+                queryJoins: queryJoins,
+                formFields: formFields,
+                formPatternApplier: bridge);
 
             elementSystem.Registry.VerifyPlatformCoverage(provider: null, throwOnMissing: true);
-            if (elementSystem.Registry.TryGet("AxForm", out var formHandler)
-                && formHandler is XppVsCode.Server.ElementTypes.Handlers.UserInterface.AxFormHandler axFormHandler)
-                axFormHandler.PatternApplier = bridge.ApplyFormPatternJson;
 
             var schemaProvider = elementSystem.SchemaProvider;
             bridge.ConfigurePhase2Services(
@@ -134,6 +141,7 @@ namespace XppVsCode.Server
                 OwnershipPolicy = ownershipPolicy,
                 CodeExtensionValidator = codeExtValidator,
                 SchemaProvider = schemaProvider,
+                RequestKeyUsage = elementSystem.RequestKeyUsage,
             };
             var bridgeServer = new MetaModelBridgeServer(services);
             var client = new BridgeClient(bridgeServer);

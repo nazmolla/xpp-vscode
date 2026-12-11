@@ -13,11 +13,14 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
     /// </summary>
     public sealed class AxWorkflowAutomatedTaskHandler : ElementHandler<AxWorkflowAutomatedTask>
     {
+        private readonly IWorkflowClassRules _classRules;
+
         public AxWorkflowAutomatedTaskHandler(
             Func<IMetadataProvider> providerAccessor,
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
-            IPlatformValidatorRunner validatorRunner)
+            IPlatformValidatorRunner validatorRunner,
+            IWorkflowClassRules classRules)
             : base(
                 "AxWorkflowAutomatedTask",
                 providerAccessor,
@@ -26,6 +29,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
                 graphMapper,
                 validatorRunner)
         {
+            _classRules = classRules ?? throw new ArgumentNullException(nameof(classRules));
         }
 
         protected override IReadOnlyList<ValidationIssue> ValidateReferences(
@@ -42,9 +46,9 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
                 issues.Add(new ValidationIssue("ExecutionEventHandler",
                     "An automated task needs ExecutionEventHandler: the class implementing WorkflowElementExecutionEventHandler whose execute() does the work."));
 
-            WorkflowReferenceHelpers.ValidateDocumentClass(provider, candidate.Document, "Document", issues);
-            WorkflowReferenceHelpers.ValidateClassImplements(provider, candidate.ExecutionEventHandler, "WorkflowElementExecutionEventHandler", "ExecutionEventHandler", issues);
-            WorkflowReferenceHelpers.ValidateClassImplements(provider, candidate.CanceledEventHandler, "WorkflowElementCanceledEventHandler", "CanceledEventHandler", issues);
+            _classRules.ValidateDocumentClass(provider, candidate.Document, "Document", issues);
+            _classRules.ValidateClassImplements(provider, candidate.ExecutionEventHandler, "WorkflowElementExecutionEventHandler", "ExecutionEventHandler", issues);
+            _classRules.ValidateClassImplements(provider, candidate.CanceledEventHandler, "WorkflowElementCanceledEventHandler", "CanceledEventHandler", issues);
             WorkflowReferenceHelpers.ValidateOptionalConfigKey(provider, candidate.ConfigurationKey, "ConfigurationKey", issues);
 
             return issues;

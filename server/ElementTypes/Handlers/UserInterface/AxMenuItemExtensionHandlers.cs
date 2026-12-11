@@ -22,13 +22,16 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
     {
         private readonly Func<IMetadataProvider, string, TBase> _baseReader;
         private readonly ExtensionModificationCatalog _catalog;
+        private readonly IMenuItemLicenseRules _licenses;
 
         public MenuItemExtensionRuleSet(
             string extensionObjectType,
             string baseObjectType,
             Func<IMetadataProvider, string, TBase> baseReader,
+            IMenuItemLicenseRules licenses,
             ExtensionModificationCatalog catalog = null)
         {
+            _licenses = licenses ?? throw new ArgumentNullException(nameof(licenses));
             ExtensionObjectType = extensionObjectType ?? throw new ArgumentNullException(nameof(extensionObjectType));
             BaseObjectType = baseObjectType ?? throw new ArgumentNullException(nameof(baseObjectType));
             _baseReader = baseReader ?? throw new ArgumentNullException(nameof(baseReader));
@@ -89,9 +92,9 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
 
             foreach (string prop in new[] { "ViewUserLicense", "MaintainUserLicense" })
             {
-                string err = modMap.TryGetValue(prop, out string lic) ? MenuItemRules.LicenseValueError(prop, lic) : null;
+                string err = modMap.TryGetValue(prop, out string lic) ? _licenses.LicenseValueError(prop, lic) : null;
                 if (err != null)
-                    issues.Add(new ValidationIssue("PropertyModifications[" + prop + "]", err, allowedValues: MenuItemRules.StandardLicenses));
+                    issues.Add(new ValidationIssue("PropertyModifications[" + prop + "]", err, allowedValues: _licenses.StandardLicenses));
             }
 
             // Validate effective Object & ReportDesign if modified
@@ -153,6 +156,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
             IPlatformValidatorRunner validatorRunner,
+            IMenuItemLicenseRules licenses,
             ExtensionModificationCatalog extensionCatalog = null,
             MenuItemExtensionRuleSet<TExt, TBase> ruleSet = null,
             IElementTemplate<TExt> template = null)
@@ -163,7 +167,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
                 schemaValidator,
                 graphMapper,
                 validatorRunner,
-                extensionRules: ruleSet ?? new MenuItemExtensionRuleSet<TExt, TBase>(extensionObjectType, baseObjectType, baseReader, extensionCatalog))
+                extensionRules: ruleSet ?? new MenuItemExtensionRuleSet<TExt, TBase>(extensionObjectType, baseObjectType, baseReader, licenses, extensionCatalog))
         {
         }
 
@@ -190,6 +194,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
             IPlatformValidatorRunner validatorRunner,
+            IMenuItemLicenseRules licenses,
             ExtensionModificationCatalog extensionCatalog = null,
             MenuItemExtensionRuleSet<AxMenuItemDisplayExtension, AxMenuItemDisplay> ruleSet = null,
             IElementTemplate<AxMenuItemDisplayExtension> template = null)
@@ -201,6 +206,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
                 schemaValidator,
                 graphMapper,
                 validatorRunner,
+                licenses,
                 extensionCatalog,
                 ruleSet,
                 template)
@@ -216,6 +222,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
             IPlatformValidatorRunner validatorRunner,
+            IMenuItemLicenseRules licenses,
             ExtensionModificationCatalog extensionCatalog = null,
             MenuItemExtensionRuleSet<AxMenuItemActionExtension, AxMenuItemAction> ruleSet = null,
             IElementTemplate<AxMenuItemActionExtension> template = null)
@@ -227,6 +234,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
                 schemaValidator,
                 graphMapper,
                 validatorRunner,
+                licenses,
                 extensionCatalog,
                 ruleSet,
                 template)
@@ -242,6 +250,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
             IPlatformValidatorRunner validatorRunner,
+            IMenuItemLicenseRules licenses,
             ExtensionModificationCatalog extensionCatalog = null,
             MenuItemExtensionRuleSet<AxMenuItemOutputExtension, AxMenuItemOutput> ruleSet = null,
             IElementTemplate<AxMenuItemOutputExtension> template = null)
@@ -253,6 +262,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
                 schemaValidator,
                 graphMapper,
                 validatorRunner,
+                licenses,
                 extensionCatalog,
                 ruleSet,
                 template)

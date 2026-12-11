@@ -182,11 +182,18 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
     /// </summary>
     public sealed class AxWorkflowApprovalHandler : ElementHandler<AxWorkflowApproval>
     {
+        private readonly IWorkflowClassRules _classRules;
+        private readonly IWorkflowDocumentRules _documentRules;
+        private readonly IWorkflowOutcomeRules _outcomeRules;
+
         public AxWorkflowApprovalHandler(
             Func<IMetadataProvider> providerAccessor,
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
-            IPlatformValidatorRunner validatorRunner)
+            IPlatformValidatorRunner validatorRunner,
+            IWorkflowClassRules classRules,
+            IWorkflowDocumentRules documentRules,
+            IWorkflowOutcomeRules outcomeRules)
             : base(
                 "AxWorkflowApproval",
                 providerAccessor,
@@ -196,6 +203,9 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
                 validatorRunner,
                 new WorkflowApprovalPatcher(providerAccessor))
         {
+            _classRules = classRules ?? throw new ArgumentNullException(nameof(classRules));
+            _documentRules = documentRules ?? throw new ArgumentNullException(nameof(documentRules));
+            _outcomeRules = outcomeRules ?? throw new ArgumentNullException(nameof(outcomeRules));
         }
 
         protected override IReadOnlyList<ValidationIssue> ValidateReferences(
@@ -205,16 +215,16 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
         {
             var issues = new List<ValidationIssue>();
 
-            WorkflowReferenceHelpers.ValidateDocumentClass(provider, candidate.Document, "Document", issues);
+            _classRules.ValidateDocumentClass(provider, candidate.Document, "Document", issues);
             WorkflowReferenceHelpers.ValidateOptionalDisplayMenuItem(provider, candidate.DocumentMenuItem, "DocumentMenuItem", issues);
             WorkflowReferenceHelpers.ValidateOptionalActionMenuItem(provider, candidate.DelegateMenuItem, "DelegateMenuItem", issues);
             WorkflowReferenceHelpers.ValidateOptionalActionMenuItem(provider, candidate.ResubmitMenuItem, "ResubmitMenuItem", issues);
             WorkflowReferenceHelpers.ValidateOptionalConfigKey(provider, candidate.ConfigurationKey, "ConfigurationKey", issues);
-            WorkflowReferenceHelpers.ValidatePreviewFieldGroup(provider, candidate.Document, candidate.DocumentPreviewFieldGroup, "DocumentPreviewFieldGroup", issues);
+            _documentRules.ValidatePreviewFieldGroup(provider, candidate.Document, candidate.DocumentPreviewFieldGroup, "DocumentPreviewFieldGroup", issues);
 
-            WorkflowReferenceHelpers.ValidateClassImplements(provider, candidate.StartedEventHandler, "WorkflowElementStartedEventHandler", "StartedEventHandler", issues);
-            WorkflowReferenceHelpers.ValidateClassImplements(provider, candidate.CanceledEventHandler, "WorkflowElementCanceledEventHandler", "CanceledEventHandler", issues);
-            WorkflowReferenceHelpers.ValidateClassImplements(provider, candidate.WorkItemsCreatedEventHandler, "WorkflowWorkItemsCreatedEventHandler", "WorkItemsCreatedEventHandler", issues);
+            _classRules.ValidateClassImplements(provider, candidate.StartedEventHandler, "WorkflowElementStartedEventHandler", "StartedEventHandler", issues);
+            _classRules.ValidateClassImplements(provider, candidate.CanceledEventHandler, "WorkflowElementCanceledEventHandler", "CanceledEventHandler", issues);
+            _classRules.ValidateClassImplements(provider, candidate.WorkItemsCreatedEventHandler, "WorkflowWorkItemsCreatedEventHandler", "WorkItemsCreatedEventHandler", issues);
 
             ValidateSlot(provider, candidate.Approve, "Approve", WorkflowElementOutcomeType.Complete, issues);
             ValidateSlot(provider, candidate.Deny, "Deny", WorkflowElementOutcomeType.Deny, issues);
@@ -233,15 +243,15 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
         /// Each slot has one outcome type (116/116 standard approvals), an enabled slot needs its action menu item, and its
         /// event handler implements the interface of that outcome (checked by ValidateOutcome).
         /// </summary>
-        private static void ValidateSlot(IMetadataProvider provider, AxWorkflowOutcome outcome, string slot, WorkflowElementOutcomeType expected, List<ValidationIssue> issues)
+        private void ValidateSlot(IMetadataProvider provider, AxWorkflowOutcome outcome, string slot, WorkflowElementOutcomeType expected, List<ValidationIssue> issues)
         {
-            WorkflowReferenceHelpers.ValidateOutcome(provider, outcome, slot, issues);
+            _outcomeRules.ValidateOutcome(provider, outcome, slot, issues);
             if (outcome == null) return;
             if (outcome.Type != expected)
                 issues.Add(new ValidationIssue(slot + ".Type",
                     "The " + slot + " outcome has Type " + expected + " (as in every standard approval); '" + outcome.Type + "' would make it behave like another outcome. Leave type out or pass '" + expected + "'.",
                     allowedValues: new[] { expected.ToString() }));
-            WorkflowReferenceHelpers.ValidateEnabledOutcomeHasMenuItem(outcome, slot, issues);
+            _outcomeRules.ValidateEnabledOutcomeHasMenuItem(outcome, slot, issues);
         }
     }
 }

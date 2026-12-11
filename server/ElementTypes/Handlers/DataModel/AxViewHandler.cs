@@ -664,119 +664,6 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             return names;
         }
 
-        /// <summary>
-        /// Warnings for joins with relations=true (UseRelations=Yes, no explicit link) between two tables that no relation links.
-        /// Standard queries, views and entities do it rarely (8 of 1,434 such joins); the platform saves and compiles it, so it is
-        /// reported, not refused. Only data sources in <paramref name="onlyNames"/> are checked.
-        /// </summary>
-        public static List<string> UnrelatedJoinWarnings(AxQuerySimple query, IMetadataProvider provider, ICollection<string> onlyNames)
-        {
-            var warnings = new List<string>();
-            if (query?.DataSources == null || provider == null || onlyNames == null || onlyNames.Count == 0) return warnings;
-
-            void Walk(AxQuerySimpleDataSource parent)
-            {
-                foreach (var child in parent.DataSources ?? Enumerable.Empty<AxQuerySimpleEmbeddedDataSource>())
-                {
-                    if (child == null) continue;
-                    if (onlyNames.Contains(child.Name)
-                        && child.UseRelations == NoYes.Yes
-                        && (child.Relations == null || child.Relations.Count == 0)
-                        && !string.IsNullOrWhiteSpace(parent.Table) && !string.IsNullOrWhiteSpace(child.Table)
-                        && !TablesRelated(provider, parent.Table, child.Table))
-                    {
-                        warnings.Add("Data source '" + child.Name + "' (" + child.Table + ") joins '" + parent.Name + "' (" + parent.Table
-                            + ") with relations=true, but no relation links " + child.Table + " and " + parent.Table
-                            + " (no table relation either way, including extensions and base tables, and no EDT reference), so the join has no link to use. "
-                            + "Standard joins with relations=true are between related tables (1,426 of 1,434). Join a related table, or give the link: "
-                            + "\"relations\":[{\"field\":\"<" + parent.Table + " field>\",\"relatedField\":\"<" + child.Table + " field>\"}].");
-                    }
-                    Walk(child);
-                }
-            }
-
-            foreach (var root in query.DataSources)
-                if (root != null) Walk(root);
-            return warnings;
-        }
-
-        /// <summary>
-        /// True when a table relation (on either table, its extensions or base tables) or an EDT reference of a field links the
-        /// two tables; also true when either is not a table (views, entities, maps: not checked).
-        /// </summary>
-        public static bool TablesRelated(IMetadataProvider provider, string a, string b)
-        {
-            var chainA = TableChain(provider, a);
-            var chainB = TableChain(provider, b);
-            if (chainA.Count == 0 || chainB.Count == 0) return true;
-            return LinksTo(provider, chainA, chainB) || LinksTo(provider, chainB, chainA);
-        }
-
-        private static List<AxTable> TableChain(IMetadataProvider provider, string name)
-        {
-            var chain = new List<AxTable>();
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            string cur = name;
-            while (!string.IsNullOrWhiteSpace(cur) && seen.Add(cur) && chain.Count < 12)
-            {
-                var t = DataModelReferenceLookup.ReadTable(provider, cur);
-                if (t == null) break;
-                chain.Add(t);
-                cur = t.Extends;
-            }
-            return chain;
-        }
-
-        private static bool LinksTo(IMetadataProvider provider, List<AxTable> from, List<AxTable> to)
-        {
-            var toNames = new HashSet<string>(to.Select(t => t.Name), StringComparer.OrdinalIgnoreCase);
-            // A relation to a table derived from the other one counts too.
-            bool Hits(string target) =>
-                !string.IsNullOrWhiteSpace(target) && TableChain(provider, target).Select(t => t.Name).Concat(new[] { target }).Any(toNames.Contains);
-
-            foreach (var table in from)
-            {
-                var relations = new List<AxTableRelation>(table.Relations ?? Enumerable.Empty<AxTableRelation>());
-                var fields = new List<AxTableField>(table.Fields ?? Enumerable.Empty<AxTableField>());
-                foreach (string key in DataModelReferenceLookup.GetExtensionKeys(provider.TableExtensions.GetPrimaryKeys(), table.Name))
-                {
-                    var ext = provider.TableExtensions.Read(key);
-                    if (ext?.Relations != null) relations.AddRange(ext.Relations);
-                    if (ext?.Fields != null) fields.AddRange(ext.Fields);
-                }
-                if (relations.Any(r => r != null && Hits(r.RelatedTable))) return true;
-                foreach (var f in fields)
-                {
-                    if (f == null || string.IsNullOrWhiteSpace(f.ExtendedDataType)) continue;
-                    if (EdtReferencedTables(provider, f.ExtendedDataType).Any(Hits)) return true;
-                }
-            }
-            return false;
-        }
-
-        private static IEnumerable<string> EdtReferencedTables(IMetadataProvider provider, string edtName)
-        {
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            string cur = edtName;
-            while (!string.IsNullOrWhiteSpace(cur) && seen.Add(cur) && seen.Count <= 12)
-            {
-                var edt = DataModelReferenceLookup.ReadEdt(provider, cur);
-                if (edt == null) yield break;
-                if (!string.IsNullOrWhiteSpace(edt.ReferenceTable)) yield return edt.ReferenceTable;
-                foreach (var tr in edt.TableReferences ?? Enumerable.Empty<AxEdtTableReference>())
-                    if (!string.IsNullOrWhiteSpace(tr?.Table)) yield return tr.Table;
-                if (edt.Relations != null)
-                {
-                    foreach (object rel in edt.Relations)
-                    {
-                        string t = rel?.GetType().GetProperty("Table")?.GetValue(rel) as string;
-                        if (!string.IsNullOrWhiteSpace(t)) yield return t;
-                    }
-                }
-                cur = edt.Extends;
-            }
-        }
-
         public static void ValidateQuerySimpleDataSources(
             AxQuerySimple query,
             IMetadataProvider provider,
@@ -1338,11 +1225,18 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
     /// </summary>
     public sealed class AxViewHandler : ElementHandler<AxView>
     {
+        private readonly IReadOutputWriter _readOutput;
+        private readonly IDataModelReadShapes _readShapes;
+        private readonly IQueryJoinRules _joins;
+
         public AxViewHandler(
             Func<IMetadataProvider> providerAccessor,
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
             IPlatformValidatorRunner validatorRunner,
+            IReadOutputWriter readOutput,
+            IDataModelReadShapes readShapes,
+            IQueryJoinRules joins,
             ViewIncrementalPatcher patcher = null,
             IElementTemplate<AxView> template = null)
             : base(
@@ -1354,6 +1248,9 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 validatorRunner,
                 patcher: patcher ?? new ViewIncrementalPatcher(graphMapper))
         {
+            _readOutput = readOutput ?? throw new ArgumentNullException(nameof(readOutput));
+            _readShapes = readShapes ?? throw new ArgumentNullException(nameof(readShapes));
+            _joins = joins ?? throw new ArgumentNullException(nameof(joins));
         }
 
         protected override IReadOnlyList<ValidationIssue> ValidateReferences(AxView candidate, IMetadataProvider provider, bool isCreate)
@@ -1470,7 +1367,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
 
         protected override void OnAfterCommit(AxView committed, IMetadataProvider provider, ElementWriteInput input, bool isCreate, List<string> reportLines)
         {
-            foreach (string w in QueryMetadataBuilder.UnrelatedJoinWarnings(
+            foreach (string w in _joins.UnrelatedJoinWarnings(
                 committed.ViewMetadata, provider, QueryMetadataBuilder.RequestedDataSourceNames(input.ParsedRequest)))
                 reportLines.Add("WARNING: " + w);
         }
@@ -1478,66 +1375,13 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
         protected override void EnrichReadResult(AxView element, IMetadataProvider provider, ReadObjectResult result)
         {
             if (element.ViewMetadata != null)
-                DataEntityRules.AddReadArray(result, "dataSources", DataEntityRules.QueryDataSourcesForRead(element.ViewMetadata));
-            DataEntityRules.AddReadArray(result, "fields", ViewFieldsForRead(element.Fields));
+                _readOutput.AddReadArray(result, "dataSources", _readShapes.QueryDataSourcesForRead(element.ViewMetadata));
+            _readOutput.AddReadArray(result, "fields", _readShapes.ViewFieldsForRead(element.Fields));
             var groups = (element.FieldGroups ?? Enumerable.Empty<AxTableFieldGroup>()).Where(g => g?.Fields != null && g.Fields.Count > 0).ToList();
             if (groups.Count > 0)
                 result.FieldGroups = DataModelReferenceLookup.ExtractTableFieldGroups(groups);
-            DataEntityRules.AddReadArray(result, "relations", ViewRelationsForRead(element.Relations));
+            _readOutput.AddReadArray(result, "relations", _readShapes.ViewRelationsForRead(element.Relations));
         }
 
-        private static List<Dictionary<string, object>> ViewFieldsForRead(IEnumerable<AxViewField> fields)
-        {
-            var list = new List<Dictionary<string, object>>();
-            foreach (var f in fields ?? Enumerable.Empty<AxViewField>())
-            {
-                if (f == null) continue;
-                var d = new Dictionary<string, object> { ["name"] = f.Name };
-                if (f is AxViewFieldBound b)
-                {
-                    d["dataSource"] = b.DataSource ?? "";
-                    d["dataField"] = b.DataField ?? "";
-                }
-                else if (f is AxViewFieldComputed c)
-                {
-                    d["fieldType"] = "Computed" + c.GetType().Name.Substring("AxViewFieldComputed".Length);
-                    d["viewMethod"] = !string.IsNullOrEmpty(c.ViewMethod) ? c.ViewMethod : c.Method;
-                    if (!string.IsNullOrEmpty(c.ExtendedDataType)) d["extendedDataType"] = c.ExtendedDataType;
-                    if (c is AxViewFieldComputedEnum ce && !string.IsNullOrEmpty(ce.EnumType)) d["enumType"] = ce.EnumType;
-                }
-                if (!string.IsNullOrEmpty(f.Label)) d["label"] = f.Label;
-                if (!string.IsNullOrEmpty(f.HelpText)) d["helpText"] = f.HelpText;
-                var props = DataEntityRules.NonDefaultScalars(f, "Name", "DataSource", "DataField", "Label", "HelpText", "ViewMethod", "Method",
-                    "ExtendedDataType", "EnumType");
-                if (props.Count > 0) d["properties"] = props;
-                list.Add(d);
-            }
-            return list;
-        }
-
-        private static List<Dictionary<string, object>> ViewRelationsForRead(IEnumerable<AxViewRelation> relations)
-        {
-            var list = new List<Dictionary<string, object>>();
-            foreach (var r in relations ?? Enumerable.Empty<AxViewRelation>())
-            {
-                if (r == null) continue;
-                var d = new Dictionary<string, object> { ["name"] = r.Name, ["relatedTable"] = r.RelatedTable ?? "" };
-                var props = DataEntityRules.NonDefaultScalars(r, "Name", "RelatedTable");
-                if (props.Count > 0) d["properties"] = props;
-                var constraints = new List<Dictionary<string, object>>();
-                foreach (var c in r.Constraints ?? Enumerable.Empty<AxViewRelationConstraint>())
-                {
-                    if (c is AxViewRelationConstraintField cf)
-                        constraints.Add(new Dictionary<string, object> { ["field"] = cf.Field, ["relatedField"] = cf.RelatedField });
-                    else if (c is AxViewRelationConstraintFixed fx)
-                        constraints.Add(new Dictionary<string, object> { ["constraintType"] = "Fixed", ["field"] = fx.Field, ["value"] = fx.Value });
-                    else if (c is AxViewRelationConstraintRelatedFixed rf)
-                        constraints.Add(new Dictionary<string, object> { ["constraintType"] = "RelatedFixed", ["relatedField"] = rf.RelatedField, ["value"] = rf.Value });
-                }
-                d["constraints"] = constraints;
-                list.Add(d);
-            }
-            return list;
-        }
     }
 }

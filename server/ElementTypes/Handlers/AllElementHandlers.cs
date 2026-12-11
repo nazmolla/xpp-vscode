@@ -4,7 +4,11 @@ using System.Collections.ObjectModel;
 using Microsoft.Dynamics.AX.Metadata.Providers;
 using XppVsCode.Server.ElementTypes.Handlers.CodeAndResources;
 using XppVsCode.Server.ElementTypes.Handlers.DataModel;
+using XppVsCode.Server.ElementTypes.Handlers.SecurityAndConfig;
+using XppVsCode.Server.ElementTypes.Handlers.UserInterface;
+using XppVsCode.Server.ElementTypes.Handlers.Workflow;
 using XppVsCode.Server.Ownership;
+using XppVsCode.Server.Tools;
 
 namespace XppVsCode.Server.ElementTypes.Handlers
 {
@@ -20,8 +24,12 @@ namespace XppVsCode.Server.ElementTypes.Handlers
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
             IPlatformValidatorRunner validatorRunner,
-            ExtensionModificationCatalog modificationCatalog)
+            ExtensionModificationCatalog modificationCatalog,
+            IRequestKeyUsage requestKeyUsage,
+            ElementRuleServices rules)
         {
+            RequestKeyUsage = requestKeyUsage ?? throw new ArgumentNullException(nameof(requestKeyUsage));
+            Rules = rules ?? throw new ArgumentNullException(nameof(rules));
             Registry = registry ?? throw new ArgumentNullException(nameof(registry));
             SchemaProvider = schemaProvider ?? throw new ArgumentNullException(nameof(schemaProvider));
             SchemaValidator = schemaValidator ?? throw new ArgumentNullException(nameof(schemaValidator));
@@ -36,6 +44,11 @@ namespace XppVsCode.Server.ElementTypes.Handlers
         public IMetadataGraphMapper GraphMapper { get; }
         public IPlatformValidatorRunner ValidatorRunner { get; }
         public ExtensionModificationCatalog ModificationCatalog { get; }
+
+        /// <summary>Which request keys the handlers read; the bridge server tracks each write request with it.</summary>
+        public IRequestKeyUsage RequestKeyUsage { get; }
+
+        public ElementRuleServices Rules { get; }
 
         public void InvalidateCache() => ValidatorRunner.InvalidateCache();
     }
@@ -54,17 +67,42 @@ namespace XppVsCode.Server.ElementTypes.Handlers
             Func<IReadOnlyList<string>> assemblySearchDirsAccessor = null,
             IRemovedFieldsStore removedFieldsStore = null,
             Action<string, string> onCompanionElementCreated = null,
-            Func<IReadOnlyList<string>> allowedSourceRootsAccessor = null)
+            Func<IReadOnlyList<string>> allowedSourceRootsAccessor = null,
+            ISecurityGrantPolicy grantPolicy = null,
+            IQueryJoinRules queryJoins = null,
+            IFormFieldRules formFields = null,
+            IFormPatternApplier formPatternApplier = null,
+            Func<string> toolDefinitionsAccessor = null)
         {
             if (providerAccessor == null)
                 throw new ArgumentNullException(nameof(providerAccessor));
 
+            var classHierarchy = new ClassHierarchy();
+            var readOutput = new ReadOutputWriter();
+            var workflowClasses = new WorkflowClassRules(classHierarchy);
+            var rules = new ElementRuleServices(
+                classHierarchy,
+                grantPolicy ?? new SecurityGrantPolicy(),
+                readOutput,
+                new DataModelReadShapes(readOutput),
+                new DataEntityPublicNames(),
+                new DataEntityStagingTableBuilder(),
+                new EntityFieldMappingRules(),
+                new MenuItemLicenseRules(),
+                workflowClasses,
+                new WorkflowDocumentRules(classHierarchy),
+                new WorkflowOutcomeRules(workflowClasses),
+                queryJoins ?? new QueryJoinRules(),
+                formFields ?? new FormFieldRules(),
+                formPatternApplier);
+
             var catalog = new ExtensionModificationCatalog();
             var deferredRegistry = new DeferredElementTypeRegistry();
             var schemaProvider = new MetadataSchemaProvider(deferredRegistry, catalog);
-            var schemaValidator = new SchemaValidator(schemaProvider);
+            var requestKeyUsage = new RequestKeyUsage(toolDefinitionsAccessor ?? McpToolRegistry.LoadDefinitions);
+            var schemaValidator = new SchemaValidator(schemaProvider, requestKeyUsage);
             var graphMapper = new MetadataGraphMapper(schemaProvider);
-            var validatorRunner = new PlatformValidatorRunner(deferredRegistry);
+            var validatorRunner = new PlatformValidatorRunner(new PlatformDiagnosticPolicy(classHierarchy), deferredRegistry);
             var removedStore = removedFieldsStore ?? new LocalAppDataRemovedFieldsStore();
 
             var handlers = new List<IElementHandler>(78);
@@ -73,6 +111,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers
                 schemaValidator,
                 graphMapper,
                 validatorRunner,
+                rules,
                 catalog,
                 removedStore,
                 onCompanionElementCreated));
@@ -82,12 +121,14 @@ namespace XppVsCode.Server.ElementTypes.Handlers
                 schemaValidator,
                 graphMapper,
                 validatorRunner,
+                rules,
                 catalog));
             handlers.AddRange(DomainElementHandlers.CreateAll(
                 providerAccessor,
                 schemaValidator,
                 graphMapper,
                 validatorRunner,
+                rules,
                 catalog,
                 codeExtensionValidator,
                 customMetadataFolderAccessor,
@@ -104,7 +145,9 @@ namespace XppVsCode.Server.ElementTypes.Handlers
                 schemaValidator,
                 graphMapper,
                 validatorRunner,
-                catalog);
+                catalog,
+                requestKeyUsage,
+                rules);
         }
 
         public static ElementTypeRegistry CreateRegistry(

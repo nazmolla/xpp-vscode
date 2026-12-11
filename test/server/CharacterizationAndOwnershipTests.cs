@@ -192,7 +192,8 @@ namespace XppVsCode.Server.Tests
             var host = new MetadataHost(new DynamicsMetadataConfig { CustomMetadataFolder = @"C:\FakeCustomStore" });
             typeof(MetadataHost).GetField("_metaService", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(host, MetaService);
             typeof(MetadataHost).GetField("_provider", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(host, MetadataProvider);
-            return new MetaModelBridge(host, new LabelStore(new DynamicsMetadataConfig()), projectFile: null);
+            return new MetaModelBridge(host, new LabelStore(new DynamicsMetadataConfig()), new XppVsCode.Server.ElementTypes.Handlers.SecurityAndConfig.SecurityGrantPolicy(), new XppVsCode.Server.ElementTypes.Handlers.DataModel.QueryJoinRules(),
+                new XppVsCode.Server.ElementTypes.Handlers.UserInterface.FormFieldRules(), projectFile: null);
         }
 
         private object InvokeMetaService(System.Reflection.MethodInfo method, object[] args)

@@ -482,9 +482,20 @@ namespace XppVsCode.Server.ElementTypes.Templates
         // properties override these defaults.
         private static T WithLicenses<T>(T item) where T : AxMenuItem
         {
-            XppVsCode.Server.ElementTypes.Handlers.UserInterface.MenuItemRules.SetEnum(item, "ViewUserLicense", "Universal");
-            XppVsCode.Server.ElementTypes.Handlers.UserInterface.MenuItemRules.SetEnum(item, "MaintainUserLicense", "Enterprise");
+            SetEnumIfPresent(item, "ViewUserLicense", "Universal");
+            SetEnumIfPresent(item, "MaintainUserLicense", "Enterprise");
             return item;
+        }
+
+        // Ignores properties or values this platform version lacks.
+        private static void SetEnumIfPresent(object item, string property, string value)
+        {
+            var prop = item?.GetType().GetProperty(property);
+            if (prop == null || !prop.CanWrite) return;
+            if (prop.PropertyType.IsEnum && Enum.GetNames(prop.PropertyType).Contains(value))
+                prop.SetValue(item, Enum.Parse(prop.PropertyType, value));
+            else if (prop.PropertyType == typeof(string))
+                prop.SetValue(item, value);
         }
         public static AxTile CreateTile(string name) { RequireName(name); return new AxTile { Name = name }; }
 

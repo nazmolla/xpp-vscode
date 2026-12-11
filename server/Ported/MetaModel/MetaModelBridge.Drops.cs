@@ -75,7 +75,7 @@ namespace XppVsCode.Server.MetaModel
             Rule(new[] { "AxSecurityPrivilege" }, MenuItemTypes, "EntryPoints", c => Named(new AxSecurityEntryPointReference
             {
                 ObjectName = c.SourceName, ObjectType = EntryPointTypeOf(c.SourceType),
-                Grant = SecurityGrantHelpers.DefaultGrantForEntryPoint(EntryPointTypeOf(c.SourceType), (c.Element as AxSecurityPrivilege)?.Name),
+                Grant = c.Bridge._grants.DefaultGrantForEntryPoint(EntryPointTypeOf(c.SourceType), (c.Element as AxSecurityPrivilege)?.Name),
             }, c)),
             Rule(new[] { "AxSecurityPrivilege" }, new[] { "AxService" }, "EntryPoints", c => c.Bridge.ServiceEntryPoints(c)),
             Rule(new[] { "AxSecurityPrivilege" }, new[] { "AxDataEntityView" }, "DataEntityPermissions", c => Granted(new AxSecurityDataEntityPermission(), c)),
@@ -440,7 +440,7 @@ namespace XppVsCode.Server.MetaModel
         {
             object created = Exact(item, c);
             if (created != null)
-                created.GetType().GetProperty("Grant")?.SetValue(created, SecurityGrantHelpers.ReadGrant());
+                created.GetType().GetProperty("Grant")?.SetValue(created, c.Bridge._grants.ReadGrant());
             return created;
         }
 
@@ -546,7 +546,7 @@ namespace XppVsCode.Server.MetaModel
                 var entryPoint = new AxSecurityEntryPointReference
                 {
                     ObjectType = EntryPointType.ServiceOperation, ObjectName = c.SourceName, ObjectChildName = operation.Name,
-                    Grant = SecurityGrantHelpers.DefaultGrantForEntryPoint(EntryPointType.ServiceOperation, (c.Element as AxSecurityPrivilege)?.Name),
+                    Grant = _grants.DefaultGrantForEntryPoint(EntryPointType.ServiceOperation, (c.Element as AxSecurityPrivilege)?.Name),
                 };
                 // Named Service_operation like the agent tools; standard entry point names never contain '.'.
                 entryPoint.Name = UniqueName(c.Items, c.SourceName + "_" + operation.Name, entryPoints);

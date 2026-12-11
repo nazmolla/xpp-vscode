@@ -259,11 +259,16 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
     /// </summary>
     public sealed class AxWorkflowTemplateHandler : ElementHandler<AxWorkflowTemplate>
     {
+        private readonly IWorkflowClassRules _classRules;
+        private readonly IWorkflowDocumentRules _documentRules;
+
         public AxWorkflowTemplateHandler(
             Func<IMetadataProvider> providerAccessor,
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
-            IPlatformValidatorRunner validatorRunner)
+            IPlatformValidatorRunner validatorRunner,
+            IWorkflowClassRules classRules,
+            IWorkflowDocumentRules documentRules)
             : base(
                 "AxWorkflowTemplate",
                 providerAccessor,
@@ -273,6 +278,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
                 validatorRunner,
                 new WorkflowTemplatePatcher(providerAccessor))
         {
+            _classRules = classRules ?? throw new ArgumentNullException(nameof(classRules));
+            _documentRules = documentRules ?? throw new ArgumentNullException(nameof(documentRules));
         }
 
         protected override IReadOnlyList<ValidationIssue> ValidateReferences(
@@ -291,15 +298,15 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
                 issues.Add(new ValidationIssue("Category", "AxWorkflowCategory '" + candidate.Category + "' was not found in WorkflowCategories."));
             }
 
-            WorkflowReferenceHelpers.ValidateDocumentClass(provider, candidate.Document, "Document", issues);
+            _classRules.ValidateDocumentClass(provider, candidate.Document, "Document", issues);
             WorkflowReferenceHelpers.ValidateOptionalDisplayMenuItem(provider, candidate.DocumentMenuItem, "DocumentMenuItem", issues);
             WorkflowReferenceHelpers.ValidateOptionalActionMenuItem(provider, candidate.SubmitToWorkflowMenuItem, "SubmitToWorkflowMenuItem", issues);
             WorkflowReferenceHelpers.ValidateOptionalActionMenuItem(provider, candidate.CancelMenuItem, "CancelMenuItem", issues);
             WorkflowReferenceHelpers.ValidateOptionalConfigKey(provider, candidate.ConfigurationKey, "ConfigurationKey", issues);
 
-            WorkflowReferenceHelpers.ValidateClassImplements(provider, candidate.StartedEventHandler, "WorkflowStartedEventHandler", "StartedEventHandler", issues);
-            WorkflowReferenceHelpers.ValidateClassImplements(provider, candidate.CompletedEventHandler, "WorkflowCompletedEventHandler", "CompletedEventHandler", issues);
-            WorkflowReferenceHelpers.ValidateClassImplements(provider, candidate.CanceledEventHandler, "WorkflowCanceledEventHandler", "CanceledEventHandler", issues);
+            _classRules.ValidateClassImplements(provider, candidate.StartedEventHandler, "WorkflowStartedEventHandler", "StartedEventHandler", issues);
+            _classRules.ValidateClassImplements(provider, candidate.CompletedEventHandler, "WorkflowCompletedEventHandler", "CompletedEventHandler", issues);
+            _classRules.ValidateClassImplements(provider, candidate.CanceledEventHandler, "WorkflowCanceledEventHandler", "CanceledEventHandler", issues);
             // 12/47 standard ConfigDataChangeEventHandler classes don't implement the interface: only warned after the save.
             WorkflowReferenceHelpers.ValidateOptionalClass(provider, candidate.ConfigDataChangeEventHandler, "ConfigDataChangeEventHandler", issues);
 
@@ -324,7 +331,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
                     string path = "LineItemWorkflows[" + i + "]";
                     WorkflowReferenceHelpers.ValidateLineItemWorkflow(provider, liw, path, issues);
                     if (liw != null)
-                        WorkflowReferenceHelpers.ValidateLineItemRelation(provider, candidate.Document, liw.LineItemWorkflowRelation, path + ".LineItemWorkflowRelation", issues);
+                        _documentRules.ValidateLineItemRelation(provider, candidate.Document, liw.LineItemWorkflowRelation, path + ".LineItemWorkflowRelation", issues);
                 }
             }
 
@@ -343,7 +350,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
                 reportLines.Add("WARNING: SubmitToWorkflowMenuItem is empty: users cannot submit documents to this workflow. Set it to the action menu item of the submit class (108/124 standard types have one).");
             if (string.IsNullOrWhiteSpace(committed.CancelMenuItem))
                 reportLines.Add("WARNING: CancelMenuItem is empty: a submitted workflow cannot be canceled from the document. Set it to an action menu item on WorkflowCancelManager (100/124 standard types have one).");
-            if (WorkflowReferenceHelpers.KnownNotToImplement(provider, committed.ConfigDataChangeEventHandler, "WorkflowConfigDataChangeEventHandler"))
+            if (_classRules.KnownNotToImplement(provider, committed.ConfigDataChangeEventHandler, "WorkflowConfigDataChangeEventHandler"))
                 reportLines.Add("WARNING: ConfigDataChangeEventHandler '" + committed.ConfigDataChangeEventHandler + "' does not implement WorkflowConfigDataChangeEventHandler, so it is never called.");
         }
     }

@@ -933,7 +933,9 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
             IPlatformValidatorRunner validatorRunner,
             FormAuthoringSupport support = null,
             FormIncrementalPatcher patcher = null,
-            IElementTemplate<AxForm> template = null)
+            IElementTemplate<AxForm> template = null,
+            IFormPatternApplier patternApplier = null,
+            IReadOutputWriter readOutput = null)
             : base(
                 "AxForm",
                 providerAccessor,
@@ -947,7 +949,11 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
             _providerAccessor = providerAccessor ?? throw new ArgumentNullException(nameof(providerAccessor));
             _graphMapper = graphMapper ?? throw new ArgumentNullException(nameof(graphMapper));
             _support = support ?? new FormAuthoringSupport(schemaProvider, graphMapper);
+            _patternApplier = patternApplier;
+            _readOutput = readOutput ?? throw new ArgumentNullException(nameof(readOutput));
         }
+
+        private readonly IReadOutputWriter _readOutput;
 
         public override MetaModelResult Create(ElementWriteInput input)
         {
@@ -982,8 +988,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
             return res;
         }
 
-        /// <summary>Applies a form pattern with the pattern engine: body as xpp_apply_form_pattern, result JSON. Set by the host.</summary>
-        public Func<string, string> PatternApplier { get; set; }
+        /// <summary>The form pattern engine (null when the host has none, e.g. in unit tests).</summary>
+        private readonly IFormPatternApplier _patternApplier;
 
         private static string TakeDesignPattern(ref ElementWriteInput input, out string version)
         {
@@ -1006,10 +1012,10 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
 
         private string CheckPatternRequest(string formName, string pattern, string version)
         {
-            if (PatternApplier == null)
+            if (_patternApplier == null)
                 return "'Pattern' cannot be set as a property: a pattern also needs its controls. Create the form without it, then apply the pattern with xpp_apply_form_pattern.";
             var json = new JavaScriptSerializer();
-            var preview = json.DeserializeObject(PatternApplier(json.Serialize(new Dictionary<string, object>
+            var preview = json.DeserializeObject(_patternApplier.ApplyFormPatternJson(json.Serialize(new Dictionary<string, object>
             {
                 ["objectName"] = formName, ["pattern"] = pattern, ["patternVersion"] = version, ["checkOnly"] = true,
             }))) as Dictionary<string, object>;
@@ -1027,7 +1033,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
             var body = new Dictionary<string, object> { ["objectName"] = input.ObjectName, ["pattern"] = pattern };
             if (version != null) body["patternVersion"] = version;
             if (!string.IsNullOrWhiteSpace(dataSource)) body["dataSource"] = dataSource;
-            var result = json.DeserializeObject(PatternApplier(json.Serialize(body))) as Dictionary<string, object>;
+            var result = json.DeserializeObject(_patternApplier.ApplyFormPatternJson(json.Serialize(body))) as Dictionary<string, object>;
             if (result == null || !(result.TryGetValue("success", out object ok) && ok is bool b && b))
                 return "WARNING: the form was saved without its pattern: " + (result?.TryGetValue("message", out object m) == true ? m : "the pattern could not be applied")
                     + " Apply it with xpp_apply_form_pattern.";
@@ -1213,7 +1219,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
                     Table = ds.Table,
                     ParentDataSource = ds.JoinSource,
                     LinkType = string.IsNullOrEmpty(ds.JoinSource) ? null : ds.LinkType.ToString(),
-                    Properties = NullIfEmpty(FormAuthoringSupport.NonDefaultScalarProperties(ds, "Table", "JoinSource", "LinkType"))
+                    Properties = NullIfEmpty(_readOutput.NonDefaultScalars(ds, "Name", "Type", "ElementPosition", "Table", "JoinSource", "LinkType"))
                 }).ToList(),
                 TypedMetadataJson = serializer.Serialize(graph),
                 Message = "Form '" + objectName + "' has " + controlCount + " control(s). Design.Controls is omitted from read summary; call xpp_get_form_layout with formName='" + objectName + "' to inspect controls and design."
@@ -1384,7 +1390,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
                 else if (ds.Fields != null)
                 {
                     // Populate any missing table fields on data sources added via typedMetadata (matching VS designer behavior).
-                    var tableFields = FormAuthoringSupport.DataSourceFieldNames(provider, ds.Table);
+                    var tableFields = _support.DataSourceFieldNames(provider, ds.Table);
                     if (tableFields != null)
                     {
                         var present = new HashSet<string>(

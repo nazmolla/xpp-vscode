@@ -128,11 +128,14 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
     /// </summary>
     public sealed class AxTableCollectionHandler : ElementHandler<AxTableCollection>
     {
+        private readonly IReadOutputWriter _readOutput;
+
         public AxTableCollectionHandler(
             Func<IMetadataProvider> providerAccessor,
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
             IPlatformValidatorRunner validatorRunner,
+            IReadOutputWriter readOutput,
             TableCollectionPatcher patcher = null,
             IElementTemplate<AxTableCollection> template = null)
             : base(
@@ -144,6 +147,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 validatorRunner,
                 patcher: patcher ?? new TableCollectionPatcher())
         {
+            _readOutput = readOutput ?? throw new ArgumentNullException(nameof(readOutput));
         }
 
         protected override IReadOnlyList<ValidationIssue> ValidateReferences(
@@ -192,7 +196,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
 
         protected override void EnrichReadResult(AxTableCollection element, IMetadataProvider provider, ReadObjectResult result)
         {
-            DataEntityRules.AddReadArray(result, "tables",
+            _readOutput.AddReadArray(result, "tables",
                 (element.Tables ?? Enumerable.Empty<AxTableCollectionTableReference>()).Where(t => t != null && !string.IsNullOrEmpty(t.Name)).Select(t => t.Name).ToList());
         }
     }

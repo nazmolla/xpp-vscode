@@ -148,6 +148,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
         where TAx : AxWorkflowProvider, INamedObject
     {
         private readonly string _providerInterface;
+        private readonly IWorkflowClassRules _classRules;
 
         public AxWorkflowProviderHandler(
             string objectType,
@@ -156,7 +157,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
             IElementTemplate<TAx> template,
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
-            IPlatformValidatorRunner validatorRunner)
+            IPlatformValidatorRunner validatorRunner,
+            IWorkflowClassRules classRules)
             : base(
                 objectType,
                 providerAccessor,
@@ -167,6 +169,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
                 new WorkflowProviderPatcher<TAx>(providerAccessor))
         {
             _providerInterface = providerInterface;
+            _classRules = classRules ?? throw new ArgumentNullException(nameof(classRules));
         }
 
         protected override IReadOnlyList<ValidationIssue> ValidateReferences(
@@ -186,7 +189,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
             if (string.IsNullOrWhiteSpace(candidate.ProviderClass))
                 issues.Add(new ValidationIssue("ProviderClass", "ProviderClass is required: the class implementing " + _providerInterface + " that the workflow runtime calls."));
             else
-                WorkflowReferenceHelpers.ValidateClassImplements(provider, candidate.ProviderClass, _providerInterface, "ProviderClass", issues);
+                _classRules.ValidateClassImplements(provider, candidate.ProviderClass, _providerInterface, "ProviderClass", issues);
 
             if (candidate.WorkflowTemplates != null)
             {
@@ -215,7 +218,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
             Func<IMetadataProvider> providerAccessor,
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
-            IPlatformValidatorRunner validatorRunner)
+            IPlatformValidatorRunner validatorRunner,
+            IWorkflowClassRules classRules)
             : base(
                 "AxWorkflowDueDateCalculationProvider",
                 "WorkflowDueDateProvider",
@@ -223,7 +227,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
                 new DelegateElementTemplate<AxWorkflowDueDateCalculationProvider>(VsTemplateDefaults.CreateWorkflowDueDateCalculationProvider),
                 schemaValidator,
                 graphMapper,
-                validatorRunner)
+                validatorRunner,
+                classRules)
         {
         }
     }
@@ -234,7 +239,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
             Func<IMetadataProvider> providerAccessor,
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
-            IPlatformValidatorRunner validatorRunner)
+            IPlatformValidatorRunner validatorRunner,
+            IWorkflowClassRules classRules)
             : base(
                 "AxWorkflowHierarchyAssignmentProvider",
                 "WorkflowHierarchyProvider",
@@ -242,7 +248,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
                 new DelegateElementTemplate<AxWorkflowHierarchyAssignmentProvider>(VsTemplateDefaults.CreateWorkflowHierarchyAssignmentProvider),
                 schemaValidator,
                 graphMapper,
-                validatorRunner)
+                validatorRunner,
+                classRules)
         {
         }
     }
@@ -253,7 +260,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
             Func<IMetadataProvider> providerAccessor,
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
-            IPlatformValidatorRunner validatorRunner)
+            IPlatformValidatorRunner validatorRunner,
+            IWorkflowClassRules classRules)
             : base(
                 "AxWorkflowParticipantAssignmentProvider",
                 "WorkflowParticipantProvider",
@@ -261,7 +269,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
                 new DelegateElementTemplate<AxWorkflowParticipantAssignmentProvider>(VsTemplateDefaults.CreateWorkflowParticipantAssignmentProvider),
                 schemaValidator,
                 graphMapper,
-                validatorRunner)
+                validatorRunner,
+                classRules)
         {
         }
     }
@@ -272,7 +281,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
             Func<IMetadataProvider> providerAccessor,
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
-            IPlatformValidatorRunner validatorRunner)
+            IPlatformValidatorRunner validatorRunner,
+            IWorkflowClassRules classRules)
             : base(
                 "AxWorkflowQueueAssignmentProvider",
                 "WorkflowQueueProvider",
@@ -280,7 +290,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
                 new DelegateElementTemplate<AxWorkflowQueueAssignmentProvider>(VsTemplateDefaults.CreateWorkflowQueueAssignmentProvider),
                 schemaValidator,
                 graphMapper,
-                validatorRunner)
+                validatorRunner,
+                classRules)
         {
         }
     }

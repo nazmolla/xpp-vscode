@@ -113,7 +113,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
         {
             value = null;
             if (dict == null || string.IsNullOrEmpty(key)) return false;
-            InputKeyUsage.RecordLookup(dict, key);
+            (dict as KeyUsageDictionary)?.RecordLookup(key);
             if (dict.TryGetValue(key, out value)) return true;
             foreach (var kv in dict)
             {
@@ -202,7 +202,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
         {
             if (!TryGetRaw(parent, key, out object raw) || raw == null)
                 return null;
-            InputKeyUsage.RecordEnumerated(raw);
+            (raw as KeyUsageDictionary)?.MarkEnumerated();
 
             if (raw is Dictionary<string, string> strDict)
                 return new Dictionary<string, string>(strDict, StringComparer.OrdinalIgnoreCase);
