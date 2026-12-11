@@ -43,6 +43,18 @@ module.exports = {
             },
         },
         {
+            name: 'F1: Pattern in the update properties applies the pattern',
+            standard: 'ListPage forms carry PatternVersion "UX7 1.0" and the controls the pattern requires',
+            calls: [createForm(`${prefix}PatUpd`, { properties: { Caption: L }, dataSources: [{ name: DS, table: DS }] }),
+                updateForm(`${prefix}PatUpd`, { properties: { Pattern: 'ListPage' } })],
+            check(results, { xml }) {
+                if (results[1].isError) return `update failed: ${short(results[1].text)}`;
+                const design = (xml('AxForm', `${prefix}PatUpd`) || '').split('<Design>').pop();
+                if (!/<Pattern[^>]*>ListPage<\/Pattern>/.test(design) || !/<PatternVersion[^>]*>UX7 1\.0<\/PatternVersion>/.test(design)) return 'Design has no ListPage pattern';
+                return undefined;
+            },
+        },
+        {
             name: 'F4/F7: SimpleList pattern: data source InsertIfEmpty No, grid named Grid and bindable as Grid',
             standard: 'InsertIfEmpty=No on SimpleList 1,227/1,942; SimpleList grids are named Grid 1,481/1,942',
             calls: [createForm(`${prefix}SL`, { properties: { Caption: L } }),
