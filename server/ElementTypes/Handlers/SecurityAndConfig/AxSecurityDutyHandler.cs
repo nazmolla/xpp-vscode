@@ -225,7 +225,6 @@ namespace XppVsCode.Server.ElementTypes.Handlers.SecurityAndConfig
                 .Where(n => !string.IsNullOrEmpty(n))
                 .ToList();
 
-            result.Properties["PrivilegeCount"] = privNames.Count.ToString();
             if (privNames.Count > 0)
                 result.Properties["Privileges"] = string.Join(",", privNames.Take(200));
             result.Message = "AxSecurityDuty '" + element.Name + "' (" + privNames.Count + " privilege(s)).";

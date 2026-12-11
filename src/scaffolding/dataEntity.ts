@@ -71,7 +71,7 @@ export function dataEntityElements(input: DataEntityInput): ElementSpec[] {
         { objectType: 'AxSecurityPrivilege', objectName: `${entity}View`, body: { properties: { Label: label }, dataEntityPermissions: [{ name: entity, grant: 'Read' }] } },
         {
             objectType: 'AxSecurityPrivilege', objectName: `${entity}Maintain`,
-            body: { properties: { Label: label }, dataEntityPermissions: [{ name: entity, grant: 'Read,Update,Create,Delete' }] },
+            body: { properties: { Label: label }, dataEntityPermissions: [{ name: entity, grant: 'Read,Update,Create,Correct,Delete' }] },
         },
     ];
 }

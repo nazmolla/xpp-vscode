@@ -78,5 +78,14 @@ namespace XppVsCode.Server.ElementTypes.Handlers.SecurityAndConfig
 
             return issues;
         }
+
+        protected override void OnAfterCommit(AxLicenseCode committed, IMetadataProvider provider, ElementWriteInput input, bool isCreate, List<string> reportLines)
+        {
+            string certificate = committed.GetType().GetProperty("Certificate")?.GetValue(committed) as string;
+            if (string.IsNullOrWhiteSpace(certificate))
+                reportLines.Add("WARNING: License code " + committed.Name + " has no Certificate. An ISV license code is validated with the public "
+                    + "certificate of your license: add the certificate (.cer) as an AxResource and set Certificate to it (Microsoft Learn: "
+                    + "\"ISV licensing\"; Microsoft's own license codes use PublicKey instead).");
+        }
     }
 }

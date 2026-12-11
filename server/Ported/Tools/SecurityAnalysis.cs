@@ -26,6 +26,7 @@ namespace XppVsCode.Server.Tools
             public bool Maintain => Update || Create || Delete || Correct || Invoke;
             public string Text => string.Join(",", new[] { Read ? "Read" : null, Update ? "Update" : null, Create ? "Create" : null,
                 Correct ? "Correct" : null, Delete ? "Delete" : null, Invoke ? "Invoke" : null }.Where(x => x != null));
+            public bool InvokeOnly => Invoke && !Read && !Update && !Create && !Delete && !Correct;
             public void Merge(Grant g) { Read |= g.Read; Update |= g.Update; Create |= g.Create; Delete |= g.Delete; Correct |= g.Correct; Invoke |= g.Invoke; }
             public Grant Copy() => (Grant)MemberwiseClone();
         }
@@ -226,9 +227,17 @@ namespace XppVsCode.Server.Tools
                 case "Enterprise": return "Operations";
                 case "SelfServe": return "Self-serve";
                 case "Server": return "None (server)";
-                default: return "None";
+                case "Task": return "Task";
+                case null: case "": case "None": return "None";
+                // Values such as Project, Finance, SCM, HR, Commerce or Functional exist in the enum but no standard menu
+                // item uses them; say so instead of reporting them as no license.
+                default: return license + " (not a standard menu item license)";
             }
         }
+
+        /// <summary>License values standard menu items use (survey of 18,423 items).</summary>
+        internal static bool IsStandardLicenseValue(string license) =>
+            license == null || Array.IndexOf(new[] { "None", "SelfServe", "Task", "Universal", "Activity", "Enterprise", "Server" }, license) >= 0;
 
         private static int Rank(string license)
         {
@@ -514,8 +523,9 @@ namespace XppVsCode.Server.Tools
                     string type = MenuItemTypeOf(ep.ObjectType);
                     if (type == "Display" && (ep.Grant.Delete || ep.Grant.Create) && p.Name.EndsWith("View", StringComparison.OrdinalIgnoreCase))
                         Finding("Warning", "OverGrant", "AxSecurityPrivilege", p.Name, "A View privilege grants " + ep.Grant.Text + " on " + ep.ObjectName + "; View privileges should grant Read only.");
-                    if (type == "Action" && (ep.Grant.Delete || ep.Grant.Create || ep.Grant.Update))
-                        Finding("Info", "OverGrant", "AxSecurityPrivilege", p.Name, "Action menu item " + ep.ObjectName + " is granted " + ep.Grant.Text + "; actions need Invoke (or Delete for delete actions) only.");
+                    if (type != null && ep.Grant.InvokeOnly)
+                        Finding("Error", "InvokeOnlyGrant", "AxSecurityPrivilege", p.Name, "Menu item " + ep.ObjectName + " is granted Invoke alone, which standard never does. "
+                            + "Grant Read (View privileges) or Read,Update,Create,Correct,Delete (Maintain/Process privileges).");
                     if (type != null && !index.MenuItems.ContainsKey(type + "/" + (ep.ObjectName ?? ep.Name)))
                         Finding("Error", "MissingEntryPoint", "AxSecurityPrivilege", p.Name, "Entry point " + ep.ObjectType + " " + ep.ObjectName + " does not exist.");
                     string lic = LicenseOf(index, ep, out var item);
@@ -523,6 +533,12 @@ namespace XppVsCode.Server.Tools
                         Finding("Warning", "LicenseUpgrade", "AxSecurityPrivilege", p.Name, "Granting " + ep.Grant.Text + " on " + ep.ObjectName + " needs " + LicenseName(item.MaintainLicense) + " instead of " + LicenseName(item.ViewLicense) + ".");
                 }
             }
+            foreach (var p in index.Privileges.Values.Where(p => Mine(p.Model)))
+                foreach (var e in p.Entities.Where(e => e.Grant.InvokeOnly))
+                    Finding("Error", "InvokeOnlyGrant", "AxSecurityPrivilege", p.Name, "Data entity " + e.Name + " is granted Invoke alone, which standard never does; grant Read or Read,Update,Create,Correct,Delete.");
+            foreach (var m in index.MenuItems.Values.Where(m => Mine(m.Model)))
+                foreach (string lic in new[] { m.ViewLicense, m.MaintainLicense }.Distinct().Where(l => !IsStandardLicenseValue(l)))
+                    Finding("Error", "NonStandardLicense", "AxMenuItem" + m.Type, m.Name, "License value " + lic + " is used by no standard menu item; use None, SelfServe, Task, Universal, Activity, Enterprise or Server.");
             foreach (var d in index.Duties.Values.Where(d => Mine(d.Model)))
             {
                 if (!index.DutyRoles.ContainsKey(d.Name))

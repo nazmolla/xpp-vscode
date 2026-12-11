@@ -41,7 +41,7 @@ export async function newSysOperationJob(server: XppServerClient): Promise<void>
         {
             objectType: 'AxSecurityPrivilege', objectName: privilege, body: {
                 properties: { Label: label },
-                entryPoints: [{ name: base, objectType: 'MenuItemAction', objectName: base, grant: 'Invoke' }],
+                entryPoints: [{ name: base, objectType: 'MenuItemAction', objectName: base, grant: 'Read,Update,Create,Correct,Delete' }],
             },
         },
     ];

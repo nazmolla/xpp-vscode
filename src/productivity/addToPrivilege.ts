@@ -26,8 +26,7 @@ export async function addToPrivilege(ctx: ProductivityContext, arg?: TreeArg): P
     if (!privilege) {
         return;
     }
-    const isDisplay = element.objectType === 'AxMenuItemDisplay';
-    const defaults = isDisplay ? (privilege.name.endsWith('Maintain') ? ['Read', 'Update', 'Create', 'Delete'] : ['Read']) : ['Invoke'];
+    const defaults = defaultGrants(element.objectType, privilege.name);
     const grants = await vscode.window.showQuickPick(Grants.map(g => ({ label: g, picked: defaults.includes(g) })), {
         title: `Access ${privilege.name} grants to ${element.objectName}`, canPickMany: true,
     });
@@ -56,6 +55,19 @@ export async function addToPrivilege(ctx: ProductivityContext, arg?: TreeArg): P
     if (open) {
         await vscode.commands.executeCommand('xpp.openDesigner', 'AxSecurityPrivilege', privilege.name);
     }
+}
+
+const FullControl = ['Read', 'Update', 'Create', 'Correct', 'Delete'];
+
+/**
+ * The grant most standard privileges give (never Invoke alone): action items Read in a View privilege and full control
+ * otherwise; display and output items full control in a Maintain privilege and Read otherwise.
+ */
+export function defaultGrants(menuItemType: string, privilegeName: string): string[] {
+    if (menuItemType === 'AxMenuItemAction') {
+        return /View$/i.test(privilegeName) ? ['Read'] : FullControl;
+    }
+    return /Maintain$/i.test(privilegeName) ? FullControl : ['Read'];
 }
 
 async function newPrivilegeName(ctx: ProductivityContext, element: Element): Promise<{ name: string; isNew: boolean } | undefined> {

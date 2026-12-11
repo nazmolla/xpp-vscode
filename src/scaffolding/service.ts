@@ -42,7 +42,7 @@ export function serviceElements(base: string, label: string): ElementSpec[] {
         {
             objectType: 'AxSecurityPrivilege', objectName: `${base}Invoke`, body: {
                 properties: { Label: label },
-                entryPoints: [{ name: `${service}process`, objectType: 'ServiceOperation', objectName: `${service}.process`, grant: 'Invoke' }],
+                entryPoints: [{ name: `${service}process`, objectType: 'ServiceOperation', objectName: `${service}.process`, grant: 'Read,Update,Create,Correct,Delete,Invoke' }],
             },
         },
     ];

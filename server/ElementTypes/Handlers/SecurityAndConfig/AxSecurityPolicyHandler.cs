@@ -73,10 +73,11 @@ namespace XppVsCode.Server.ElementTypes.Handlers.SecurityAndConfig
                     issues.Add(new ValidationIssue("RoleName", "Security role '" + candidate.RoleName + "' was not found in SecurityRoles."));
                 }
             }
-            else if (string.IsNullOrWhiteSpace(candidate.ContextString))
+            else if (candidate.ContextType == SecurityPolicyContextType.RoleProperty && string.IsNullOrWhiteSpace(candidate.ContextString))
             {
-                issues.Add(new ValidationIssue("ContextString", "A ContextString or RoleProperty security policy requires ContextString."));
+                issues.Add(new ValidationIssue("ContextString", "A RoleProperty security policy requires ContextString (the role property it matches)."));
             }
+            // ContextType ContextString without a ContextString is the most common standard shape (91 of 129 policies, e.g. DMFMyEntities).
 
             if (!provider.Tables.Exists(candidate.PrimaryTable) && !provider.Views.Exists(candidate.PrimaryTable))
             {
@@ -118,7 +119,6 @@ namespace XppVsCode.Server.ElementTypes.Handlers.SecurityAndConfig
                 result.Properties["RoleName"] = element.RoleName;
             if (!string.IsNullOrEmpty(element.ContextString))
                 result.Properties["ContextString"] = element.ContextString;
-            result.Properties["ConstrainedEntityCount"] = (element.ConstrainedTables?.Count ?? 0).ToString();
 
             result.Message = "AxSecurityPolicy '" + element.Name + "' on PrimaryTable '" + element.PrimaryTable
                 + "' via Query '" + element.Query + "' (" + (element.ConstrainedTables?.Count ?? 0) + " top-level constrained entity/entities).";

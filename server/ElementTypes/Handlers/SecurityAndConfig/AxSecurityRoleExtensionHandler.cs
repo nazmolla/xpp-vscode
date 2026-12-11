@@ -178,8 +178,6 @@ namespace XppVsCode.Server.ElementTypes.Handlers.SecurityAndConfig
             var duties = (element.Duties ?? Enumerable.Empty<AxSecurityDutyReference>()).Select(d => d.Name).Where(n => !string.IsNullOrEmpty(n)).ToList();
             var privs = (element.Privileges ?? Enumerable.Empty<AxSecurityPrivilegeReference>()).Select(p => p.Name).Where(n => !string.IsNullOrEmpty(n)).ToList();
 
-            result.Properties["DutyCount"] = duties.Count.ToString();
-            result.Properties["PrivilegeCount"] = privs.Count.ToString();
             if (duties.Count > 0) result.Properties["Duties"] = string.Join(",", duties.Take(200));
             if (privs.Count > 0) result.Properties["Privileges"] = string.Join(",", privs.Take(200));
 

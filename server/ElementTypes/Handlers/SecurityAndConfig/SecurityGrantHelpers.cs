@@ -133,14 +133,101 @@ namespace XppVsCode.Server.ElementTypes.Handlers.SecurityAndConfig
             return true;
         }
 
-        internal static AccessGrant DefaultGrantForEntryPoint(EntryPointType type)
+        /// <summary>
+        /// The grant an entry point gets when none is given, as most standard objects do (survey of 10.0.2790.108):
+        /// display/output items Read; action items Read in a View privilege (name ends with "View") and
+        /// Correct,Create,Delete,Read,Update otherwise (Maintain/Process/Generate/Post/Approve privileges);
+        /// service operations all six (1,068 of 1,076). Never Invoke alone.
+        /// </summary>
+        internal static AccessGrant DefaultGrantForEntryPoint(EntryPointType type, string privilegeName)
+        {
+            switch (type)
+            {
+                case EntryPointType.ServiceOperation:
+                    var all = AccessGrant.ConstructGrantAll();
+                    all.Invoke = AccessGrantPermission.Allow;
+                    return all;
+                case EntryPointType.MenuItemAction:
+                    if (IsViewPrivilegeName(privilegeName))
+                        return ReadGrant();
+                    var maintain = AccessGrant.ConstructGrantAll();
+                    maintain.Invoke = AccessGrantPermission.Unset;
+                    return maintain;
+                default:
+                    return ReadGrant();
+            }
+        }
+
+        internal static bool IsViewPrivilegeName(string privilegeName) =>
+            !string.IsNullOrEmpty(privilegeName) && privilegeName.EndsWith("View", StringComparison.OrdinalIgnoreCase);
+
+        internal static AccessGrant ReadGrant()
         {
             var grant = AccessGrant.Empty();
-            if (type == EntryPointType.MenuItemAction || type == EntryPointType.ServiceOperation)
-                grant.Invoke = AccessGrantPermission.Allow;
-            else
-                grant.Read = AccessGrantPermission.Allow;
+            grant.Read = AccessGrantPermission.Allow;
             return grant;
+        }
+
+        /// <summary>What a grant is attached to; decides which grant shapes are valid.</summary>
+        internal enum GrantTarget { MenuItem, ServiceOperation, DataEntity, Table }
+
+        internal static GrantTarget TargetOf(EntryPointType type) =>
+            type == EntryPointType.ServiceOperation ? GrantTarget.ServiceOperation : GrantTarget.MenuItem;
+
+        /// <summary>
+        /// Rejects grant shapes standard never uses: an empty grant (gives no access), Deny Read mixed with an Allow,
+        /// and Invoke alone on a menu item or data entity (0 of 29,209 standard menu item entry points apart from one
+        /// outlier, 0 of 11,719 data entity permissions). Invoke belongs inside a full grant, on service operations and
+        /// on data entity method permissions. Returns null when the grant is acceptable.
+        /// </summary>
+        internal static string ValidateGrantShape(AccessGrant grant, GrantTarget target)
+        {
+            if (grant == null || Count(grant, AccessGrantPermission.Allow) + Count(grant, AccessGrantPermission.Deny) == 0)
+                return "Grant is empty, so it gives no access. Use Read for view access or All (Read,Update,Create,Correct,Delete) for full access"
+                    + (target == GrantTarget.ServiceOperation ? "; service operations use All,Invoke." : ".");
+            if (grant.Read == AccessGrantPermission.Deny && Count(grant, AccessGrantPermission.Allow) > 0)
+                return "Grant mixes DenyRead with allowed permissions (" + GrantToString(grant) + "); without Read nothing else can be used. "
+                    + "Use a full Deny (DenyRead,DenyUpdate,DenyCreate,DenyCorrect,DenyDelete) or only Allow permissions.";
+            if ((target == GrantTarget.MenuItem || target == GrantTarget.DataEntity)
+                && grant.Invoke == AccessGrantPermission.Allow && Count(grant, AccessGrantPermission.Allow) == 1)
+                return "Invoke alone is not a valid grant for a " + (target == GrantTarget.MenuItem ? "menu item entry point" : "data entity permission")
+                    + ". Use Read (View privileges) or All = Read,Update,Create,Correct,Delete (Maintain/Process privileges). "
+                    + "Invoke is used only inside a full grant, on service operations and on data entity method permissions.";
+            return null;
+        }
+
+        private static int Count(AccessGrant g, AccessGrantPermission p) =>
+            (g.Read == p ? 1 : 0) + (g.Update == p ? 1 : 0) + (g.Create == p ? 1 : 0)
+            + (g.Correct == p ? 1 : 0) + (g.Delete == p ? 1 : 0) + (g.Invoke == p ? 1 : 0);
+
+        /// <summary>Parses a grant (string or object) and checks its shape for the target.</summary>
+        internal static bool TryParseGrantFor(object raw, GrantTarget target, out AccessGrant grant, out string error)
+        {
+            if (!TryParseGrant(raw, out grant, out error)) return false;
+            error = ValidateGrantShape(grant, target);
+            return error == null;
+        }
+
+        /// <summary>Same grant, compared after parsing both with the shared parser ("Read,Update" == "Update, Read").</summary>
+        internal static bool GrantsEqual(string expected, string actual)
+        {
+            if (!TryParseGrantString(expected, out AccessGrant e, out _)) return false;
+            if (!TryParseGrantString(actual, out AccessGrant a, out _)) return false;
+            return GrantToString(e) == GrantToString(a);
+        }
+
+        /// <summary>A warning when another entry point (by name) already targets the same object; null otherwise.</summary>
+        internal static string DuplicateEntryPointWarning(IEnumerable<AxSecurityEntryPointReference> entryPoints, AxSecurityEntryPointReference candidate)
+        {
+            var other = entryPoints?.FirstOrDefault(e => e != null
+                && !string.Equals(e.Name, candidate.Name, StringComparison.OrdinalIgnoreCase)
+                && e.ObjectType == candidate.ObjectType
+                && string.Equals(e.ObjectName, candidate.ObjectName, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(e.ObjectChildName ?? "", candidate.ObjectChildName ?? "", StringComparison.OrdinalIgnoreCase));
+            return other == null ? null
+                : "Entry point '" + candidate.Name + "' targets the same " + candidate.ObjectType + " '" + candidate.ObjectName
+                    + (string.IsNullOrEmpty(candidate.ObjectChildName) ? "" : "." + candidate.ObjectChildName)
+                    + "' as entry point '" + other.Name + "'. Keep one entry point per target (change the grant of '" + other.Name + "' instead).";
         }
 
         internal static string GrantToString(AccessGrant grant)

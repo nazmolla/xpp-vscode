@@ -51,6 +51,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.SecurityAndConfig
         {
             var patch = new SecurityPrivilegePatch();
             var errors = new List<ValidationIssue>();
+            var warnings = new List<string>();
             var provider = _providerAccessor();
 
             if (rawRequest == null || rawRequest.Count == 0)
@@ -146,7 +147,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.SecurityAndConfig
                         AccessGrant grant;
                         if (grantRaw != null)
                         {
-                            if (!SecurityGrantHelpers.TryParseGrant(grantRaw, out grant, out string grantErr))
+                            if (!SecurityGrantHelpers.TryParseGrantFor(grantRaw, SecurityGrantHelpers.TargetOf(epType), out grant, out string grantErr))
                             {
                                 errors.Add(new ValidationIssue(path + ".grant", grantErr));
                                 continue;
@@ -154,17 +155,21 @@ namespace XppVsCode.Server.ElementTypes.Handlers.SecurityAndConfig
                         }
                         else
                         {
-                            grant = existingEp?.Grant ?? SecurityGrantHelpers.DefaultGrantForEntryPoint(epType);
+                            grant = existingEp?.Grant ?? SecurityGrantHelpers.DefaultGrantForEntryPoint(epType, current?.Name);
                         }
 
-                        patch.EntryPoints.Add(new AxSecurityEntryPointReference
+                        var newEp = new AxSecurityEntryPointReference
                         {
                             Name = name,
                             ObjectType = epType,
                             ObjectName = objName,
                             ObjectChildName = objChild,
                             Grant = grant
-                        });
+                        };
+                        string dupWarning = SecurityGrantHelpers.DuplicateEntryPointWarning(
+                            (current?.EntryPoints ?? Enumerable.Empty<AxSecurityEntryPointReference>()).Concat(patch.EntryPoints), newEp);
+                        if (dupWarning != null) warnings.Add(dupWarning);
+                        patch.EntryPoints.Add(newEp);
                     }
                 }
             }
@@ -206,7 +211,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.SecurityAndConfig
                         AccessGrant grant;
                         if (SecurityGrantHelpers.TryGetRequestValue(dict, "grant", out object gRaw) && gRaw != null)
                         {
-                            if (!SecurityGrantHelpers.TryParseGrant(gRaw, out grant, out string gErr))
+                            if (!SecurityGrantHelpers.TryParseGrantFor(gRaw, SecurityGrantHelpers.GrantTarget.DataEntity, out grant, out string gErr))
                             {
                                 errors.Add(new ValidationIssue(path + ".grant", gErr));
                                 continue;
@@ -338,8 +343,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.SecurityAndConfig
             }
 
             // 4. serverPermissions & directAccessPermissions
-            BindServerAndDirectPermissions(rawRequest, "serverPermissions", provider, patch, errors);
-            BindServerAndDirectPermissions(rawRequest, "directAccessPermissions", provider, patch, errors);
+            BindServerAndDirectPermissions(rawRequest, "serverPermissions", provider, patch, errors, current, warnings);
+            BindServerAndDirectPermissions(rawRequest, "directAccessPermissions", provider, patch, errors, current, warnings);
 
             // 5. removeSecurityItems
             if (SecurityGrantHelpers.TryGetRequestValue(rawRequest, "removeSecurityItems", out object remRaw) && remRaw != null)
@@ -358,7 +363,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.SecurityAndConfig
                 }
             }
 
-            return new PatchPlan<SecurityPrivilegePatch>(patch, errors);
+            return new PatchPlan<SecurityPrivilegePatch>(patch, errors, warnings);
         }
 
         public override IReadOnlyList<string> Apply(AxSecurityPrivilege target, SecurityPrivilegePatch patch)
@@ -461,7 +466,9 @@ namespace XppVsCode.Server.ElementTypes.Handlers.SecurityAndConfig
             string key,
             IMetadataProvider provider,
             SecurityPrivilegePatch patch,
-            List<ValidationIssue> errors)
+            List<ValidationIssue> errors,
+            AxSecurityPrivilege current,
+            List<string> warnings)
         {
             if (!SecurityGrantHelpers.TryGetRequestValue(rawRequest, key, out object raw) || raw == null)
                 return;
@@ -505,7 +512,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.SecurityAndConfig
                     AccessGrant svcGrant;
                     if (SecurityGrantHelpers.TryGetRequestValue(dict, "grant", out object sgRaw) && sgRaw != null)
                     {
-                        if (!SecurityGrantHelpers.TryParseGrant(sgRaw, out svcGrant, out string sgErr))
+                        if (!SecurityGrantHelpers.TryParseGrantFor(sgRaw, SecurityGrantHelpers.GrantTarget.ServiceOperation, out svcGrant, out string sgErr))
                         {
                             errors.Add(new ValidationIssue(path + ".grant", sgErr));
                             continue;
@@ -513,18 +520,22 @@ namespace XppVsCode.Server.ElementTypes.Handlers.SecurityAndConfig
                     }
                     else
                     {
-                        svcGrant = SecurityGrantHelpers.DefaultGrantForEntryPoint(EntryPointType.ServiceOperation);
+                        svcGrant = SecurityGrantHelpers.DefaultGrantForEntryPoint(EntryPointType.ServiceOperation, current?.Name);
                     }
 
                     string epName = string.IsNullOrWhiteSpace(operation) ? service : service + "_" + operation;
-                    patch.EntryPoints.Add(new AxSecurityEntryPointReference
+                    var svcEp = new AxSecurityEntryPointReference
                     {
                         Name = epName,
                         ObjectType = EntryPointType.ServiceOperation,
                         ObjectName = service,
                         ObjectChildName = operation,
                         Grant = svcGrant
-                    });
+                    };
+                    string dupWarning = SecurityGrantHelpers.DuplicateEntryPointWarning(
+                        (current?.EntryPoints ?? Enumerable.Empty<AxSecurityEntryPointReference>()).Concat(patch.EntryPoints), svcEp);
+                    if (dupWarning != null) warnings.Add(dupWarning);
+                    patch.EntryPoints.Add(svcEp);
                     continue;
                 }
 
@@ -544,7 +555,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.SecurityAndConfig
                 AccessGrant tblGrant;
                 if (SecurityGrantHelpers.TryGetRequestValue(dict, "grant", out object tgRaw) && tgRaw != null)
                 {
-                    if (!SecurityGrantHelpers.TryParseGrant(tgRaw, out tblGrant, out string tgErr))
+                    if (!SecurityGrantHelpers.TryParseGrantFor(tgRaw, SecurityGrantHelpers.GrantTarget.Table, out tblGrant, out string tgErr))
                     {
                         errors.Add(new ValidationIssue(path + ".grant", tgErr));
                         continue;
@@ -639,6 +650,9 @@ namespace XppVsCode.Server.ElementTypes.Handlers.SecurityAndConfig
                         issues.Add(new ValidationIssue(p, epErr));
                     if (!SecurityGrantHelpers.IsGrantValid(ep.Grant, out string grantErr))
                         issues.Add(new ValidationIssue(p + ".Grant", grantErr));
+                    // On update the patcher checks what the request changes; existing entry points are left alone.
+                    else if (isCreate && SecurityGrantHelpers.ValidateGrantShape(ep.Grant, SecurityGrantHelpers.TargetOf(ep.ObjectType)) is string shapeErr)
+                        issues.Add(new ValidationIssue(p + ".Grant", shapeErr));
                 }
             }
 
@@ -662,6 +676,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.SecurityAndConfig
                         issues.Add(new ValidationIssue(p + ".IntegrationMode", "Invalid IntegrationMode '" + dep.IntegrationMode + "'."));
                     if (!SecurityGrantHelpers.IsGrantValid(dep.Grant, out string gErr))
                         issues.Add(new ValidationIssue(p + ".Grant", gErr));
+                    else if (isCreate && SecurityGrantHelpers.ValidateGrantShape(dep.Grant, SecurityGrantHelpers.GrantTarget.DataEntity) is string shapeErr)
+                        issues.Add(new ValidationIssue(p + ".Grant", shapeErr));
                 }
             }
 

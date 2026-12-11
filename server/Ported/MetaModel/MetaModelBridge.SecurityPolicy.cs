@@ -70,8 +70,9 @@ namespace XppVsCode.Server.MetaModel
                 return "The policy contains an invalid Yes/No value.";
             if (policy.ContextType == SecurityPolicyContextType.RoleName && string.IsNullOrWhiteSpace(policy.RoleName))
                 return "A RoleName policy needs RoleName.";
-            if (policy.ContextType != SecurityPolicyContextType.RoleName && string.IsNullOrWhiteSpace(policy.ContextString))
-                return "A ContextString or RoleProperty policy needs ContextString.";
+            // Only RoleProperty needs it: 91 of 129 standard policies use ContextType ContextString with no ContextString.
+            if (policy.ContextType == SecurityPolicyContextType.RoleProperty && string.IsNullOrWhiteSpace(policy.ContextString))
+                return "A RoleProperty policy needs ContextString (the role property it matches).";
             return ValidateSecurityPolicyEntities(policy.ConstrainedTables, 0);
         }
 

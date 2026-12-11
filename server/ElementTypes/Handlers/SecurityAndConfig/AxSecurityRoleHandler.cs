@@ -481,9 +481,6 @@ namespace XppVsCode.Server.ElementTypes.Handlers.SecurityAndConfig
             var privs = (element.Privileges ?? Enumerable.Empty<AxSecurityPrivilegeReference>()).Select(p => p.Name).Where(n => !string.IsNullOrEmpty(n)).ToList();
             var subRoles = (element.SubRoles ?? Enumerable.Empty<AxSecurityRoleReference>()).Select(r => r.Name).Where(n => !string.IsNullOrEmpty(n)).ToList();
 
-            result.Properties["DutyCount"] = duties.Count.ToString();
-            result.Properties["PrivilegeCount"] = privs.Count.ToString();
-            result.Properties["SubRoleCount"] = subRoles.Count.ToString();
             if (duties.Count > 0) result.Properties["Duties"] = string.Join(",", duties.Take(200));
             if (privs.Count > 0) result.Properties["Privileges"] = string.Join(",", privs.Take(200));
             if (subRoles.Count > 0) result.Properties["SubRoles"] = string.Join(",", subRoles.Take(200));
