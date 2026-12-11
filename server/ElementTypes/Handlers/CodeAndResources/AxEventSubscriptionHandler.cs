@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Microsoft.Dynamics.AX.Metadata.MetaModel;
 using Microsoft.Dynamics.AX.Metadata.Providers;
-using XppVsCode.Server.Analysis;
 using XppVsCode.Server.ElementTypes.Templates;
 
 namespace XppVsCode.Server.ElementTypes.Handlers.CodeAndResources
@@ -24,11 +22,10 @@ namespace XppVsCode.Server.ElementTypes.Handlers.CodeAndResources
     }
 
     /// <summary>
-    /// Incremental patcher and reference validator for <see cref="AxEventSubscription"/>.
-    /// In D365FO 10.0.2790.108, <see cref="AxEventSubscription"/> exposes <c>Name</c>, <c>IsObsolete</c>,
-    /// <c>Visibility</c>, and <c>Conflicts</c>; when callers pass publisher/subscriber coordinates
-    /// (<c>publisher</c>, <c>publisherType</c>, <c>eventName</c>, <c>handlerClass</c>, <c>handlerMethod</c>),
-    /// validates that the publisher class/table, event/delegate, and static handler method exist in metadata.
+    /// Incremental patcher for <see cref="AxEventSubscription"/>. The element exposes only <c>Name</c>, <c>IsObsolete</c>,
+    /// <c>Visibility</c> and <c>Conflicts</c> (0 standard objects): it cannot hold a publisher/handler binding, so a
+    /// request that passes one (<c>publisher</c>, <c>publisherType</c>, <c>eventName</c>, <c>handlerClass</c>,
+    /// <c>handlerMethod</c>) is refused with how D365FO subscribes instead (event handler attributes in code).
     /// </summary>
     public sealed class EventSubscriptionPatcher : IncrementalPatcherBase<AxEventSubscription, EventSubscriptionBinding>
     {
@@ -37,26 +34,10 @@ namespace XppVsCode.Server.ElementTypes.Handlers.CodeAndResources
             "publisher", "publisherType", "eventName", "handlerClass", "handlerMethod"
         };
 
-        private static readonly HashSet<string> StandardTableEvents = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "onInserting", "onInserted",
-            "onUpdating", "onUpdated",
-            "onDeleting", "onDeleted",
-            "onValidatingWrite", "onValidatedWrite",
-            "onValidatingDelete", "onValidatedDelete",
-            "onValidatingField", "onValidatedField",
-            "onModifyingField", "onModifiedField",
-            "onInitializingRecord", "onInitializedRecord",
-            "onValidatingFieldValue", "onValidatedFieldValue",
-            "onCopying"
-        };
-
-        private readonly Func<IMetadataProvider> _providerAccessor;
-
         public EventSubscriptionPatcher(Func<IMetadataProvider> providerAccessor)
             : base(Keys, Keys)
         {
-            _providerAccessor = providerAccessor ?? throw new ArgumentNullException(nameof(providerAccessor));
+            if (providerAccessor == null) throw new ArgumentNullException(nameof(providerAccessor));
         }
 
         public override PatchPlan<EventSubscriptionBinding> BindAndValidate(
@@ -76,154 +57,20 @@ namespace XppVsCode.Server.ElementTypes.Handlers.CodeAndResources
             if (!binding.HasAnyBinding)
                 return new PatchPlan<EventSubscriptionBinding>(binding);
 
-            var errors = new List<ValidationIssue>();
-            var provider = _providerAccessor();
-            if (provider == null)
+            string publisher = string.IsNullOrWhiteSpace(binding.Publisher) ? "MyTable" : binding.Publisher;
+            var errors = new List<ValidationIssue>
             {
-                errors.Add(new ValidationIssue("$", "Metadata provider is not available to validate event subscription references."));
-                return new PatchPlan<EventSubscriptionBinding>(binding, errors);
-            }
-
-            if (string.IsNullOrWhiteSpace(binding.Publisher))
-                errors.Add(new ValidationIssue("publisher", "Specify 'publisher' (class or table name) when binding an event subscription."));
-            if (string.IsNullOrWhiteSpace(binding.EventName))
-                errors.Add(new ValidationIssue("eventName", "Specify 'eventName' (delegate, method, or table data event name)."));
-            if (string.IsNullOrWhiteSpace(binding.HandlerClass))
-                errors.Add(new ValidationIssue("handlerClass", "Specify 'handlerClass' (subscriber AxClass name)."));
-            if (string.IsNullOrWhiteSpace(binding.HandlerMethod))
-                errors.Add(new ValidationIssue("handlerMethod", "Specify 'handlerMethod' (public static subscriber method name)."));
-
-            if (errors.Count > 0)
-                return new PatchPlan<EventSubscriptionBinding>(binding, errors);
-
-            ValidatePublisherAndEvent(provider, binding, errors);
-            ValidateSubscriberHandler(provider, binding, errors);
-
+                new ValidationIssue("publisher",
+                    "AxEventSubscription cannot store a publisher/handler binding: the element has no such properties and subscribes nothing at runtime. "
+                    + "Subscribe in code instead: a public static method on a handler class with the event attribute, e.g. "
+                    + "[DataEventHandler(tableStr(" + publisher + "), DataEventType::Inserted)] for table data events, "
+                    + "[SubscribesTo(classStr(MyClass), delegateStr(MyClass, myDelegate))] for delegates, or [PostHandlerFor(...)]/[PreHandlerFor(...)] "
+                    + "for methods (xpp_create_object objectType AxClass with methods)."),
+            };
             return new PatchPlan<EventSubscriptionBinding>(binding, errors);
         }
 
-        public override IReadOnlyList<string> Apply(AxEventSubscription target, EventSubscriptionBinding patch)
-        {
-            if (patch == null || !patch.HasAnyBinding)
-                return Array.Empty<string>();
-
-            return new[]
-            {
-                "Validated event subscription binding: " + patch.Publisher + "." + patch.EventName
-                + " -> " + patch.HandlerClass + "::" + patch.HandlerMethod + "."
-            };
-        }
-
-        internal static void ValidatePublisherAndEvent(
-            IMetadataProvider provider,
-            EventSubscriptionBinding binding,
-            List<ValidationIssue> errors)
-        {
-            bool forceClass = string.Equals(binding.PublisherType, "AxClass", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(binding.PublisherType, "Class", StringComparison.OrdinalIgnoreCase);
-            bool forceTable = string.Equals(binding.PublisherType, "AxTable", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(binding.PublisherType, "Table", StringComparison.OrdinalIgnoreCase);
-
-            if (!string.IsNullOrWhiteSpace(binding.PublisherType) && !forceClass && !forceTable)
-            {
-                errors.Add(new ValidationIssue(
-                    "publisherType",
-                    "Invalid publisherType '" + binding.PublisherType + "'.",
-                    allowedValues: new[] { "AxClass", "AxTable", "Class", "Table" }));
-                return;
-            }
-
-            AxClass pubClass = !forceTable ? provider.Classes.Read(binding.Publisher) : null;
-            AxTable pubTable = !forceClass && pubClass == null ? provider.Tables.Read(binding.Publisher) : null;
-
-            if (pubClass == null && pubTable == null)
-            {
-                errors.Add(new ValidationIssue(
-                    "publisher",
-                    "Publisher '" + binding.Publisher + "' was not found in Classes or Tables."));
-                return;
-            }
-
-            if (pubClass != null)
-            {
-                if (!ClassHasMethodOrDelegateInHierarchy(provider, pubClass, binding.EventName))
-                {
-                    errors.Add(new ValidationIssue(
-                        "eventName",
-                        "Event/delegate or method '" + binding.EventName + "' was not found on class '" + binding.Publisher + "' (or its base classes)."));
-                }
-            }
-            else if (pubTable != null)
-            {
-                bool hasEvent = StandardTableEvents.Contains(binding.EventName)
-                    || (pubTable.Methods != null && pubTable.Methods.Any(m => string.Equals(m.Name, binding.EventName, StringComparison.OrdinalIgnoreCase)));
-                if (!hasEvent)
-                {
-                    errors.Add(new ValidationIssue(
-                        "eventName",
-                        "Event/delegate or method '" + binding.EventName + "' was not found on table '" + binding.Publisher + "'."));
-                }
-            }
-        }
-
-        internal static void ValidateSubscriberHandler(
-            IMetadataProvider provider,
-            EventSubscriptionBinding binding,
-            List<ValidationIssue> errors)
-        {
-            AxClass handlerCls = provider.Classes.Read(binding.HandlerClass);
-            if (handlerCls == null)
-            {
-                errors.Add(new ValidationIssue(
-                    "handlerClass",
-                    "Subscriber handler class '" + binding.HandlerClass + "' was not found in Classes."));
-                return;
-            }
-
-            AxMethod method = handlerCls.Methods?.FirstOrDefault(m =>
-                string.Equals(m.Name, binding.HandlerMethod, StringComparison.OrdinalIgnoreCase));
-            if (method == null)
-            {
-                errors.Add(new ValidationIssue(
-                    "handlerMethod",
-                    "Subscriber method '" + binding.HandlerMethod + "' was not found on class '" + binding.HandlerClass + "'."));
-                return;
-            }
-
-            var sig = XppSignature.Parse(method.Source);
-            if (sig != null)
-            {
-                if (!sig.IsStatic)
-                {
-                    errors.Add(new ValidationIssue(
-                        "handlerMethod",
-                        "Subscriber method '" + binding.HandlerClass + "." + binding.HandlerMethod + "' must be static."));
-                }
-                if (!string.Equals(sig.Access, "public", StringComparison.OrdinalIgnoreCase))
-                {
-                    errors.Add(new ValidationIssue(
-                        "handlerMethod",
-                        "Subscriber method '" + binding.HandlerClass + "." + binding.HandlerMethod + "' must be public (found '" + sig.Access + "')."));
-                }
-            }
-        }
-
-        private static bool ClassHasMethodOrDelegateInHierarchy(IMetadataProvider provider, AxClass start, string memberName)
-        {
-            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            AxClass current = start;
-            while (current != null && visited.Add(current.Name))
-            {
-                if (current.Methods != null && current.Methods.Any(m => string.Equals(m.Name, memberName, StringComparison.OrdinalIgnoreCase)))
-                    return true;
-
-                string ext = !string.IsNullOrWhiteSpace(current.Extends)
-                    ? current.Extends.Trim()
-                    : XppSignature.ParseClassDeclaration(current.Declaration)?.Extends;
-                current = string.IsNullOrWhiteSpace(ext) ? null : provider.Classes.Read(ext);
-            }
-            return false;
-        }
+        public override IReadOnlyList<string> Apply(AxEventSubscription target, EventSubscriptionBinding patch) => Array.Empty<string>();
 
         private static string ReadOptString(IReadOnlyDictionary<string, object> dict, string key)
         {

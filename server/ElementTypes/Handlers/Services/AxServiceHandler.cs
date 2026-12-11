@@ -15,6 +15,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Services
     {
         public List<AxServiceOperation> Operations { get; } = new List<AxServiceOperation>();
         public List<string> RemoveOperations { get; } = new List<string>();
+        /// <summary>Operations whose request passed enableIdempotence (an update keeps the saved value otherwise).</summary>
+        public HashSet<string> IdempotenceGiven { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -108,6 +110,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Services
                                 continue;
                             }
                             op.EnableIdempotence = idemVal;
+                            patch.IdempotenceGiven.Add(name);
                         }
 
                         if (SecurityGrantHelpers.TryGetRequestValue(dict, "subscriberAccessLevel", out object salRaw) && salRaw != null)
@@ -159,7 +162,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Services
                 if (existing != null)
                 {
                     existing.Method = op.Method;
-                    existing.EnableIdempotence = op.EnableIdempotence;
+                    if (patch.IdempotenceGiven.Contains(op.Name))
+                        existing.EnableIdempotence = op.EnableIdempotence;
                     if (op.SubscriberAccessLevel != null)
                         existing.SubscriberAccessLevel = op.SubscriberAccessLevel;
                 }
@@ -247,11 +251,26 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Services
                     string methodName = string.IsNullOrWhiteSpace(op.Method) ? op.Name : op.Method.Trim();
                     op.Method = methodName;
 
-                    if (svcClass != null && !ClassHasMethodInHierarchy(provider, svcClass, methodName))
+                    if (svcClass != null)
                     {
-                        issues.Add(new ValidationIssue(
-                            p + ".Method",
-                            "Method '" + methodName + "' was not found on service class '" + svcClass.Name + "' (or its base classes)."));
+                        AxMethod method = FindMethodInHierarchy(provider, svcClass, methodName);
+                        if (method == null)
+                        {
+                            issues.Add(new ValidationIssue(
+                                p + ".Method",
+                                "Method '" + methodName + "' was not found on service class '" + svcClass.Name + "' (or its base classes)."));
+                        }
+                        else
+                        {
+                            // The service framework calls operations on an instance: 532/533 standard operations are public instance methods, 0 static.
+                            var sig = XppSignature.Parse(method.Source);
+                            if (sig != null && sig.IsStatic)
+                                issues.Add(new ValidationIssue(p + ".Method",
+                                    "Method '" + methodName + "' is static; service operations must be public instance methods. Remove 'static' or wrap it in a public instance method."));
+                            else if (sig != null && !string.Equals(sig.Access, "public", StringComparison.OrdinalIgnoreCase))
+                                issues.Add(new ValidationIssue(p + ".Method",
+                                    "Method '" + methodName + "' is " + sig.Access + "; service operations must be public instance methods. Make it public."));
+                        }
                     }
                 }
             }
@@ -274,24 +293,22 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Services
             result.Message = "AxService '" + element.Name + "' -> Class '" + (element.Class ?? "<unset>") + "' (" + ops.Count + " operation(s)).";
         }
 
-        private static bool ClassHasMethodInHierarchy(IMetadataProvider provider, AxClass startClass, string methodName)
+        private static AxMethod FindMethodInHierarchy(IMetadataProvider provider, AxClass startClass, string methodName)
         {
             var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             AxClass cursor = startClass;
             while (cursor != null && visited.Add(cursor.Name))
             {
-                if (cursor.Methods != null
-                    && cursor.Methods.Any(m => string.Equals(m.Name, methodName, StringComparison.OrdinalIgnoreCase)))
-                {
-                    return true;
-                }
+                AxMethod found = cursor.Methods?.FirstOrDefault(m => string.Equals(m.Name, methodName, StringComparison.OrdinalIgnoreCase));
+                if (found != null)
+                    return found;
 
                 string ext = !string.IsNullOrWhiteSpace(cursor.Extends)
                     ? cursor.Extends.Trim()
                     : XppSignature.ParseClassDeclaration(cursor.Declaration)?.Extends;
                 cursor = string.IsNullOrWhiteSpace(ext) ? null : provider.Classes.Read(ext);
             }
-            return false;
+            return null;
         }
     }
 }

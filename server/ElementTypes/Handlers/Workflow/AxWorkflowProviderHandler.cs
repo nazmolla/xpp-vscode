@@ -13,6 +13,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
     {
         public List<string> AddTemplates { get; } = new List<string>();
         public List<string> RemoveTemplates { get; } = new List<string>();
+        public bool AvailableForAllGiven { get; set; }
     }
 
     /// <summary>
@@ -86,6 +87,9 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
                 }
             }
 
+            if (SecurityGrantHelpers.TryGetRequestValue(rawRequest, "properties", out object propsRaw) && SchemaValidator.ToDictionary(propsRaw) is IReadOnlyDictionary<string, object> props)
+                patch.AvailableForAllGiven = SecurityGrantHelpers.TryGetRequestValue(props, "AvailableForAllWorkflowTemplates", out _);
+
             foreach (string remKey in new[] { "removeWorkflowTemplates", "removeWorkflowTypes" })
             {
                 if (!SecurityGrantHelpers.TryGetRequestValue(rawRequest, remKey, out object remRaw) || remRaw == null)
@@ -119,7 +123,15 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
                     target.WorkflowTemplates.Add(new AxWorkflowTemplateReference { Name = wt });
             }
             if (patch.AddTemplates.Count > 0)
+            {
                 lines.Add("Applied " + patch.AddTemplates.Count + " workflow template association(s).");
+                // The list is only used when the provider is not available for all types (13/15 standard participant providers).
+                if (!patch.AvailableForAllGiven && target.AvailableForAllWorkflowTemplates != NoYes.No)
+                {
+                    target.AvailableForAllWorkflowTemplates = NoYes.No;
+                    lines.Add("Set AvailableForAllWorkflowTemplates to No so the provider is offered only for the listed workflow types.");
+                }
+            }
 
             return lines;
         }
@@ -135,8 +147,11 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
     public class AxWorkflowProviderHandler<TAx> : ElementHandler<TAx>
         where TAx : AxWorkflowProvider, INamedObject
     {
+        private readonly string _providerInterface;
+
         public AxWorkflowProviderHandler(
             string objectType,
+            string providerInterface,
             Func<IMetadataProvider> providerAccessor,
             IElementTemplate<TAx> template,
             ISchemaValidator schemaValidator,
@@ -151,6 +166,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
                 validatorRunner,
                 new WorkflowProviderPatcher<TAx>(providerAccessor))
         {
+            _providerInterface = providerInterface;
         }
 
         protected override IReadOnlyList<ValidationIssue> ValidateReferences(
@@ -166,10 +182,11 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
             if (!Enum.IsDefined(typeof(NoYes), candidate.AvailableForAllWorkflowTemplates))
                 issues.Add(new ValidationIssue("AvailableForAllWorkflowTemplates", "Invalid NoYes value '" + candidate.AvailableForAllWorkflowTemplates + "'."));
 
-            if (!string.IsNullOrWhiteSpace(candidate.ProviderClass))
-            {
-                WorkflowReferenceHelpers.ValidateOptionalClass(provider, candidate.ProviderClass, "ProviderClass", issues);
-            }
+            // ProviderClass is set in 22/22 standard providers and implements the provider interface; Microsoft's validator only warns.
+            if (string.IsNullOrWhiteSpace(candidate.ProviderClass))
+                issues.Add(new ValidationIssue("ProviderClass", "ProviderClass is required: the class implementing " + _providerInterface + " that the workflow runtime calls."));
+            else
+                WorkflowReferenceHelpers.ValidateClassImplements(provider, candidate.ProviderClass, _providerInterface, "ProviderClass", issues);
 
             if (candidate.WorkflowTemplates != null)
             {
@@ -201,6 +218,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
             IPlatformValidatorRunner validatorRunner)
             : base(
                 "AxWorkflowDueDateCalculationProvider",
+                "WorkflowDueDateProvider",
                 providerAccessor,
                 new DelegateElementTemplate<AxWorkflowDueDateCalculationProvider>(VsTemplateDefaults.CreateWorkflowDueDateCalculationProvider),
                 schemaValidator,
@@ -219,6 +237,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
             IPlatformValidatorRunner validatorRunner)
             : base(
                 "AxWorkflowHierarchyAssignmentProvider",
+                "WorkflowHierarchyProvider",
                 providerAccessor,
                 new DelegateElementTemplate<AxWorkflowHierarchyAssignmentProvider>(VsTemplateDefaults.CreateWorkflowHierarchyAssignmentProvider),
                 schemaValidator,
@@ -237,6 +256,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
             IPlatformValidatorRunner validatorRunner)
             : base(
                 "AxWorkflowParticipantAssignmentProvider",
+                "WorkflowParticipantProvider",
                 providerAccessor,
                 new DelegateElementTemplate<AxWorkflowParticipantAssignmentProvider>(VsTemplateDefaults.CreateWorkflowParticipantAssignmentProvider),
                 schemaValidator,
@@ -255,6 +275,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
             IPlatformValidatorRunner validatorRunner)
             : base(
                 "AxWorkflowQueueAssignmentProvider",
+                "WorkflowQueueProvider",
                 providerAccessor,
                 new DelegateElementTemplate<AxWorkflowQueueAssignmentProvider>(VsTemplateDefaults.CreateWorkflowQueueAssignmentProvider),
                 schemaValidator,

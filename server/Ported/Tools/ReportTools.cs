@@ -151,7 +151,12 @@ namespace XppVsCode.Server.Tools
                     dataSetName = sets.Count == 1 ? (string)sets[0]["name"] : (dataSource.Split('.').Last() + "DS");
                 if (!sets.Any(d => string.Equals(d["name"] as string, dataSetName, StringComparison.OrdinalIgnoreCase)))
                 {
-                    var added = Call("add_element_node", new { objectType = "AxReport", objectName = reportName, path = new[] { "DataSets" }, typeName = "AxReportDataSet", name = dataSetName, ownershipChoice, ownershipReason });
+                    // Check the source before adding the dataset, so a source that can't be bound leaves no empty dataset behind.
+                    var schema = Call("report_datasource_schema", new { dataSourceType = dsType, source = dataSource });
+                    if (!Ok(schema)) return JsonHelpers.BuildToolResult(id, sb + Message(schema), isError: true);
+                    // DynamicFilters stays at its default (true) as in 944/1023 standard RDP datasets: a query-based data
+                    // provider then gets its <DataSet>_DynamicParameter.
+                    var added = Call("add_element_node", new { objectType = "AxReport", objectName = reportName, path = new[] { "DataSets" }, typeName = "AxReportDataSet", name = dataSetName, properties = new Dictionary<string, string> { ["DynamicFilters"] = "true" }, ownershipChoice, ownershipReason });
                     if (!Ok(added)) return JsonHelpers.BuildToolResult(id, sb + Message(added), isError: true);
                 }
                 string[] fields = a.TryGetValue("fields", out object fl) && fl is ArrayList list ? list.Cast<object>().Select(x => Convert.ToString(x, CultureInfo.InvariantCulture)).ToArray() : null;

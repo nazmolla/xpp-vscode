@@ -118,6 +118,54 @@ namespace XppVsCode.Server.MetaModel
             var all = ((IEnumerable)Member(model, "Fields") ?? new object[0]).Cast<object>().ToList();
             fields = all.Where(e => (bool)CallInternal(e.GetType(), e, "IsDataSetFieldCompatible")).Select(Map).ToList();
             parameters = ((IEnumerable)Member(model, "Parameters") ?? new object[0]).Cast<object>().Select(Map).ToList();
+            if (dataSourceType == "ReportDataProvider")
+                RequireCompiledContract(source.Substring(0, source.IndexOf('.')), parameters);
+        }
+
+        private sealed class ContractNotCompiledException : InvalidOperationException
+        {
+            public ContractNotCompiledException(string message, IReadOnlyList<string> members) : base(message) { Members = members; }
+            public IReadOnlyList<string> Members { get; }
+        }
+
+        private static readonly Regex ReportParameterAttribute = new Regex(@"SRSReportParameter(?:Attribute)?\s*\(\s*classStr\s*\(\s*(?<contract>\w+)\s*\)", RegexOptions.IgnoreCase);
+        private static readonly Regex DataMemberAttribute = new Regex(@"^\s*\[[^\]]*\bDataMember(?:Attribute)?\b(?:\s*\(\s*['""](?<name>\w+)['""])?", RegexOptions.IgnoreCase | RegexOptions.Multiline);
+
+        /// <summary>
+        /// Microsoft's report schema analyzer reads the contract of a data provider ([SRSReportParameterAttribute]) from the
+        /// compiled model: before the classes are built it returns only the AX_* framework parameters, and the dataset would
+        /// silently lose its contract parameter bindings (385/393 standard RDP datasets carry them). Refuse until it is built.
+        /// </summary>
+        private void RequireCompiledContract(string providerClass, List<SchemaElement> parameters)
+        {
+            if (parameters.Any(p => p.Name != "ReportProviderDynamicFilter" && !IsFrameworkParameter(p.Name))) return;
+
+            string contract = null;
+            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (AxClass c = MetadataProvider.Classes.Read(providerClass); c != null && contract == null && visited.Add(c.Name);
+                 c = string.IsNullOrEmpty(c.Extends) ? null : MetadataProvider.Classes.Read(c.Extends))
+            {
+                var m = ReportParameterAttribute.Match(c.Declaration ?? "");
+                if (m.Success) contract = m.Groups["contract"].Value;
+            }
+            if (contract == null) return;
+
+            var members = new List<string>();
+            visited.Clear();
+            for (AxClass c = MetadataProvider.Classes.Read(contract); c != null && visited.Add(c.Name);
+                 c = string.IsNullOrEmpty(c.Extends) ? null : MetadataProvider.Classes.Read(c.Extends))
+            {
+                foreach (AxMethod method in c.Methods)
+                {
+                    var m = DataMemberAttribute.Match(method.Source ?? "");
+                    if (m.Success) members.Add(m.Groups["name"].Success ? m.Groups["name"].Value : method.Name);
+                }
+            }
+            if (members.Count == 0) return;
+
+            throw new ContractNotCompiledException("the contract parameters of " + providerClass + " (contract " + contract + ": " + string.Join(", ", members.Take(10))
+                + (members.Count > 10 ? ", ..." : "") + ") can't be read yet: Microsoft's report schema analyzer reads them from the compiled model and "
+                + providerClass + " is not built. Build the model first (xpp_build), then bind the dataset again with the same dataSource; nothing was changed.", members);
         }
 
         /// <summary>The fields a data source offers, for the field picker (Visual Studio's Select Fields).</summary>
@@ -405,6 +453,11 @@ namespace XppVsCode.Server.MetaModel
                         }
                         if (missing.Count > 0)
                             warnings.Add("Dataset '" + ds.Name + "' is missing parameter binding(s) for RDP contract member(s): " + string.Join(", ", missing) + ". Run xpp_set_report_design with dataSource='" + source + "' to sync them.");
+                    }
+                    catch (ContractNotCompiledException ex)
+                    {
+                        if (ex.Members.Any(m => !dsParams.Any(x => string.Equals(x.Name, m, StringComparison.OrdinalIgnoreCase) || string.Equals(x.Alias, m, StringComparison.OrdinalIgnoreCase))))
+                            warnings.Add("Dataset '" + ds.Name + "': " + ex.Message);
                     }
                     catch (Exception ex) when (!(ex is OutOfMemoryException))
                     {
