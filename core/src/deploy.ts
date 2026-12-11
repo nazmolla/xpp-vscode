@@ -4,6 +4,7 @@ import { existsSync, promises as fs } from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { Dataverse } from './dataverse';
+import { ensureEnvironmentReady } from './environment/status';
 import { OperationOptions } from './host';
 import { packageFolders } from './packages';
 
@@ -24,6 +25,10 @@ export interface DeployPackage {
 export interface JobOptions extends OperationOptions {
     /** Time between status requests of the environment's system job; 15 s by default. */
     pollIntervalMs?: number;
+    /** Where a failed job's operation logs are saved; %TEMP%\FinOpsOperationLogs by default (as Visual Studio). */
+    logFolder?: string;
+    /** First wait before the operation log is looked up again (it is written after the job ends); 2 s by default. */
+    logRetryMs?: number;
 }
 
 /** Server option values (msprov_fnopackage). */
@@ -80,11 +85,6 @@ export function packageVersion(now: Date): string {
     }
     parts.push(rest);
     return parts.join('.');
-}
-
-/** DB sync argument for a module sync of the deployed packages. */
-export function dbSyncArgument(dbSync: DbSync, packages: string[]): string {
-    return dbSync === 'Module' ? JSON.stringify({ Modules: packages }) : '';
 }
 
 /** Zips a package folder as <package>/... with fnomoduledefinition.json at the root (.NET's ZipFile, as Visual Studio). */
@@ -165,7 +165,7 @@ export async function waitForJob(dv: Dataverse, id: string, what: string, option
             throw new Error(`The ${what} did not finish within 4 hours (system job ${id}).`);
         }
         await new Promise(r => setTimeout(r, options.pollIntervalMs ?? JobPollMs));
-        const job = await dv.json('GET', `asyncoperations(${id})?$select=statecode,statuscode,message,friendlymessage`, undefined,
+        const job = await dv.json('GET', `asyncoperations(${id})?$select=statecode,statuscode,message,friendlymessage,errorcode`, undefined,
             { Prefer: 'odata.include-annotations="OData.Community.Display.V1.FormattedValue"' }, options.signal);
         const status = job['statuscode@OData.Community.Display.V1.FormattedValue'] ?? String(job.statuscode);
         if (status !== last) {
@@ -176,9 +176,108 @@ export async function waitForJob(dv: Dataverse, id: string, what: string, option
             if (job.statuscode === 30) {
                 return;
             }
-            throw new Error(`The ${what} ended with status ${status}: ${job.friendlymessage || job.message || 'no message'}`);
+            // The short friendly message (e.g. "FailedDependency") alone hides the cause; keep both.
+            const messages = [...new Set([job.friendlymessage, job.message].map(m => typeof m === 'string' ? m.trim() : '').filter(Boolean))];
+            let text = `The ${what} ended with status ${status}: ${messages.join(' | ') || 'no message'}`;
+            const log = await downloadOperationLog(dv, id, options).catch(() => undefined);
+            if (log) {
+                text += `\nOperation log: ${log.folder}`;
+                if (log.errors.length) {
+                    text += `\nErrors in the operation log:\n${log.errors.map(e => `  ${e}`).join('\n')}`;
+                }
+            }
+            throw new Error(text);
         }
     }
+}
+
+export interface OperationLog {
+    /** Folder the log files were extracted to. */
+    folder: string;
+    /** The .txt and .log files in it. */
+    files: string[];
+    /** Error lines found in the files ("file: line"), at most MaxLogErrors. */
+    errors: string[];
+}
+
+const MaxLogErrors = 30;
+const MaxLogLine = 300;
+const ErrorLine = /\b(error|exception|failed|failure)\b/i;
+
+/**
+ * The logs of a deploy or sync job, as Visual Studio downloads them after a failure: the msprov_operationhistory row of
+ * the system job holds them as a zip (msprov_logs) that contains a zip per correlation id. Saved and extracted under
+ * logFolder; undefined when the environment has written none (it can take a few seconds after the job ends).
+ */
+export async function downloadOperationLog(dv: Dataverse, jobId: string, options: JobOptions = {}): Promise<OperationLog | undefined> {
+    const attempts = 5;
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+        if (attempt > 1) {
+            await new Promise(r => setTimeout(r, (options.logRetryMs ?? 2000) * Math.pow(1.5, attempt - 2)));
+        }
+        const found = await dv.json('GET', `msprov_operationhistories?$select=msprov_operationhistoryid,msprov_correlationid`
+            + `&$filter=msprov_asyncoperationid eq '${jobId}'&$orderby=createdon desc&$top=1`, undefined, {}, options.signal);
+        const row = found?.value?.[0];
+        if (!row?.msprov_operationhistoryid) {
+            continue;
+        }
+        const response = await dv.send('GET', `msprov_operationhistories(${row.msprov_operationhistoryid})/msprov_logs/$value`, undefined,
+            { Accept: '*/*' }, options.signal).catch(() => undefined);
+        const bytes = response ? Buffer.from(await response.arrayBuffer()) : Buffer.alloc(0);
+        if (bytes.length < 512 && (bytes.length === 0 || /No file attachment found/i.test(bytes.toString('utf8')))) {
+            continue;
+        }
+        const name = `OperationLogs_${String(row.msprov_correlationid || jobId).replace(/[^\w-]/g, '')}`;
+        const root = options.logFolder ?? path.join(os.tmpdir(), 'FinOpsOperationLogs');
+        const folder = path.join(root, name);
+        await fs.mkdir(root, { recursive: true });
+        await fs.rm(folder, { recursive: true, force: true });
+        const zip = path.join(root, `${name}.zip`);
+        await fs.writeFile(zip, bytes);
+        await extractZip(zip, folder);
+        // The outer zip holds a zip per correlation id.
+        for (const inner of await listFiles(folder, /\.zip$/i)) {
+            await extractZip(inner, inner.replace(/\.zip$/i, ''));
+        }
+        const files = await listFiles(folder, /\.(txt|log)$/i);
+        if (!files.length) {
+            // The environment can attach an empty archive; that is no log.
+            await fs.rm(folder, { recursive: true, force: true });
+            await fs.rm(zip, { force: true });
+            return undefined;
+        }
+        return { folder, files, errors: await errorLines(folder, files) };
+    }
+    return undefined;
+}
+
+function extractZip(zip: string, target: string): Promise<void> {
+    return fs.mkdir(target, { recursive: true }).then(() => new Promise<void>((resolve, reject) =>
+        execFile('tar', ['-xf', zip, '-C', target], { windowsHide: true, timeout: 120_000 }, err => err ? reject(err) : resolve())));
+}
+
+async function listFiles(folder: string, pattern: RegExp): Promise<string[]> {
+    const entries = await fs.readdir(folder, { recursive: true, withFileTypes: true });
+    return entries.filter(e => e.isFile() && pattern.test(e.name)).map(e => path.join(e.parentPath, e.name)).sort();
+}
+
+async function errorLines(folder: string, files: string[]): Promise<string[]> {
+    const errors: string[] = [];
+    const seen = new Set<string>();
+    for (const file of files) {
+        for (const raw of (await fs.readFile(file, 'utf8')).split(/\r?\n/)) {
+            const line = raw.trim();
+            if (!ErrorLine.test(line) || seen.has(line)) {
+                continue;
+            }
+            seen.add(line);
+            errors.push(`${path.relative(folder, file)}: ${line.length > MaxLogLine ? `${line.slice(0, MaxLogLine)}…` : line}`);
+            if (errors.length >= MaxLogErrors) {
+                return errors;
+            }
+        }
+    }
+    return errors;
 }
 
 /** Fails when the org cannot take Finance and Operations packages (not a unified developer environment). */
@@ -206,6 +305,7 @@ function say(options: OperationOptions, line: string): void {
 export async function deployPackages(dv: Dataverse, packages: DeployPackage[], dbSync: DbSync, options: JobOptions = {}): Promise<void> {
     const { signal } = options;
     await ensureErpLinked(dv, signal);
+    await ensureEnvironmentReady(dv, 'deployment', signal);
     const work = path.join(os.tmpdir(), 'xpp-vscode-deploy', String(Date.now()));
     await fs.mkdir(work, { recursive: true });
     try {
@@ -221,7 +321,9 @@ export async function deployPackages(dv: Dataverse, packages: DeployPackage[], d
                 msprov_buildtype: BuildTypeFull,
                 msprov_packagetype: PackageTypeDev,
                 msprov_dbsyncoptions: DbSyncValue[dbSync],
-                msprov_dbsyncvalue: dbSyncArgument(dbSync, packages.map(p => p.name)),
+                // Empty, as Visual Studio sends it: the environment syncs the modules of the package. A module list
+                // here reaches the environment's setup, which fails on it (see syncDatabase).
+                msprov_dbsyncvalue: '',
             }, {}, signal);
             const rowId = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i.exec(created.headers.get('OData-EntityId') ?? '')?.[1];
             if (!rowId) {
@@ -247,12 +349,20 @@ export async function deployPackages(dv: Dataverse, packages: DeployPackage[], d
     }
 }
 
-/** Database sync of the environment (Full, or Module for the given modules), without a deploy. */
+/**
+ * Database sync of the environment, without a deploy. A module sync is run as a full sync: the environment's setup
+ * (Microsoft.Dynamics.AX.Deployment.Setup.exe -syncmode partiallist) fails with a FormatException on any module list,
+ * which the job reports as FailedDependency.
+ */
 export async function syncDatabase(dv: Dataverse, mode: 'Full' | 'Module', modules: string[], options: JobOptions = {}): Promise<void> {
     await ensureErpLinked(dv, options.signal);
+    await ensureEnvironmentReady(dv, 'database sync', options.signal);
+    if (mode === 'Module') {
+        say(options, `A module sync${modules.length ? ` of ${modules.join(', ')}` : ''} fails on the environment's setup; running a full sync instead.`);
+    }
     const started = await dv.json('POST', 'msprov_dbsynctofinopsasync', {
-        dbsynckind: DbSyncValue[mode],
-        dbsyncargument: dbSyncArgument(mode, modules),
+        dbsynckind: DbSyncValue.Full,
+        dbsyncargument: '',
     }, {}, options.signal);
     const job = asyncOperationId(started);
     if (!job) {

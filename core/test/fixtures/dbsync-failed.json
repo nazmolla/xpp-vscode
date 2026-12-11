@@ -1,18 +1,140 @@
 [
   {
-    "request": { "method": "GET", "url": "/api/data/v9\\.2/solutions\\?" },
-    "response": { "status": 200, "headers": { "Content-Type": "application/json" }, "body": { "value": [ { "solutionid": "6f1d2c3b-0a9e-4f8d-b7c6-5e4d3c2b1a09" } ] } }
+    "request": {
+      "method": "GET",
+      "url": "/api/data/v9\\.2/solutions\\?"
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "value": [
+          {
+            "solutionid": "6f1d2c3b-0a9e-4f8d-b7c6-5e4d3c2b1a09"
+          }
+        ]
+      }
+    }
   },
   {
-    "request": { "method": "POST", "url": "/api/data/v9\\.2/msprov_dbsynctofinopsasync$" },
-    "response": { "status": 200, "headers": { "Content-Type": "application/json" }, "body": { "@odata.context": "https://contoso.crm.dynamics.com/api/data/v9.2/$metadata#Microsoft.Dynamics.CRM.msprov_dbsynctofinopsasyncResponse", "asyncoperationid": "5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d" } }
+    "request": {
+      "method": "GET",
+      "url": "/api/data/v9\\.2/msprov_getfinopsapplicationdetails\\(\\)$"
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "applicationdeploymenttype": "OnlineDev",
+        "finopsenvironmentstate": "Deployed",
+        "applicationversion": "10.0.2790.108",
+        "platformversion": "7.0.8199.70",
+        "finopsenvironmentid": "27fe67ea-0000-4000-8000-000000000001"
+      }
+    }
   },
   {
-    "request": { "method": "GET", "url": "/api/data/v9\\.2/asyncoperations\\(5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d\\)" },
-    "response": { "status": 200, "headers": { "Content-Type": "application/json" }, "body": { "statecode": 2, "statuscode": 20, "statuscode@OData.Community.Display.V1.FormattedValue": "In Progress" } }
+    "request": {
+      "method": "GET",
+      "url": "/api/data/v9\\.2/msprov_operationhistories\\?"
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "value": []
+      }
+    }
   },
   {
-    "request": { "method": "GET", "url": "/api/data/v9\\.2/asyncoperations\\(5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d\\)" },
-    "response": { "status": 200, "headers": { "Content-Type": "application/json" }, "body": { "statecode": 3, "statuscode": 31, "statuscode@OData.Community.Display.V1.FormattedValue": "Failed", "message": "Database synchronization failed.", "friendlymessage": "Table XvsTest: field Foo has no extended data type." } }
+    "request": {
+      "method": "POST",
+      "url": "/api/data/v9\\.2/msprov_dbsynctofinopsasync$"
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "@odata.context": "https://contoso.crm.dynamics.com/api/data/v9.2/$metadata#Microsoft.Dynamics.CRM.msprov_dbsynctofinopsasyncResponse",
+        "asyncoperationid": "5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "GET",
+      "url": "/api/data/v9\\.2/asyncoperations\\(5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d\\)"
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "statecode": 2,
+        "statuscode": 20,
+        "statuscode@OData.Community.Display.V1.FormattedValue": "In Progress"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "GET",
+      "url": "/api/data/v9\\.2/asyncoperations\\(5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d\\)"
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "statecode": 3,
+        "statuscode": 31,
+        "statuscode@OData.Community.Display.V1.FormattedValue": "Failed",
+        "message": "Database synchronization failed.",
+        "friendlymessage": "FailedDependency"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "GET",
+      "url": "/api/data/v9\\.2/msprov_operationhistories\\?.*msprov_asyncoperationid eq '5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d'"
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "value": [
+          {
+            "msprov_operationhistoryid": "7e6d5c4b-3a29-4180-9f7e-6d5c4b3a2918",
+            "msprov_correlationid": "1b2c3d4e-5f60-4a7b-8c9d-0e1f2a3b4c5d"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "GET",
+      "url": "/api/data/v9\\.2/msprov_operationhistories\\(7e6d5c4b-3a29-4180-9f7e-6d5c4b3a2918\\)/msprov_logs/\\$value$"
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/octet-stream"
+      },
+      "bodyBase64": "UEsDBBQAAAAIAFh4il20ZgAiQgEAAK0BAAAoAAAAMWIyYzNkNGUtNWY2MC00YTdiLThjOWQtMGUxZjJhM2I0YzVkLnppcAvwZmYRYWBg4GCIqOiK5VpeuHg+kPcEiLmA2MUpuDIvWS8nPz23z5vrkIGI63PW7wXtVhmeTF0pa3Y0NFn4zl5ulyl8cvmi6OIHk+40He3s8OP/XnD+878AJ12vlV6aCtOjPHRFXq3O7j9ovW+jdULCLheJ9ERfI4XpFoZHH12fkyzbxC91O/BgXof2q79qP2rqmq89P3foZ0vbBTajzjVymdOrv29d9yolqO9Bx7xkGeVV+/Pn+x26V+AuVi2v8HC28NZMqfSrSyoYA1C8ca5U8aYZkGcCxNxAHFyam5tYVKlXUlFSvb96v3eSZ1JQUuEqp8LUuCK3wLq4tNAkz7S6eU5FdXmOflmeWV1OlWmebU5ZgYF1gRvl9MUZArwZmUQYcIcTKkCEGro+dIchwHFUZwZ4s7KBhJmAsBBIqzGCeABQSwECFAAUAAAACABYeIpdtGYAIkIBAACtAQAAKAAAAAAAAAAAAAAAAAAAAAAAMWIyYzNkNGUtNWY2MC00YTdiLThjOWQtMGUxZjJhM2I0YzVkLnppcFBLBQYAAAAAAQABAFYAAACIAQAAAAA="
+    }
   }
 ]

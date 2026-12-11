@@ -2,7 +2,7 @@
   "name": "xpp-vscode",
   "displayName": "F&O Studio for VS Code",
   "description": "Dynamics 365 Finance & Operations X++ development without Visual Studio: Application Explorer, designers, X++ code intelligence, build, deploy, debugging, data, performance and trace analysis, and Copilot agent tools on the real metadata API.",
-  "version": "0.21.3",
+  "version": "0.21.4",
   "publisher": "MNazmi",
   "icon": "media/icon.png",
   "galleryBanner": {
@@ -96,7 +96,7 @@
         "toolReferenceName": "xppRunTests",
         "canBeReferencedInPrompt": true,
         "icon": "$(beaker)",
-        "modelDescription": "Runs X++ unit tests (SysTestCase classes) on the connected unified developer environment's cloud runtime, the same way Visual Studio's Test Explorer does, and returns pass/fail per test with assertion messages and infolog. Tests run against the code DEPLOYED to the environment: build with xpp_build and deploy with xpp_deploy (xppDeploy) first, otherwise the old code is tested. Without classes it runs every test class of the active project. Test classes extend SysTestCase; test methods are public and start with 'test' or carry [SysTestMethod]. Write tests that create their own data and assert with this.assertEquals/assertTrue.",
+        "modelDescription": "Runs X++ unit tests (SysTestCase classes) on the connected unified developer environment's cloud runtime, the same way Visual Studio's Test Explorer does, and returns pass/fail per test with assertion messages and infolog. Tests run against the code DEPLOYED to the environment: build with xpp_build and deploy with xpp_deploy (xppDeploy) first, otherwise the old code is tested. Without classes it runs every test class of the active project. Test classes extend SysTestCase; test methods are public and start with 'test' or carry [SysTestMethod]. Write tests that create their own data and assert with this.assertEquals/assertTrue. Requires: the environment READY (xpp_environment_status / xppEnvironmentStatus). If it answers BUSY, an operation runs on the environment: wait and check again, never start another deploy or sync meanwhile.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -127,7 +127,7 @@
         "toolReferenceName": "xppDeploy",
         "canBeReferencedInPrompt": true,
         "icon": "$(cloud-upload)",
-        "modelDescription": "Deploys locally built custom D365FO package(s) and/or synchronizes the database on the connected unified developer environment (UDE) through Dataverse, the same way Visual Studio deploys (uploads the built package zip with portable PDBs and polls the deployment/sync job until completion). Build with xpp_build first! Always prompts the user for confirmation before uploading or syncing. Pass models (one or more custom model or package names, e.g. ['MyModel', 'MyModelTests']) or omit to deploy the active project's model; dbSync defaults to 'Module' ('None' when no tables/views/entities changed, 'Full' for a full DB sync); pass syncOnly=true to run database synchronization without uploading packages.",
+        "modelDescription": "Deploys locally built custom D365FO package(s) and/or synchronizes the database on the connected unified developer environment (UDE) through Dataverse, the same way Visual Studio deploys (uploads the built package zip with portable PDBs and polls the deployment/sync job until completion). Build with xpp_build first! Asks the user to confirm before uploading or syncing, unless their tool approvals auto-approve it; never tell the user a confirmation will appear. Pass models (one or more custom model or package names, e.g. ['MyModel', 'MyModelTests']) or omit to deploy the active project's model; dbSync defaults to 'Module' ('None' when no tables/views/entities changed, 'Full' for a full DB sync); pass syncOnly=true to run database synchronization without uploading packages (always a full sync: the environment's setup fails on a module list). Requires: the environment READY (xpp_environment_status / xppEnvironmentStatus). If it answers BUSY, an operation runs on the environment: wait and check again, never start another deploy or sync meanwhile.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -152,6 +152,18 @@
               "description": "When true, skips uploading packages and runs database synchronization ('Module' or 'Full') on the environment."
             }
           }
+        }
+      },
+      {
+        "name": "xpp_environment_status",
+        "displayName": "F&O environment status",
+        "toolReferenceName": "xppEnvironmentStatus",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(pulse)",
+        "modelDescription": "Read-only status of the connected unified developer environment: READY or BUSY, its state (ExternalOrchestration while a deploy or sync holds it), type and versions, the deploy/sync operations running now (who started them, job status) and the last operations with their result. Call it before xpp_deploy or xpp_run_tests, and when one of them fails, instead of retrying blindly.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {}
         }
       },
       {

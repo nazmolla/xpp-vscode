@@ -21,7 +21,7 @@ function fixture(name) {
 /**
  * Replaces globalThis.fetch with a replay of recorded exchanges ({ request: { method, url }, response: { status,
  * headers, body } }). Every request must match the next recording (method, and url as a regular expression); a
- * recording with "repeat" serves that many matching requests. Returns the requests seen and restore().
+ * recording with "repeat" serves that many matching requests; "bodyBase64" serves a binary body. Returns the requests seen and restore().
  */
 function replay(recordings) {
     const queue = recordings.map(r => ({ ...r, left: r.repeat ?? 1 }));
@@ -43,7 +43,10 @@ function replay(recordings) {
         if (--next.left === 0) {
             queue.shift();
         }
-        const { status = 200, headers = {}, body: responseBody } = next.response;
+        const { status = 200, headers = {}, body: responseBody, bodyBase64 } = next.response;
+        if (bodyBase64 !== undefined) {
+            return new Response(Buffer.from(bodyBase64, 'base64'), { status, headers });
+        }
         const text = responseBody === undefined ? null : typeof responseBody === 'string' ? responseBody : JSON.stringify(responseBody);
         return new Response(status === 204 ? null : text, { status, headers });
     };

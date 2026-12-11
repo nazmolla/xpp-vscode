@@ -21,6 +21,7 @@ import { registerHistory } from './history';
 import { registerMcpProvider } from './mcpProvider';
 import { openObject, XppDocumentSelector, XppNavigation } from './navigation';
 import { PacCommands, registerDeployTool } from './pac';
+import { registerEnvironmentStatusTool } from './udeDeploy';
 import { pdb2pdbPath } from './portablePdb';
 import { createProject, findActiveProject, initProjectSelection, onDidChangeProject, projectStateFilePath, ProjectTreeProvider, ProjectWorkspaces, readProject } from './project';
 import { XppServerClient } from './serverClient';
@@ -444,6 +445,7 @@ export function activate(context: vscode.ExtensionContext): void {
     });
     registerTests(context, server, deployState);
     registerDeployTool(context, pac, deployState);
+    registerEnvironmentStatusTool(context);
     command('xpp.bestPractice', async () => {
         const project = await readProject();
         if (!project?.model) {

@@ -79,10 +79,10 @@ test('deploy packages: zip, row, upload, deploy action, job polling', async () =
         }
         assert.equal(http.remaining(), 0);
 
-        const row = JSON.parse(http.requests[1].body);
-        assert.deepEqual(row, { msprov_name: 'TestPkg_1_0_0_1_managed.zip', msprov_buildtype: 0, msprov_packagetype: 0, msprov_dbsyncoptions: 2, msprov_dbsyncvalue: '{"Modules":["TestPkg"]}' });
+        const row = JSON.parse(http.requests[3].body);
+        assert.deepEqual(row, { msprov_name: 'TestPkg_1_0_0_1_managed.zip', msprov_buildtype: 0, msprov_packagetype: 0, msprov_dbsyncoptions: 2, msprov_dbsyncvalue: '' });
 
-        const upload = http.requests[2];
+        const upload = http.requests[4];
         assert.equal(upload.headers['x-ms-file-name'], 'TestPkg_1_0_0_1_managed.zip');
         assert.equal(upload.headers['Content-Type'], 'application/octet-stream');
         const zip = upload.body.toString('latin1');
@@ -92,7 +92,7 @@ test('deploy packages: zip, row, upload, deploy action, job polling', async () =
         assert.ok(!zip.includes('BuildLogs/build.log'), 'BuildLogs is not deployed');
         assert.ok(!zip.includes('BuildModelResult.xml'), 'build results are not deployed');
 
-        assert.deepEqual(JSON.parse(http.requests[3].body), {
+        assert.deepEqual(JSON.parse(http.requests[5].body), {
             finopspackages: [{ '@odata.type': 'Microsoft.Dynamics.CRM.msprov_fnopackage', msprov_fnopackageid: '0b7e8a52-3c1d-4f6e-9a8b-7c6d5e4f3a21' }],
             buildtype: 0,
             packagetype: 0,
@@ -113,15 +113,73 @@ test('deploy packages: zip, row, upload, deploy action, job polling', async () =
     }
 });
 
-test('a failed database sync reports the job message', async () => {
+test('a failed database sync reports both job messages and the errors of its operation log', async () => {
     const http = replay(fixture('dbsync-failed.json'));
     const out = recorder();
+    const logFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'oplog-'));
     try {
         const dv = new core.Dataverse(Url, `${Url}/api/data/v9.2`, 't');
-        await assert.rejects(core.syncDatabase(dv, 'Module', ['TestPkg', 'Other'], { log: out.log, pollIntervalMs: 1 }),
-            { message: 'The database sync ended with status Failed: Table XvsTest: field Foo has no extended data type.' });
-        assert.deepEqual(JSON.parse(http.requests[1].body), { dbsynckind: 2, dbsyncargument: '{"Modules":["TestPkg","Other"]}' });
-        assert.deepEqual(out.lines, ['Database sync started (system job 5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d).', '  database sync: In Progress', '  database sync: Failed']);
+        const folder = path.join(logFolder, 'OperationLogs_1b2c3d4e-5f60-4a7b-8c9d-0e1f2a3b4c5d');
+        await assert.rejects(core.syncDatabase(dv, 'Module', ['TestPkg', 'Other'], { log: out.log, pollIntervalMs: 1, logFolder }),
+            { message: [
+                'The database sync ended with status Failed: FailedDependency | Database synchronization failed.',
+                `Operation log: ${folder}`,
+                'Errors in the operation log:',
+                `  ${path.join('1b2c3d4e-5f60-4a7b-8c9d-0e1f2a3b4c5d', 'DBSync.log')}: 2026-12-10 18:01:05 Error: View XvsDemoGroupView could not be created: column XvsDemoGroup.Status is missing.`,
+                `  ${path.join('1b2c3d4e-5f60-4a7b-8c9d-0e1f2a3b4c5d', 'DBSync.log')}: 2026-12-10 18:01:05 Synchronize failed for 1 object(s).`,
+            ].join('\n') });
+        assert.deepEqual(JSON.parse(http.requests[3].body), { dbsynckind: 1, dbsyncargument: '' });
+        assert.deepEqual(out.lines, ['A module sync of TestPkg, Other fails on the environment\'s setup; running a full sync instead.',
+            'Database sync started (system job 5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d).', '  database sync: In Progress', '  database sync: Failed']);
+        assert.ok(fs.existsSync(path.join(folder, '1b2c3d4e-5f60-4a7b-8c9d-0e1f2a3b4c5d', 'Summary.txt')));
+        assert.equal(http.remaining(), 0);
+    } finally {
+        http.restore();
+        fs.rmSync(logFolder, { recursive: true, force: true });
+    }
+});
+
+test('a failed job without an operation log reports the job messages only', async () => {
+    const failed = fixture('dbsync-failed.json').slice(5, 6);
+    const http = replay([...failed, { request: { method: 'GET', url: 'msprov_operationhistories\\?' }, response: { body: { value: [] } }, repeat: 5 }]);
+    try {
+        const dv = new core.Dataverse(Url, `${Url}/api/data/v9.2`, 't');
+        await assert.rejects(core.waitForJob(dv, '5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d', 'database sync', { pollIntervalMs: 1, logRetryMs: 1 }),
+            { message: 'The database sync ended with status Failed: FailedDependency | Database synchronization failed.' });
+        assert.equal(http.remaining(), 0);
+    } finally {
+        http.restore();
+    }
+});
+
+test('a busy environment refuses a sync before starting it, with what runs', async () => {
+    const http = replay([
+        { request: { method: 'GET', url: 'solutions\\?' }, response: { body: { value: [{ solutionid: 's' }] } } },
+        { request: { method: 'GET', url: 'msprov_getfinopsapplicationdetails\\(\\)$' }, response: { body: {
+            applicationdeploymenttype: 'OnlineDev', finopsenvironmentstate: 'ExternalOrchestration', applicationversion: '10.0.2790.108', platformversion: '7.0.8199.70' } } },
+        { request: { method: 'GET', url: 'msprov_operationhistories\\?' }, response: { body: { value: [
+            { msprov_name: 'DBSync', msprov_description: 'DBSync Only action.', statuscode: 1, 'statuscode@OData.Community.Display.V1.FormattedValue': 'InProgress',
+                createdon: '2026-12-10T21:32:26Z', msprov_asyncoperationid: '3593d557-0f8e-459f-a564-82ba6612f4b1', '_createdby_value@OData.Community.Display.V1.FormattedValue': 'Dev User' },
+            { msprov_name: 'Deploy', msprov_description: 'Deploy with DB Sync.', 'statuscode@OData.Community.Display.V1.FormattedValue': 'Failed',
+                createdon: '2026-12-10T21:11:31Z', msprov_asyncoperationid: 'e30639e4-5e60-43a7-852f-bfb4859720e4' },
+        ] } } },
+        { request: { method: 'GET', url: 'asyncoperations\\(3593d557-0f8e-459f-a564-82ba6612f4b1\\)' }, response: { body: {
+            'statuscode@OData.Community.Display.V1.FormattedValue': 'Waiting For Resources' } } },
+    ]);
+    try {
+        const dv = new core.Dataverse(Url, `${Url}/api/data/v9.2`, 't');
+        await assert.rejects(core.syncDatabase(dv, 'Full', []), { message: [
+            'The environment can\'t start the database sync now; retry when the running operation ends.',
+            'BUSY: environment state ExternalOrchestration, OnlineDev, application 10.0.2790.108, platform 7.0.8199.70.',
+            'Running:',
+            '  2026-12-10 21:32 UTC DBSync (DBSync Only action.) InProgress / Waiting For Resources, by Dev User, job 3593d557-0f8e-459f-a564-82ba6612f4b1',
+            'Recent operations:',
+            '  2026-12-10 21:32 UTC DBSync (DBSync Only action.) InProgress / Waiting For Resources, by Dev User, job 3593d557-0f8e-459f-a564-82ba6612f4b1',
+            '  2026-12-10 21:11 UTC Deploy (Deploy with DB Sync.) Failed, job e30639e4-5e60-43a7-852f-bfb4859720e4',
+        ].join('\n') });
+        // Nothing was started.
+        assert.ok(!http.requests.some(r => r.method === 'POST'));
+        assert.equal(http.remaining(), 0);
     } finally {
         http.restore();
     }
@@ -153,6 +211,5 @@ test('module definition and package version', () => {
     assert.equal(definition.TimestampUtc, '11/24/2016 18:30:05');
     assert.deepEqual(definition.DBSync, { SyncKind: 'Full', Arguments: '' });
     assert.equal(definition.Versions.PackageVersion, '13440.1860.50000.0');
-    assert.equal(core.dbSyncArgument('Full', ['A']), '');
     assert.equal(core.asyncOperationId({ AsyncOperationId: 'x' }), 'x');
 });

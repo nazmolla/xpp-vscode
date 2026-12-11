@@ -68,14 +68,14 @@ test('runs a suite on the cloud runtime and summarizes the .trx', async () => {
     }
     assert.equal(http.remaining(), 0);
     assert.deepEqual(tokens, ['asked']);
-    assert.deepEqual(JSON.parse(http.requests[0].body), { msprov_unittestsuitename: 'testcust_0_done.tsx' });
+    assert.deepEqual(JSON.parse(http.requests[2].body), { msprov_unittestsuitename: 'testcust_0_done.tsx' });
 
-    const suite = http.requests[1].body.toString('utf8');
+    const suite = http.requests[3].body.toString('utf8');
     assert.match(suite, /<AssemblyPath>C:\\Runtime\\testcust\\bin\\Dynamics\.AX\.testcust\.dll<\/AssemblyPath>/);
     assert.match(suite, /<FullyQualifiedName>Dynamics\.AX\.Application\.XvsCoreLiveTest\.testFails<\/FullyQualifiedName>/);
-    assert.equal(http.requests[1].headers['x-ms-file-name'], 'testcust_0_done.tsx');
+    assert.equal(http.requests[3].headers['x-ms-file-name'], 'testcust_0_done.tsx');
 
-    assert.deepEqual(JSON.parse(http.requests[2].body), {
+    assert.deepEqual(JSON.parse(http.requests[4].body), {
         unittestsuiteentitycollection: [{ '@odata.type': 'Microsoft.Dynamics.CRM.msprov_unittestsuite', msprov_unittestsuiteid: '3e2d1c0b-9a8f-4e7d-a6c5-b4a392817f6e' }],
         verbose: false,
         waitfordebugger: false,
@@ -106,7 +106,7 @@ test('no tests: no environment call', async () => {
 });
 
 test('a cancelled run stops polling', async () => {
-    const http = replay(fixture('runtests.json').slice(0, 3));
+    const http = replay(fixture('runtests.json').slice(0, 5));
     const controller = new AbortController();
     controller.abort();
     try {

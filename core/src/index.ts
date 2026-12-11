@@ -20,3 +20,4 @@ export * from './environment/setup';
 export * from './environment/prerequisites';
 export * from './environment/configurations';
 export * from './environment/deployState';
+export * from './environment/status';

@@ -4,6 +4,7 @@ import { promises as fs } from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { Dataverse } from './dataverse';
+import { ensureEnvironmentReady } from './environment/status';
 import { Log, OperationOptions } from './host';
 
 /**
@@ -221,6 +222,7 @@ export async function runTests(request: TestRunRequest, options: RunTestsOptions
 
     const dv = await options.dataverse();
     const dataverseUrl = dv.url;
+    await ensureEnvironmentReady(dv, 'test run');
 
     const model = options.model;
     const assemblyPath = path.join(options.runtimeRoot, model, 'bin', `Dynamics.AX.${model}.dll`);
