@@ -7,8 +7,12 @@ const create = (objectType, name, body) => ({ name: 'xpp_create_object', argumen
 const update = (objectType, name, body) => ({ name: 'xpp_update_object', arguments: { objectType, objectName: p(name), ...body } });
 const cls = (name, declaration, methods = []) => create('AxClass', name, { declaration, methods });
 const actionItem = (name, object) => create('AxMenuItemAction', name, { properties: { Label: name, ObjectType: 'Class', Object: object } });
-const tag = (xml, name) => new RegExp(`<${name}[^>]*>([^<]*)</${name}>`).exec(xml || '')?.[1];
-const block = (xml, name) => new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(xml || '')?.[1] ?? '';
+/** The first value of a property in the element (itself, then its nodes in document order). */
+const tag = (el, name) => el && [el, ...el.nodes()].find(n => n.prop(name) !== undefined)?.prop(name);
+const flat = el => (el?.text ?? '').replace(/\s+/g, ' ');
+/** Every node of a report's datasets. */
+const dataSetNodes = el => (el?.list('Data Sets') ?? []).flatMap(d => [d, ...d.nodes()]);
+const dynamicFiltersOff = nodes => nodes.some(n => /^false$/i.test(n.prop('DynamicFilters') ?? ''));
 const refused = (result, ...words) => {
     if (!result.isError && !/Nothing was saved|refus|not saved/i.test(result.text)) return `was saved: ${result.text.slice(0, 300)}`;
     const missing = words.filter(w => !new RegExp(w, 'i').test(result.text));
@@ -84,10 +88,10 @@ module.exports = {
                 properties: { Label: 'Conformance approval', Document: p('Document'), DocumentPreviewFieldGroup: 'Overview',
                     DocumentMenuItem: 'XvsDemoGroup', ResubmitMenuItem: p('Resubmit'), DelegateMenuItem: p('Delegate') }, outcomes,
             })],
-            check(results, { xml }) {
-                const saved = xml('AxWorkflowApproval', p('Approval'));
+            async check(results, { element }) {
+                const saved = await element('AxWorkflowApproval', p('Approval'));
                 if (!saved) return `not saved: ${results[0].text.slice(0, 400)}`;
-                if (tag(block(saved, 'Deny'), 'Enabled') !== 'No') return `Deny is enabled: ${block(saved, 'Deny').replace(/\s+/g, ' ')}`;
+                if (tag(saved.named('Deny'), 'Enabled') !== 'No') return `Deny is enabled: ${flat(saved.named('Deny'))}`;
                 return undefined;
             },
         },
@@ -149,10 +153,10 @@ module.exports = {
                 },
                 supportedElements: [p('Approval')],
             })],
-            check(results, { xml }) {
-                const saved = xml('AxWorkflowTemplate', p('Type'));
+            async check(results, { element }) {
+                const saved = await element('AxWorkflowTemplate', p('Type'));
                 if (!saved) return `not saved: ${results[0].text.slice(0, 400)}`;
-                const name = tag(block(saved, 'SupportedElements'), 'Name');
+                const name = saved.list('Supported Elements')[0]?.prop('Name');
                 return name === `Approval${p('Approval')}` ? undefined : `supported element named ${name}`;
             },
         },
@@ -206,7 +210,7 @@ module.exports = {
             name: 'automated task: a complete one is saved',
             standard: 'Document and ExecutionEventHandler set in 29/29 standard automated tasks',
             calls: [create('AxWorkflowAutomatedTask', 'AutoTask', { properties: { Label: 'Conformance automated task', Document: p('Document'), ExecutionEventHandler: p('AutoHandler') } })],
-            check: (results, { xml }) => xml('AxWorkflowAutomatedTask', p('AutoTask')) ? undefined : `not saved: ${results[0].text.slice(0, 400)}`,
+            check: async (results, { exists }) => await exists('AxWorkflowAutomatedTask', p('AutoTask')) ? undefined : `not saved: ${results[0].text.slice(0, 400)}`,
         },
 
         // ── Workflow providers ──
@@ -228,8 +232,8 @@ module.exports = {
             calls: [create('AxWorkflowParticipantAssignmentProvider', 'ParticipantTyped', {
                 properties: { Label: 'Conformance participant', ProviderClass: 'WorkflowRoleParticipantProvider' }, workflowTypes: [p('Type')],
             })],
-            check(results, { xml }) {
-                const saved = xml('AxWorkflowParticipantAssignmentProvider', p('ParticipantTyped'));
+            async check(results, { element }) {
+                const saved = await element('AxWorkflowParticipantAssignmentProvider', p('ParticipantTyped'));
                 if (!saved) return `not saved: ${results[0].text.slice(0, 400)}`;
                 return tag(saved, 'AvailableForAllWorkflowTemplates') === 'No' ? undefined : 'AvailableForAllWorkflowTemplates is not No';
             },
@@ -252,18 +256,18 @@ module.exports = {
                 create('AxService', 'Service', { properties: { Class: p('SvcClass') }, operations: [{ name: 'getName', method: 'getName', enableIdempotence: 'Yes' }] }),
                 update('AxService', 'Service', { operations: [{ name: 'getName', method: 'getName' }] }),
             ],
-            check(results, { xml }) {
-                const saved = xml('AxService', p('Service'));
+            async check(results, { element }) {
+                const saved = await element('AxService', p('Service'));
                 if (!saved) return `not saved: ${results[0].text.slice(0, 300)}`;
-                return tag(saved, 'EnableIdempotence') === 'Yes' ? undefined : `EnableIdempotence lost: ${block(saved, 'ServiceOperations').replace(/\s+/g, ' ')}`;
+                return tag(saved, 'EnableIdempotence') === 'Yes' ? undefined : `EnableIdempotence lost: ${saved.list('Service Operations').map(flat).join(' ')}`;
             },
         },
         {
             name: 'service group: AutoDeploy defaults to Yes',
             standard: '41/58 standard service groups write AutoDeploy=Yes; F&O Studio\'s service wizard sets Yes',
             calls: [create('AxServiceGroup', 'ServiceGroup', { services: [p('Service')] })],
-            check(results, { xml }) {
-                const saved = xml('AxServiceGroup', p('ServiceGroup'));
+            async check(results, { element }) {
+                const saved = await element('AxServiceGroup', p('ServiceGroup'));
                 if (!saved) return `not saved: ${results[0].text.slice(0, 300)}`;
                 return tag(saved, 'AutoDeploy') === 'Yes' ? undefined : 'AutoDeploy is not Yes';
             },
@@ -277,16 +281,16 @@ module.exports = {
                 create('AxReport', 'Report', {}),
                 { name: 'xpp_set_report_design', arguments: { reportName: p('Report'), dataSource: `${p('RptDP')}.${p('RptTmp')}` } },
             ],
-            check(results, { xml }) {
+            async check(results, { element }) {
                 const r = results[1];
-                const saved = xml('AxReport', p('Report'));
-                const ds = block(saved, 'DataSets');
+                const saved = await element('AxReport', p('Report'));
+                const ds = dataSetNodes(saved);
                 if (r.isError) {
                     if (!/build/i.test(r.text)) return `refused without build guidance: ${r.text.slice(0, 400)}`;
-                    return /<AxReportDataSet/.test(ds) ? 'refused, but an empty dataset was left in the report' : undefined;
+                    return saved?.list('Data Sets').length ? 'refused, but an empty dataset was left in the report' : undefined;
                 }
-                if (!/<Name>GroupName<\/Name>/.test(ds)) return `contract parameter GroupName not bound: ${r.text.slice(0, 300)}`;
-                if (/<DynamicFilters>false<\/DynamicFilters>/.test(ds)) return 'dataset DynamicFilters is false';
+                if (!ds.some(n => n.name === 'GroupName')) return `contract parameter GroupName not bound: ${r.text.slice(0, 300)}`;
+                if (dynamicFiltersOff(ds)) return 'dataset DynamicFilters is false';
                 return undefined;
             },
         },
@@ -297,11 +301,11 @@ module.exports = {
                 create('AxReport', 'ReportStd', {}),
                 { name: 'xpp_set_report_design', arguments: { reportName: p('ReportStd'), dataSource: 'AssetFullyDepreciatedDP.AssetFullyDepreciatedTmp' } },
             ],
-            check(results, { xml }) {
+            async check(results, { element }) {
                 if (results[1].isError) return `set_report_design failed: ${results[1].text.slice(0, 300)}`;
-                const ds = block(xml('AxReport', p('ReportStd')), 'DataSets');
-                if (/<DynamicFilters>false<\/DynamicFilters>/.test(ds)) return 'dataset DynamicFilters is false';
-                return /_DynamicParameter<\/Name>/.test(ds) ? undefined : 'no _DynamicParameter dataset parameter';
+                const ds = dataSetNodes(await element('AxReport', p('ReportStd')));
+                if (dynamicFiltersOff(ds)) return 'dataset DynamicFilters is false';
+                return ds.some(n => n.name.endsWith('_DynamicParameter')) ? undefined : 'no _DynamicParameter dataset parameter';
             },
         },
 
@@ -310,12 +314,12 @@ module.exports = {
             name: 'reference: the assembly identity comes from the assembly',
             standard: '421/427 standard references carry the real Version, 361/427 the PublicKeyToken (Newtonsoft.Json 13.0.0.0 / 30ad4fe6b2a6aeed)',
             calls: [create('AxReference', 'Ref', { properties: { AssemblyName: 'Newtonsoft.Json' } })],
-            check(results, { xml }) {
-                const saved = xml('AxReference', p('Ref'));
+            async check(results, { element }) {
+                const saved = await element('AxReference', p('Ref'));
                 if (!saved) return `not saved: ${results[0].text.slice(0, 300)}`;
                 const display = tag(saved, 'AssemblyDisplayName') || '';
                 if (/Version=1\.0\.0\.0/.test(display) || /PublicKeyToken=null/.test(display)) return `fabricated identity: ${display}`;
-                if (tag(saved, 'PublicKeyToken') !== '30ad4fe6b2a6aeed' || !tag(saved, 'Version')) return `Version/PublicKeyToken missing: ${saved.replace(/\s+/g, ' ')}`;
+                if (tag(saved, 'PublicKeyToken') !== '30ad4fe6b2a6aeed' || !tag(saved, 'Version')) return `Version/PublicKeyToken missing: ${flat(saved)}`;
                 return undefined;
             },
         },
@@ -331,10 +335,10 @@ module.exports = {
             name: 'event subscription: a publisher/handler binding is never silently dropped',
             standard: '0 standard AxEventSubscription objects; standard code subscribes with [SubscribesTo]/[DataEventHandler] attributes',
             calls: [create('AxEventSubscription', 'EvtSub', { publisher: 'XvsDemoGroup', eventName: 'onInserted', handlerClass: p('TypeHandler'), handlerMethod: 'started' })],
-            check(results, { xml }) {
-                const saved = xml('AxEventSubscription', p('EvtSub'));
+            async check(results, { element }) {
+                const saved = await element('AxEventSubscription', p('EvtSub'));
                 if (!saved) return refused(results[0], 'SubscribesTo|DataEventHandler');
-                return /XvsDemoGroup/.test(saved) ? undefined : 'saved without the binding';
+                return /XvsDemoGroup/.test(saved.text) ? undefined : 'saved without the binding';
             },
         },
     ],
