@@ -587,7 +587,7 @@ DECISION TREE:
 == OBJECT TYPES & THEIR PROPERTIES ==
 
   - Metadata is produced by the tools; describe objects semantically, never as XML.
-  - Table: TableGroup, CacheLookup, PrimaryIndex/ClusteredIndex (reference an index by name), TitleField1/2,
+  - Table: TableGroup, CacheLookup, PrimaryIndex/ClusteredIndex (name of an index in Indexes; leave empty for RecId, never "RecId"), TitleField1/2,
     ValidTimeStateFieldType (Date/UtcDateTime = date-effective: ALWAYS check it when reading a table;
     queries MUST then use validtimestate). Standard methods: find(key, _forUpdate), exist(key),
     initValue(), validateWrite(), validateDelete(). DeleteAction: None, Cascade, Restricted, CascadeRestricted.

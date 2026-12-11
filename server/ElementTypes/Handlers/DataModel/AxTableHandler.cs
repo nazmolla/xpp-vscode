@@ -418,7 +418,9 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
         {
             if (string.IsNullOrWhiteSpace(indexName)) return;
             if (!knownIndexes.Contains(indexName.Trim()))
-                issues.Add(new ValidationIssue(propName, "Index '" + indexName + "' not found on table '" + tableName + "'."));
+                issues.Add(new ValidationIssue(propName, "Index '" + indexName + "' not found on table '" + tableName + "'. " + propName
+                    + " must name an index defined in the table's Indexes. To use RecId, leave " + propName
+                    + " empty (the database uses the RecId index by default); otherwise create a unique index and name it here."));
         }
     }
 }

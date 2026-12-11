@@ -1522,7 +1522,9 @@ Instead, specify objects semantically. The tooling will create the correct metad
 
 --- Table Index ---
   Properties: Name, AlternateKey (Yes for unique), AllowDuplicates, Fields (list of field names)
-  The PrimaryIndex and ClusteredIndex on the table reference an index by name.
+  The PrimaryIndex and ClusteredIndex on the table reference an index by name, defined in the table's Indexes.
+  To use RecId, leave them empty (the database uses the RecId index by default); never set them to "RecId".
+  Otherwise create a unique index (AlternateKey Yes) and name it.
 
 --- Table Relation ---
   Properties: Name, RelatedTable, Cardinality (ZeroMore default, OneMore, ZeroOne, ExactlyOne),
