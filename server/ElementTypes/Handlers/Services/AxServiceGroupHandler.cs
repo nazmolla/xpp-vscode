@@ -208,6 +208,13 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Services
             return issues;
         }
 
+        /// <summary>0/58 standard service groups are empty; an empty group deploys no endpoint.</summary>
+        protected override void OnAfterCommit(AxServiceGroup committed, IMetadataProvider provider, ElementWriteInput input, bool isCreate, List<string> reportLines)
+        {
+            if (committed.Services == null || committed.Services.Count == 0)
+                reportLines.Add("WARNING: The service group has no services, so no endpoint is deployed: add them with services: ['<AxService name>'].");
+        }
+
         protected override void EnrichReadResult(AxServiceGroup element, IMetadataProvider provider, ReadObjectResult result)
         {
             if (result.Properties == null)

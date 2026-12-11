@@ -4,6 +4,7 @@ using System.Linq;
 using Microsoft.Dynamics.AX.Metadata.Core.MetaModel;
 using Microsoft.Dynamics.AX.Metadata.MetaModel;
 using Microsoft.Dynamics.AX.Metadata.Providers;
+using XppVsCode.Server.Analysis;
 using XppVsCode.Server.ElementTypes.Handlers.SecurityAndConfig;
 using XppVsCode.Server.ElementTypes.Templates;
 
@@ -11,6 +12,224 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
 {
     internal static class WorkflowReferenceHelpers
     {
+        internal const string WorkflowDocumentClass = "WorkflowDocument";
+
+        private enum HierarchyAnswer { Yes, No, Unknown }
+
+        /// <summary>
+        /// The base class and interfaces of a class as metadata knows them (the provider's Extends/Implements, else the
+        /// declaration). Microsoft's platform validator only sees compiled classes, so it reports new classes as not
+        /// extending/implementing anything; this reads the metadata instead.
+        /// </summary>
+        private static void ReadHeritage(AxClass cls, out string extends, out List<string> implements)
+        {
+            var parsed = XppSignature.ParseClassDeclaration(cls.Declaration);
+            extends = !string.IsNullOrWhiteSpace(cls.Extends) ? cls.Extends.Trim() : parsed?.Extends;
+            implements = new List<string>();
+            if (cls.Implements != null) implements.AddRange(cls.Implements.Where(i => !string.IsNullOrWhiteSpace(i)).Select(i => i.Trim()));
+            if (parsed?.Implements != null) implements.AddRange(parsed.Implements);
+        }
+
+        private static HierarchyAnswer ClassExtends(IMetadataProvider provider, string className, string baseName)
+        {
+            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string current = className?.Trim();
+            while (!string.IsNullOrEmpty(current) && visited.Add(current))
+            {
+                if (string.Equals(current, baseName, StringComparison.OrdinalIgnoreCase)) return HierarchyAnswer.Yes;
+                AxClass cls = provider.Classes.Read(current);
+                if (cls == null) return HierarchyAnswer.Unknown;
+                ReadHeritage(cls, out current, out _);
+            }
+            return HierarchyAnswer.No;
+        }
+
+        private static HierarchyAnswer ClassImplements(IMetadataProvider provider, string className, string interfaceName)
+        {
+            bool unresolved = false;
+            var visitedClasses = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var visitedInterfaces = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string current = className?.Trim();
+            while (!string.IsNullOrEmpty(current) && visitedClasses.Add(current))
+            {
+                AxClass cls = provider.Classes.Read(current);
+                if (cls == null) { unresolved = true; break; }
+                ReadHeritage(cls, out string extends, out List<string> implements);
+                var queue = new Queue<string>(implements);
+                while (queue.Count > 0)
+                {
+                    string iface = queue.Dequeue();
+                    if (string.Equals(iface, interfaceName, StringComparison.OrdinalIgnoreCase)) return HierarchyAnswer.Yes;
+                    if (!visitedInterfaces.Add(iface)) continue;
+                    AxClass ifaceCls = provider.Classes.Read(iface);
+                    if (ifaceCls == null) { unresolved = true; continue; }
+                    ReadHeritage(ifaceCls, out string ifaceExtends, out List<string> ifaceImplements);
+                    if (!string.IsNullOrEmpty(ifaceExtends)) queue.Enqueue(ifaceExtends);
+                    foreach (string i in ifaceImplements) queue.Enqueue(i);
+                }
+                current = extends;
+            }
+            return unresolved ? HierarchyAnswer.Unknown : HierarchyAnswer.No;
+        }
+
+        /// <summary>Document: the class exists and extends WorkflowDocument (231/238 standard documents resolve to it).</summary>
+        internal static void ValidateDocumentClass(IMetadataProvider provider, string className, string propertyPath, List<ValidationIssue> issues)
+        {
+            if (string.IsNullOrWhiteSpace(className)) return;
+            if (!provider.Classes.Exists(className.Trim()))
+            {
+                issues.Add(new ValidationIssue(propertyPath, "AxClass '" + className + "' was not found in Classes."));
+                return;
+            }
+            if (ClassExtends(provider, className, WorkflowDocumentClass) == HierarchyAnswer.No)
+            {
+                issues.Add(new ValidationIssue(propertyPath,
+                    "Document class '" + className.Trim() + "' does not extend WorkflowDocument. The workflow framework reads the document's query "
+                    + "and fields through a WorkflowDocument subclass: use a class declared 'class " + className.Trim() + " extends WorkflowDocument' "
+                    + "whose getQueryName() returns the document query (queryStr(...))."));
+            }
+        }
+
+        /// <summary>A handler/provider class property: the class exists and implements the interface the workflow runtime calls.</summary>
+        internal static void ValidateClassImplements(
+            IMetadataProvider provider,
+            string className,
+            string interfaceName,
+            string propertyPath,
+            List<ValidationIssue> issues)
+        {
+            if (string.IsNullOrWhiteSpace(className)) return;
+            if (!provider.Classes.Exists(className.Trim()))
+            {
+                issues.Add(new ValidationIssue(propertyPath, "AxClass '" + className + "' was not found in Classes."));
+                return;
+            }
+            if (ClassImplements(provider, className, interfaceName) == HierarchyAnswer.No)
+            {
+                issues.Add(new ValidationIssue(propertyPath,
+                    "Class '" + className.Trim() + "' does not implement " + interfaceName + ", so the workflow runtime cannot call it. "
+                    + "Add 'implements " + interfaceName + "' (with its methods) to the class declaration, or use a class that implements it."));
+            }
+        }
+
+        /// <summary>True when the class is known to not implement the interface (unknown hierarchies count as implementing).</summary>
+        internal static bool KnownNotToImplement(IMetadataProvider provider, string className, string interfaceName) =>
+            !string.IsNullOrWhiteSpace(className) && provider.Classes.Exists(className.Trim())
+            && ClassImplements(provider, className, interfaceName) == HierarchyAnswer.No;
+
+        /// <summary>The interface an outcome's EventHandler must implement, by outcome type.</summary>
+        internal static string OutcomeHandlerInterface(WorkflowElementOutcomeType type)
+        {
+            switch (type)
+            {
+                case WorkflowElementOutcomeType.Deny: return "WorkflowElementDeniedEventHandler";
+                case WorkflowElementOutcomeType.Return: return "WorkflowElementReturnedEventHandler";
+                case WorkflowElementOutcomeType.RequestChange: return "WorkflowElemChangeRequestedEventHandler";
+                default: return "WorkflowElementCompletedEventHandler";
+            }
+        }
+
+        /// <summary>An enabled outcome without an action menu item can't be chosen by the user (0/116 standard approvals, 0/97 task outcomes).</summary>
+        internal static void ValidateEnabledOutcomeHasMenuItem(AxWorkflowOutcome outcome, string path, List<ValidationIssue> issues)
+        {
+            if (outcome == null || outcome.Enabled != NoYes.Yes || !string.IsNullOrWhiteSpace(outcome.ActionMenuItem)) return;
+            string name = string.IsNullOrWhiteSpace(outcome.Name) ? path : outcome.Name;
+            issues.Add(new ValidationIssue(path + ".ActionMenuItem",
+                "Outcome '" + name + "' is enabled but has no ActionMenuItem, so users cannot choose it. Pass outcomes: [{ name: '" + name
+                + "', actionMenuItem: '<action menu item, Object WorkflowWorkItemActionManager>' }]"
+                + (string.Equals(name, "Approve", StringComparison.OrdinalIgnoreCase) ? "." : ", or disable it with { name: '" + name + "', enabled: 'No' }.")));
+        }
+
+        /// <summary>The document query of a WorkflowDocument class: getQueryName() returning queryStr(X), on the class or a base class.</summary>
+        internal static AxQuery ReadDocumentQuery(IMetadataProvider provider, string documentClass)
+        {
+            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string current = documentClass?.Trim();
+            while (!string.IsNullOrEmpty(current) && visited.Add(current)
+                && !string.Equals(current, WorkflowDocumentClass, StringComparison.OrdinalIgnoreCase))
+            {
+                AxClass cls = provider.Classes.Read(current);
+                if (cls == null) return null;
+                AxMethod getQuery = cls.Methods?.FirstOrDefault(m => string.Equals(m.Name, "getQueryName", StringComparison.OrdinalIgnoreCase));
+                if (getQuery != null)
+                {
+                    var m = System.Text.RegularExpressions.Regex.Match(getQuery.Source ?? "", @"queryStr\s*\(\s*(\w+)\s*\)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    return m.Success ? provider.Queries.Read(m.Groups[1].Value) : null;
+                }
+                ReadHeritage(cls, out current, out _);
+            }
+            return null;
+        }
+
+        /// <summary>Data sources of a query (name, table), depth first, root first.</summary>
+        internal static List<KeyValuePair<string, string>> QueryDataSources(AxQuery query)
+        {
+            var result = new List<KeyValuePair<string, string>>();
+            void Walk(object node, int depth)
+            {
+                if (node == null || depth > 20) return;
+                if (!(node.GetType().GetProperty("DataSources")?.GetValue(node) is System.Collections.IEnumerable children)) return;
+                foreach (object ds in children)
+                {
+                    if (ds == null) continue;
+                    string name = ds.GetType().GetProperty("Name")?.GetValue(ds) as string;
+                    string table = ds.GetType().GetProperty("Table")?.GetValue(ds) as string;
+                    result.Add(new KeyValuePair<string, string>(name, table));
+                    Walk(ds, depth + 1);
+                }
+            }
+            Walk(query, 0);
+            return result;
+        }
+
+        /// <summary>Field group names of a table and its extensions.</summary>
+        internal static HashSet<string> TableFieldGroups(IMetadataProvider provider, string table)
+        {
+            var groups = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            AxTable axTable = provider.Tables.Read(table);
+            if (axTable?.FieldGroups != null)
+                foreach (var g in axTable.FieldGroups) if (!string.IsNullOrEmpty(g?.Name)) groups.Add(g.Name);
+            foreach (string key in provider.TableExtensions?.GetPrimaryKeys() ?? Enumerable.Empty<string>())
+            {
+                if (!key.StartsWith(table + ".", StringComparison.OrdinalIgnoreCase)) continue;
+                var ext = provider.TableExtensions.Read(key);
+                if (ext?.FieldGroups != null)
+                    foreach (var g in ext.FieldGroups) if (!string.IsNullOrEmpty(g?.Name)) groups.Add(g.Name);
+            }
+            return groups;
+        }
+
+        /// <summary>DocumentPreviewFieldGroup: a field group of the document query's root table (107/116 standard approvals).</summary>
+        internal static void ValidatePreviewFieldGroup(IMetadataProvider provider, string document, string fieldGroup, string path, List<ValidationIssue> issues)
+        {
+            if (string.IsNullOrWhiteSpace(fieldGroup) || string.IsNullOrWhiteSpace(document)) return;
+            AxQuery query = ReadDocumentQuery(provider, document);
+            string root = query == null ? null : QueryDataSources(query).Select(d => d.Value).FirstOrDefault(t => !string.IsNullOrEmpty(t));
+            if (string.IsNullOrEmpty(root) || !provider.Tables.Exists(root)) return;
+            var groups = TableFieldGroups(provider, root);
+            if (!groups.Contains(fieldGroup.Trim()))
+            {
+                issues.Add(new ValidationIssue(path,
+                    "Field group '" + fieldGroup.Trim() + "' was not found on table '" + root + "', the root of the document query. The preview pane shows this field group of the document table.",
+                    allowedValues: groups.OrderBy(g => g, StringComparer.OrdinalIgnoreCase).ToList()));
+            }
+        }
+
+        /// <summary>LineItemWorkflowRelation names the line table: a data source of the document query or a table (9/9 standard values).</summary>
+        internal static void ValidateLineItemRelation(IMetadataProvider provider, string document, string relation, string path, List<ValidationIssue> issues)
+        {
+            if (string.IsNullOrWhiteSpace(relation)) return;
+            string rel = relation.Trim();
+            AxQuery query = string.IsNullOrWhiteSpace(document) ? null : ReadDocumentQuery(provider, document);
+            var sources = query == null ? new List<KeyValuePair<string, string>>() : QueryDataSources(query);
+            if (sources.Any(s => string.Equals(s.Key, rel, StringComparison.OrdinalIgnoreCase) || string.Equals(s.Value, rel, StringComparison.OrdinalIgnoreCase))
+                || provider.Tables.Exists(rel))
+                return;
+            issues.Add(new ValidationIssue(path,
+                "LineItemWorkflowRelation '" + rel + "' is neither a data source of the document query nor a table. Name the line table of the document (as PurchLine for purchase orders).",
+                allowedValues: sources.Skip(1).Select(s => s.Key).Where(n => !string.IsNullOrEmpty(n)).Distinct(StringComparer.OrdinalIgnoreCase).ToList()));
+        }
+
         internal static void ValidateOptionalClass(
             IMetadataProvider provider,
             string className,
@@ -175,7 +394,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
                 issues.Add(new ValidationIssue(path + ".Enabled", "Invalid NoYes value '" + outcome.Enabled + "'."));
             }
             ValidateOptionalActionMenuItem(provider, outcome.ActionMenuItem, path + ".ActionMenuItem", issues);
-            ValidateOptionalClass(provider, outcome.EventHandler, path + ".EventHandler", issues);
+            ValidateClassImplements(provider, outcome.EventHandler, OutcomeHandlerInterface(outcome.Type), path + ".EventHandler", issues);
         }
 
         internal static bool TryBindSupportedElement(
@@ -201,7 +420,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
                         "Workflow element '" + trimmed + "' was not found in WorkflowApprovals, WorkflowTasks, or WorkflowAutomatedTasks."));
                     return false;
                 }
-                result = new AxWorkflowElementReference { Name = trimmed, ElementName = trimmed, Type = inferredType };
+                result = new AxWorkflowElementReference { Name = SupportedElementName(inferredType, trimmed), ElementName = trimmed, Type = inferredType };
                 return true;
             }
 
@@ -218,10 +437,9 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
 
             if (string.IsNullOrWhiteSpace(elemName) && !string.IsNullOrWhiteSpace(name))
                 elemName = name;
-            if (string.IsNullOrWhiteSpace(name) && !string.IsNullOrWhiteSpace(elemName))
-                name = elemName;
+            bool nameGiven = !string.IsNullOrWhiteSpace(name) && !string.Equals(name, elemName, StringComparison.OrdinalIgnoreCase);
 
-            if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(elemName))
+            if (string.IsNullOrWhiteSpace(elemName))
             {
                 errors.Add(new ValidationIssue(path + ".elementName", "Supported element requires 'elementName' (or 'name')."));
                 return false;
@@ -244,7 +462,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
                 return false;
             }
 
-            var elemRef = new AxWorkflowElementReference { Name = name, ElementName = elemName, Type = wfType };
+            var elemRef = new AxWorkflowElementReference { Name = nameGiven ? name : SupportedElementName(wfType, elemName), ElementName = elemName, Type = wfType };
             ValidateWorkflowElementReference(provider, elemRef, path, errors);
             if (errors.Count > 0)
                 return false;
@@ -252,6 +470,9 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
             result = elemRef;
             return true;
         }
+
+        /// <summary>The designer's name for a supported element: type + element (ApprovalPurchTableApproval; 151/194 standard).</summary>
+        internal static string SupportedElementName(WorkflowElementType type, string elementName) => type.ToString() + elementName;
 
         private static bool TryInferElementType(IMetadataProvider provider, string elementName, out WorkflowElementType wfType)
         {
@@ -340,6 +561,13 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
             }
 
             return issues;
+        }
+
+        /// <summary>35/37 standard categories set Module: the module decides where the category's workflows are configured.</summary>
+        protected override void OnAfterCommit(AxWorkflowCategory committed, IMetadataProvider provider, ElementWriteInput input, bool isCreate, List<string> reportLines)
+        {
+            if (string.IsNullOrWhiteSpace(committed.Module))
+                reportLines.Add("WARNING: Module is empty: workflows of this category can't be configured from a module's workflow page. Set Module to a ModuleAxapta value (e.g. Customer, Vendor, Ledger).");
         }
 
         private static HashSet<string> GetValidModuleAxaptaValues(IMetadataProvider provider)

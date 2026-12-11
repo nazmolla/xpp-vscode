@@ -200,15 +200,16 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
         {
             var issues = new List<ValidationIssue>();
 
-            WorkflowReferenceHelpers.ValidateOptionalClass(provider, candidate.Document, "Document", issues);
+            WorkflowReferenceHelpers.ValidateDocumentClass(provider, candidate.Document, "Document", issues);
             WorkflowReferenceHelpers.ValidateOptionalDisplayMenuItem(provider, candidate.DocumentMenuItem, "DocumentMenuItem", issues);
             WorkflowReferenceHelpers.ValidateOptionalActionMenuItem(provider, candidate.DelegateMenuItem, "DelegateMenuItem", issues);
             WorkflowReferenceHelpers.ValidateOptionalActionMenuItem(provider, candidate.ResubmitMenuItem, "ResubmitMenuItem", issues);
             WorkflowReferenceHelpers.ValidateOptionalConfigKey(provider, candidate.ConfigurationKey, "ConfigurationKey", issues);
+            WorkflowReferenceHelpers.ValidatePreviewFieldGroup(provider, candidate.Document, candidate.DocumentPreviewFieldGroup, "DocumentPreviewFieldGroup", issues);
 
-            WorkflowReferenceHelpers.ValidateOptionalClass(provider, candidate.StartedEventHandler, "StartedEventHandler", issues);
-            WorkflowReferenceHelpers.ValidateOptionalClass(provider, candidate.CanceledEventHandler, "CanceledEventHandler", issues);
-            WorkflowReferenceHelpers.ValidateOptionalClass(provider, candidate.WorkItemsCreatedEventHandler, "WorkItemsCreatedEventHandler", issues);
+            WorkflowReferenceHelpers.ValidateClassImplements(provider, candidate.StartedEventHandler, "WorkflowElementStartedEventHandler", "StartedEventHandler", issues);
+            WorkflowReferenceHelpers.ValidateClassImplements(provider, candidate.CanceledEventHandler, "WorkflowElementCanceledEventHandler", "CanceledEventHandler", issues);
+            WorkflowReferenceHelpers.ValidateClassImplements(provider, candidate.WorkItemsCreatedEventHandler, "WorkflowWorkItemsCreatedEventHandler", "WorkItemsCreatedEventHandler", issues);
 
             if (candidate.WorkflowOutcomes != null)
             {
@@ -220,6 +221,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
                     if (o != null && !string.IsNullOrWhiteSpace(o.Name) && !seen.Add(o.Name))
                         issues.Add(new ValidationIssue(p + ".Name", "Duplicate outcome '" + o.Name + "' on AxWorkflowTask."));
                     WorkflowReferenceHelpers.ValidateOutcome(provider, o, p, issues);
+                    WorkflowReferenceHelpers.ValidateEnabledOutcomeHasMenuItem(o, p, issues);
                 }
             }
 

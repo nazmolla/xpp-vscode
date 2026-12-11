@@ -137,7 +137,17 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
                             StartedEventHandler = SecurityGrantHelpers.ReadDictString(dict, "startedEventHandler"),
                             CompletedEventHandler = SecurityGrantHelpers.ReadDictString(dict, "completedEventHandler"),
                             CanceledEventHandler = SecurityGrantHelpers.ReadDictString(dict, "canceledEventHandler"),
+                            QueryBuilder = SecurityGrantHelpers.ReadDictString(dict, "queryBuilder"),
                         };
+
+                        string waitSelection = SecurityGrantHelpers.ReadDictString(dict, "enableLineItemWaitSelection");
+                        if (!string.IsNullOrWhiteSpace(waitSelection))
+                        {
+                            if (Enum.TryParse(waitSelection, ignoreCase: true, out NoYes waitValue) && Enum.IsDefined(typeof(NoYes), waitValue))
+                                liw.EnableLineItemWaitSelection = waitValue;
+                            else
+                                errors.Add(new ValidationIssue(path + ".enableLineItemWaitSelection", "Invalid NoYes value '" + waitSelection + "'.", allowedValues: Enum.GetNames(typeof(NoYes))));
+                        }
 
                         if (SecurityGrantHelpers.TryGetRequestValue(dict, "workflowTemplates", out object wtsRaw) && wtsRaw != null
                             && SchemaValidator.TryToObjectList(wtsRaw, out var wtsList))
@@ -193,7 +203,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
             {
                 foreach (var se in patch.SupportedElements)
                 {
-                    var ex = elems.FirstOrDefault(e => string.Equals(e.Name, se.Name, StringComparison.OrdinalIgnoreCase));
+                    var ex = elems.FirstOrDefault(e => string.Equals(e.Name, se.Name, StringComparison.OrdinalIgnoreCase))
+                        ?? elems.FirstOrDefault(e => e.Type == se.Type && string.Equals(e.ElementName, se.ElementName, StringComparison.OrdinalIgnoreCase));
                     if (ex != null)
                     {
                         ex.ElementName = se.ElementName;
@@ -280,15 +291,16 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
                 issues.Add(new ValidationIssue("Category", "AxWorkflowCategory '" + candidate.Category + "' was not found in WorkflowCategories."));
             }
 
-            WorkflowReferenceHelpers.ValidateOptionalClass(provider, candidate.Document, "Document", issues);
+            WorkflowReferenceHelpers.ValidateDocumentClass(provider, candidate.Document, "Document", issues);
             WorkflowReferenceHelpers.ValidateOptionalDisplayMenuItem(provider, candidate.DocumentMenuItem, "DocumentMenuItem", issues);
             WorkflowReferenceHelpers.ValidateOptionalActionMenuItem(provider, candidate.SubmitToWorkflowMenuItem, "SubmitToWorkflowMenuItem", issues);
             WorkflowReferenceHelpers.ValidateOptionalActionMenuItem(provider, candidate.CancelMenuItem, "CancelMenuItem", issues);
             WorkflowReferenceHelpers.ValidateOptionalConfigKey(provider, candidate.ConfigurationKey, "ConfigurationKey", issues);
 
-            WorkflowReferenceHelpers.ValidateOptionalClass(provider, candidate.StartedEventHandler, "StartedEventHandler", issues);
-            WorkflowReferenceHelpers.ValidateOptionalClass(provider, candidate.CompletedEventHandler, "CompletedEventHandler", issues);
-            WorkflowReferenceHelpers.ValidateOptionalClass(provider, candidate.CanceledEventHandler, "CanceledEventHandler", issues);
+            WorkflowReferenceHelpers.ValidateClassImplements(provider, candidate.StartedEventHandler, "WorkflowStartedEventHandler", "StartedEventHandler", issues);
+            WorkflowReferenceHelpers.ValidateClassImplements(provider, candidate.CompletedEventHandler, "WorkflowCompletedEventHandler", "CompletedEventHandler", issues);
+            WorkflowReferenceHelpers.ValidateClassImplements(provider, candidate.CanceledEventHandler, "WorkflowCanceledEventHandler", "CanceledEventHandler", issues);
+            // 12/47 standard ConfigDataChangeEventHandler classes don't implement the interface: only warned after the save.
             WorkflowReferenceHelpers.ValidateOptionalClass(provider, candidate.ConfigDataChangeEventHandler, "ConfigDataChangeEventHandler", issues);
 
             if (candidate.SupportedElements != null)
@@ -307,10 +319,32 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
             if (candidate.LineItemWorkflows != null)
             {
                 for (int i = 0; i < candidate.LineItemWorkflows.Count; i++)
-                    WorkflowReferenceHelpers.ValidateLineItemWorkflow(provider, candidate.LineItemWorkflows[i], "LineItemWorkflows[" + i + "]", issues);
+                {
+                    var liw = candidate.LineItemWorkflows[i];
+                    string path = "LineItemWorkflows[" + i + "]";
+                    WorkflowReferenceHelpers.ValidateLineItemWorkflow(provider, liw, path, issues);
+                    if (liw != null)
+                        WorkflowReferenceHelpers.ValidateLineItemRelation(provider, candidate.Document, liw.LineItemWorkflowRelation, path + ".LineItemWorkflowRelation", issues);
+                }
             }
 
             return issues;
+        }
+
+        /// <summary>
+        /// What makes a type unusable without breaking the save (Microsoft's validators have no rule for it): no supported
+        /// elements (3/124 standard, 2 obsolete), no submit (16/124) or cancel (24/124) menu item.
+        /// </summary>
+        protected override void OnAfterCommit(AxWorkflowTemplate committed, IMetadataProvider provider, ElementWriteInput input, bool isCreate, List<string> reportLines)
+        {
+            if (committed.SupportedElements == null || committed.SupportedElements.Count == 0)
+                reportLines.Add("WARNING: SupportedElements is empty: the workflow type cannot be configured until it lists its approvals/tasks. Add them with supportedElements: ['<AxWorkflowApproval or AxWorkflowTask name>'].");
+            if (string.IsNullOrWhiteSpace(committed.SubmitToWorkflowMenuItem))
+                reportLines.Add("WARNING: SubmitToWorkflowMenuItem is empty: users cannot submit documents to this workflow. Set it to the action menu item of the submit class (108/124 standard types have one).");
+            if (string.IsNullOrWhiteSpace(committed.CancelMenuItem))
+                reportLines.Add("WARNING: CancelMenuItem is empty: a submitted workflow cannot be canceled from the document. Set it to an action menu item on WorkflowCancelManager (100/124 standard types have one).");
+            if (WorkflowReferenceHelpers.KnownNotToImplement(provider, committed.ConfigDataChangeEventHandler, "WorkflowConfigDataChangeEventHandler"))
+                reportLines.Add("WARNING: ConfigDataChangeEventHandler '" + committed.ConfigDataChangeEventHandler + "' does not implement WorkflowConfigDataChangeEventHandler, so it is never called.");
         }
     }
 }

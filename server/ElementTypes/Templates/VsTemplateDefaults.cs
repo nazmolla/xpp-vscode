@@ -62,7 +62,7 @@ namespace XppVsCode.Server.ElementTypes.Templates
     ///                                              |                                          |   SeparatorLine Black); ParameterRowStyle (8pt Bold Italic)
     /// AggregateMeasurement.vstemplate              | AxAggregateMeasurement                   | MeasureGroups = [ AxMeasureGroup { Name = "MeasureGroup1" } ]
     /// WorkflowApproval.vstemplate                  | AxWorkflowApproval                       | Approve (Name="Approve", Type=Complete);
-    ///                                              |                                          | Deny (Name="Deny", Type=Deny);
+    ///                                              |                                          | Deny (Name="Deny", Type=Deny, Enabled=No);
     ///                                              |                                          | Reject (Name="Reject", Type=Return);
     ///                                              |                                          | RequestChange (Name="RequestChange", Type=RequestChange)
     /// PCFControlResource.vstemplate                | AxResource                               | TypeOfResource = ResourceType.PCFControl (16)
@@ -110,7 +110,7 @@ namespace XppVsCode.Server.ElementTypes.Templates
             new VsTemplateSummary("AxReport", "Report.vstemplate", typeof(AxReport), "DefaultParameterGroup.Name = 'Parameters'"),
             new VsTemplateSummary("AxReportLayoutTemplate", "ReportLayoutTemplate.vstemplate", typeof(AxReportLayoutTemplate), "Section border styles, HeaderTemplate (CompanyName/ReportTitle/DateTime/PageNumber/SeparatorLine), FooterTemplate, ParameterRowStyle"),
             new VsTemplateSummary("AxAggregateMeasurement", "AggregateMeasurement.vstemplate", typeof(AxAggregateMeasurement), "MeasureGroups = [ AxMeasureGroup { Name = 'MeasureGroup1' } ]"),
-            new VsTemplateSummary("AxWorkflowApproval", "WorkflowApproval.vstemplate", typeof(AxWorkflowApproval), "Outcomes Approve (Complete), Deny (Deny), Reject (Return), RequestChange (RequestChange)"),
+            new VsTemplateSummary("AxWorkflowApproval", "WorkflowApproval.vstemplate", typeof(AxWorkflowApproval), "Outcomes Approve (Complete), Deny (Deny, disabled), Reject (Return), RequestChange (RequestChange)"),
             new VsTemplateSummary("AxResource", "Resource.vstemplate / PCFControlResource.vstemplate", typeof(AxResource), "Name = {Name}; PCFControlResource sets TypeOfResource = ResourceType.PCFControl"),
             new VsTemplateSummary("AxLabelFile", "LabelFiles.vstemplate", typeof(AxLabelFile), "Name = '{Id}_{Language}'; LabelFileId = {Id}; Language = {Language}"),
         });
@@ -502,7 +502,7 @@ namespace XppVsCode.Server.ElementTypes.Templates
         // ── Services ──
 
         public static AxService CreateService(string name) { RequireName(name); return new AxService { Name = name }; }
-        public static AxServiceGroup CreateServiceGroup(string name) { RequireName(name); return new AxServiceGroup { Name = name }; }
+        public static AxServiceGroup CreateServiceGroup(string name) { RequireName(name); return new AxServiceGroup { Name = name, AutoDeploy = NoYes.Yes }; }
 
         // ── Workflow ──
 
@@ -526,6 +526,8 @@ namespace XppVsCode.Server.ElementTypes.Templates
             if (approval.Deny == null) approval.Deny = new AxWorkflowOutcome();
             approval.Deny.Name = "Deny";
             approval.Deny.Type = WorkflowElementOutcomeType.Deny;
+            // As 89/116 standard approvals: Deny stays off unless asked for (it ends the workflow without a return path).
+            approval.Deny.Enabled = NoYes.No;
 
             if (approval.Reject == null) approval.Reject = new AxWorkflowOutcome();
             approval.Reject.Name = "Reject";

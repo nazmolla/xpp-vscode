@@ -35,9 +35,16 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
         {
             var issues = new List<ValidationIssue>();
 
-            WorkflowReferenceHelpers.ValidateOptionalClass(provider, candidate.Document, "Document", issues);
-            WorkflowReferenceHelpers.ValidateOptionalClass(provider, candidate.ExecutionEventHandler, "ExecutionEventHandler", issues);
-            WorkflowReferenceHelpers.ValidateOptionalClass(provider, candidate.CanceledEventHandler, "CanceledEventHandler", issues);
+            // Document and ExecutionEventHandler are set in 29/29 standard automated tasks: the task runs nothing without them.
+            if (string.IsNullOrWhiteSpace(candidate.Document))
+                issues.Add(new ValidationIssue("Document", "An automated task needs Document: the WorkflowDocument class of the workflow type it runs in."));
+            if (string.IsNullOrWhiteSpace(candidate.ExecutionEventHandler))
+                issues.Add(new ValidationIssue("ExecutionEventHandler",
+                    "An automated task needs ExecutionEventHandler: the class implementing WorkflowElementExecutionEventHandler whose execute() does the work."));
+
+            WorkflowReferenceHelpers.ValidateDocumentClass(provider, candidate.Document, "Document", issues);
+            WorkflowReferenceHelpers.ValidateClassImplements(provider, candidate.ExecutionEventHandler, "WorkflowElementExecutionEventHandler", "ExecutionEventHandler", issues);
+            WorkflowReferenceHelpers.ValidateClassImplements(provider, candidate.CanceledEventHandler, "WorkflowElementCanceledEventHandler", "CanceledEventHandler", issues);
             WorkflowReferenceHelpers.ValidateOptionalConfigKey(provider, candidate.ConfigurationKey, "ConfigurationKey", issues);
 
             return issues;
