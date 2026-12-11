@@ -1512,6 +1512,8 @@ namespace XppVsCode.Server.MetaModel
                 if (i > 0) sb.Append(",");
                 var idx = indexes[i];
                 sb.Append("{\"name\":\"" + EscapeJson(idx.Name) + "\",\"allowDuplicates\":" + (idx.AllowDuplicates ? "true" : "false"));
+                if (idx.AlternateKey)
+                    sb.Append(",\"alternateKey\":true");
                 sb.Append(",\"fields\":[");
                 for (int j = 0; j < idx.Fields.Count; j++)
                 {
@@ -1554,6 +1556,12 @@ namespace XppVsCode.Server.MetaModel
                 if (i > 0) sb.Append(",");
                 var rel = relations[i];
                 sb.Append("{\"name\":\"" + EscapeJson(rel.Name) + "\",\"relatedTable\":\"" + EscapeJson(rel.RelatedTable ?? "") + "\"");
+                AppendRelationProperty(sb, "cardinality", rel.Cardinality);
+                AppendRelationProperty(sb, "relatedTableCardinality", rel.RelatedTableCardinality);
+                AppendRelationProperty(sb, "relationshipType", rel.RelationshipType);
+                AppendRelationProperty(sb, "onDelete", rel.OnDelete);
+                AppendOptionalJsonString(sb, "kind", rel.Kind);
+                AppendOptionalJsonString(sb, "index", rel.Index);
                 if (rel.Constraints != null && rel.Constraints.Count > 0)
                 {
                     sb.Append(",\"constraints\":[");
@@ -1568,6 +1576,13 @@ namespace XppVsCode.Server.MetaModel
                 sb.Append("}");
             }
             sb.Append("]");
+        }
+
+        // Relation properties at their "not set" value are left out of the read output.
+        private static void AppendRelationProperty(StringBuilder sb, string key, string value)
+        {
+            if (!string.IsNullOrEmpty(value) && value != "NotSpecified" && value != "None")
+                AppendOptionalJsonString(sb, key, value);
         }
 
         private static void SerializeEntryPoints(StringBuilder sb, System.Collections.Generic.List<EntryPointDto> entryPoints)

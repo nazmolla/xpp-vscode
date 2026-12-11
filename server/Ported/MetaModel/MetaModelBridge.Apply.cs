@@ -190,7 +190,7 @@ namespace XppVsCode.Server.MetaModel
                     {
                         axRel.Constraints.Add(new AxTableRelationConstraintField
                         {
-                            Name = (c.Field ?? "") + "_" + (c.RelatedField ?? ""),
+                            Name = c.Field ?? c.RelatedField ?? "",
                             Field = c.Field,
                             RelatedField = c.RelatedField
                         });

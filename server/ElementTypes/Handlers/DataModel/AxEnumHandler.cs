@@ -107,16 +107,19 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             for (int i = 0; i < patch.UpdateValues.Count; i++)
             {
                 var upd = patch.UpdateValues[i];
-                if (!existingByName.ContainsKey(upd.Name))
+                if (!existingByName.TryGetValue(upd.Name, out var existingValue))
                     errors.Add(new ValidationIssue("updateEnumValues[" + i + "].name", "Enum value '" + upd.Name + "' not found on '" + (current?.Name ?? "AxEnum") + "'."));
                 else if (removingSet.Contains(upd.Name))
                     errors.Add(new ValidationIssue("updateEnumValues[" + i + "].name", "Enum value '" + upd.Name + "' cannot be both updated and removed."));
+                else if (upd.Value.HasValue && upd.Value.Value != existingValue.Value)
+                    warnings.Add("Enum value '" + upd.Name + "' changes from " + existingValue.Value + " to " + upd.Value.Value
+                        + ": database rows that store " + existingValue.Value + " no longer map to it.");
             }
 
-            bool effectiveExtensible = patch.IsExtensibleOverride ?? (current != null && current.IsExtensible);
-            if (current != null && effectiveExtensible && patch.AddValues.Any(v => v.Value.HasValue && v.Value.Value != 0))
+            for (int i = 0; i < patch.AddValues.Count; i++)
             {
-                warnings.Add("Extensible enums (IsExtensible=true) do not use explicit integer values at runtime; UseEnumValue is enforced to No.");
+                if (patch.AddValues[i].Value.HasValue && patch.AddValues[i].Value.Value < 0)
+                    errors.Add(new ValidationIssue("enumValues[" + i + "].value", "Enum value integers cannot be negative."));
             }
 
             return new PatchPlan<EnumPatch>(patch, errors, warnings);
@@ -139,28 +142,31 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             {
                 var existing = FindValue(col, upd.Name);
                 if (existing == null) continue;
-                if (upd.Value.HasValue && !effectiveExtensible) existing.Value = upd.Value.Value;
+                if (upd.Value.HasValue) existing.Value = upd.Value.Value;
                 if (upd.Label != null) existing.Label = upd.Label;
                 if (upd.ConfigurationKey != null) existing.ConfigurationKey = upd.ConfigurationKey;
                 if (upd.CountryRegionCodes != null) existing.CountryRegionCodes = upd.CountryRegionCodes;
                 report.Add("Enum value updated: " + existing.Name);
             }
 
-            int nextAuto = col.Count == 0 ? 0 : col.Max(v => v.Value) + 1;
+            // Every value keeps a distinct integer, extensible or not: rows store it, and standard extensible enums store
+            // distinct values (2,119 of 2,133). A value without an integer gets the next free one.
+            var used = new HashSet<int>(col.Select(v => v.Value));
+            foreach (var add in patch.AddValues)
+                if (add.Value.HasValue) used.Add(add.Value.Value);
+            int nextAuto = used.Count == 0 ? 0 : used.Max() + 1;
             foreach (var add in patch.AddValues)
             {
                 var ev = new AxEnumValue
                 {
                     Name = add.Name,
-                    Value = effectiveExtensible ? 0 : (add.Value ?? nextAuto++)
+                    Value = add.Value ?? nextAuto++
                 };
-                if (!effectiveExtensible && ev.Value >= nextAuto)
-                    nextAuto = ev.Value + 1;
                 if (!string.IsNullOrEmpty(add.Label)) ev.Label = add.Label;
                 if (!string.IsNullOrEmpty(add.ConfigurationKey)) ev.ConfigurationKey = add.ConfigurationKey;
                 if (!string.IsNullOrEmpty(add.CountryRegionCodes)) ev.CountryRegionCodes = add.CountryRegionCodes;
                 col.Add(ev);
-                report.Add("Enum value added: " + ev.Name);
+                report.Add("Enum value added: " + ev.Name + " = " + ev.Value);
             }
 
             if (effectiveExtensible)
@@ -260,16 +266,12 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
         {
             var issues = new List<ValidationIssue>();
 
-            // D365FO compiler rule: extensible enums cannot use explicit enum values (UseEnumValue must be No, and every Value must be 0).
+            // Extensible enums never use UseEnumValue=Yes (0 of 2,133 standard ones), but each value keeps its own integer:
+            // rows store it, and Microsoft keeps the base enum's integers deterministic ("Add values to enums through extension").
             if (candidate.IsExtensible)
-            {
                 candidate.UseEnumValue = NoYes.No;
-                foreach (var ev in candidate.EnumValues ?? Enumerable.Empty<AxEnumValue>())
-                {
-                    if (ev != null) ev.Value = 0;
-                }
-            }
-            else if (candidate.UseEnumValue == NoYes.Yes && candidate.EnumValues != null)
+
+            if ((candidate.IsExtensible || candidate.UseEnumValue == NoYes.Yes) && candidate.EnumValues != null)
             {
                 var seenVals = new Dictionary<int, string>();
                 foreach (var ev in candidate.EnumValues)
@@ -279,7 +281,11 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                     {
                         issues.Add(new ValidationIssue(
                             "EnumValues[" + ev.Name + "].Value",
-                            "Duplicate explicit enum integer value " + ev.Value + " shared by '" + prevName + "' and '" + ev.Name + "' on non-extensible enum."));
+                            "Values '" + prevName + "' and '" + ev.Name + "' share the integer " + ev.Value + ". "
+                            + (candidate.IsExtensible
+                                ? "Each value of an extensible enum needs its own integer (standard extensible enums number them 0..n); "
+                                  + "pass distinct 'value's (with updateEnumValues for existing values, keeping the integers rows already store)."
+                                : "Give each value its own integer.")));
                     }
                     else
                     {

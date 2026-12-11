@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using Microsoft.Dynamics.AX.Metadata.Core.MetaModel;
 using Microsoft.Dynamics.AX.Metadata.MetaModel;
 using Microsoft.Dynamics.AX.Metadata.Providers;
 using XppVsCode.Server.ElementTypes.Templates;
@@ -14,11 +15,16 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
     /// - <c>&lt;BaseEdt&gt;.&lt;Suffix&gt;</c> naming &amp; base EDT existence
     /// - <see cref="ExtensionModificationCatalog"/> allowed root property modifications
     /// - <c>StringSize</c> modification is ONLY allowed when base is <see cref="AxEdtString"/> with NO <c>Extends</c> parent,
-    ///   and <c>newStringSize &gt;= base.StringSize</c>
-    /// - <c>NoOfDecimals</c> modification is ONLY allowed when base is <see cref="AxEdtReal"/> with NO <c>Extends</c> parent
+    ///   <c>StringSizeIsExtensible</c> not No, and <c>base.StringSize &lt;= newStringSize &lt;= 1000</c>
+    /// - <c>NoOfDecimals</c> modification is ONLY allowed when the base <see cref="AxEdtReal"/> sets <c>NoOfDecimalsIsExtensible</c>
     /// </summary>
     public sealed class EdtExtensionRuleSet : IExtensionRuleSet<AxEdtExtension, AxEdt>
     {
+        // Platform validator: "StringSize cannot be higher than 1000. Please use memo instead."
+        private const int MaxStringSize = 1000;
+        // Learn decimal-point-precision: "each of the data types ... can have a maximum precision of six decimals".
+        private const int MaxNoOfDecimals = 6;
+
         private readonly ExtensionModificationCatalog _catalog;
 
         public EdtExtensionRuleSet(ExtensionModificationCatalog catalog = null)
@@ -112,9 +118,24 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                             "StringSize (" + newSize + ") cannot be smaller than base EDT '" + baseStr.Name + "' StringSize (" + baseStr.StringSize
                             + "); shrinking an EDT would truncate database columns."));
                     }
+                    else if (newSize > MaxStringSize)
+                    {
+                        issues.Add(new ValidationIssue(
+                            mPath,
+                            "StringSize (" + newSize + ") cannot be higher than " + MaxStringSize + " (platform limit); use a memo EDT for longer text."));
+                    }
+                    else if (baseStr.StringSizeIsExtensible == AutoNoYes.No)
+                    {
+                        issues.Add(new ValidationIssue(
+                            mPath,
+                            "'" + baseStr.Name + "' sets StringSizeIsExtensible = No: its string size cannot be changed by an extension. "
+                            + "Use a new EDT for the longer value."));
+                    }
                 }
                 else if (string.Equals(propName, "NoOfDecimals", StringComparison.OrdinalIgnoreCase))
                 {
+                    // Learn extensible-edts: "You can't change Number of decimals by using an extension. If you set
+                    // [NoOfDecimalsIsExtensible] to True, extenders can change the number of decimal places."
                     if (!(baseElement is AxEdtReal baseReal))
                     {
                         issues.Add(new ValidationIssue(
@@ -122,11 +143,20 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                             "NoOfDecimals can only be modified when the base EDT is an AxEdtReal ('" + baseElement.Name + "' is " + baseElement.GetType().Name + ")."));
                         continue;
                     }
-                    if (!string.IsNullOrWhiteSpace(baseReal.Extends))
+                    if (!baseReal.NoOfDecimalsIsExtensible)
                     {
                         issues.Add(new ValidationIssue(
                             mPath,
-                            "NoOfDecimals cannot be modified on '" + baseReal.Name + "' because it extends '" + baseReal.Extends + "'."));
+                            "'" + baseReal.Name + "' does not set NoOfDecimalsIsExtensible, so an extension cannot change its number of decimals. "
+                            + "Extend the EDT Microsoft marks extensible for this value (for example AmountMST, ProductQuantity, UnitAmountCur, AmountQty, PriceUnit; "
+                            + "check the parent EDTs of '" + baseReal.Name + "')."));
+                        continue;
+                    }
+                    if (!int.TryParse(mod.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int decimals) || decimals < 0 || decimals > MaxNoOfDecimals)
+                    {
+                        issues.Add(new ValidationIssue(
+                            mPath,
+                            "NoOfDecimals must be an integer from 0 to " + MaxNoOfDecimals + " (got '" + mod.Value + "'); the database stores at most six decimals for these types."));
                     }
                 }
                 else if (string.Equals(propName, "FormHelp", StringComparison.OrdinalIgnoreCase)

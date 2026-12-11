@@ -94,6 +94,8 @@ namespace XppVsCode.Server.MetaModel
             CheckLiteral(table, "Table " + table.Name, warnings);
             if (string.IsNullOrEmpty(table.Label)) warnings.Add("Table " + table.Name + " has no label.");
             bool temporary = table.TableType.ToString() != "Regular";
+            // Staging tables (data entities) are not cached and have empty Auto groups: 4,639 of 4,653 standard ones use CacheLookup None.
+            bool staging = table.TableGroup.ToString() == "Staging";
             if (!temporary)
             {
                 if (string.IsNullOrEmpty(table.PrimaryIndex))
@@ -103,7 +105,7 @@ namespace XppVsCode.Server.MetaModel
                         + "and use it as ReplacementKey (and PrimaryIndex / ClusteredIndex where it fits).");
                 if (string.IsNullOrEmpty(table.ClusteredIndex))
                     warnings.Add("Table " + table.Name + " has no ClusteredIndex: set it (usually the primary index).");
-                if (table.CacheLookup.ToString() == "None")
+                if (table.CacheLookup.ToString() == "None" && !staging)
                     warnings.Add("Table " + table.Name + " has CacheLookup None: use Found (or EntireTable for parameter/small setup tables, FoundAndEmpty for lookups that often miss).");
                 if (table.TableGroup.ToString() == "Miscellaneous")
                     warnings.Add("Table " + table.Name + " has TableGroup Miscellaneous: set the group that matches its role (Parameter, Group, Main, Transaction, WorksheetHeader, ...).");
@@ -111,7 +113,7 @@ namespace XppVsCode.Server.MetaModel
             foreach (string group in new[] { "AutoIdentification", "AutoLookup" })
             {
                 var g = table.FieldGroups.FirstOrDefault(x => string.Equals(x.Name, group, StringComparison.OrdinalIgnoreCase));
-                if (!temporary && (g == null || g.Fields.Count == 0))
+                if (!temporary && !staging && (g == null || g.Fields.Count == 0))
                     warnings.Add("Table " + table.Name + ": field group " + group + " is empty (it drives lookups and identification).");
             }
             CheckLiteralTexts(table.FieldGroups, "field group", warnings);
@@ -126,12 +128,19 @@ namespace XppVsCode.Server.MetaModel
                 if (string.IsNullOrEmpty(edt) && string.IsNullOrEmpty(enumType))
                     warnings.Add("Field " + owner + "." + f.Name + " has no EDT" + (f is AxTableFieldEnum ? " or enum type" : "")
                         + ": use an EDT (or enum) so label, size and relations come from the type.");
-                else if (string.IsNullOrEmpty(f.Label) && !string.IsNullOrEmpty(edt) && !EdtHasLabel(edt))
+                else if (string.IsNullOrEmpty(f.Label) && !string.IsNullOrEmpty(edt) && !EdtHasLabel(edt) && !(enumType != null && EnumHasLabel(enumType)))
                     warnings.Add("Field " + owner + "." + f.Name + " has no label and its EDT " + edt + " has none either.");
-                else if (string.IsNullOrEmpty(f.Label) && string.IsNullOrEmpty(edt) && !string.IsNullOrEmpty(enumType))
-                    warnings.Add("Field " + owner + "." + f.Name + " has no label.");
+                else if (string.IsNullOrEmpty(f.Label) && string.IsNullOrEmpty(edt) && !string.IsNullOrEmpty(enumType) && !EnumHasLabel(enumType))
+                    warnings.Add("Field " + owner + "." + f.Name + " has no label and its enum " + enumType + " has none either.");
                 CheckLiteral(f, "Field " + owner + "." + f.Name, warnings);
             }
+        }
+
+        // An enum field without its own label shows the enum's label.
+        private bool EnumHasLabel(string enumName)
+        {
+            var en = ReadViaMetadataProvider("AxEnum", enumName, out _) as AxEnum;
+            return en == null || !string.IsNullOrEmpty(en.Label);
         }
 
         private bool EdtHasLabel(string edtName)
