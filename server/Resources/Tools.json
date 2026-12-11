@@ -2,7 +2,7 @@
   "tools": [
     {
       "name": "xpp_create_object",
-      "description": "Creates a new D365FO X++ metadata object using the MetaModel API. CRITICAL: This is the ONLY correct way to create X++ objects. NEVER create metadata files directly via terminal, file writes, or Set-Content — that bypasses the MetaModel API and produces corrupted/unregistered objects. ALL parameters MUST be JSON — any XML or CDATA content will be REJECTED with an error. Use 'properties' for scalar metadata (Label, IsExtensible, TableGroup, etc.), 'enumValues' for AxEnum values, 'fields'/'indexes'/'fieldGroups'/'relations' for AxTable structure, 'entryPoints' for security types. Use xpp_read_object on existing objects to see the exact JSON format. The object is automatically added to the active VS project. EXTENSIONS: to change a standard/foreign table, enum, or EDT, create AxTableExtension / AxEnumExtension / AxEdtExtension named '<BaseObject>.<Suffix>' (e.g. 'CustTable.MyModelExtension') in your own custom model; fields/indexes/fieldGroups/relations/enumValues are added to the base object, and 'properties' become property modifications of the base object. FORM EXTENSIONS (AxFormExtension): ALWAYS call xpp_get_form_layout on the base form first, then pass 'controls' with explicit placement (parent + position, and previousSibling for position 'after') and optional 'dataSources' / 'controlModifications'. Placement is validated against the base form plus all its existing extensions before saving, and verified after saving. YOUR OWN FORMS (AxForm): change them directly, never with an extension in the same model; pass 'dataSources', 'parts', 'controls' (top-level parent defaults to 'Design') and 'nodeMethods' (methods on 'DataSources/<Ds>', 'DataSources/<Ds>/Fields/<Field>' or 'Controls/<Control>'); design properties such as Caption, Pattern, Style, TitleDataSource (Label = Caption) go in 'properties' and are set on the design; later changes use xpp_update_object with controls / updateControls / removeControls / dataSources / updateDataSources / removeDataSources / parts / removeParts / nodeMethods / removeNodeMethods. DATA ENTITY EXTENSIONS (AxDataEntityViewExtension '<Entity>.<Suffix>'): pass 'entityFields' (name, dataSource, dataField); each dataField must already exist on that data source's table or a table extension. The same fields are added automatically to an extension of the entity's staging table ('<StagingTable>.<Suffix>') with the source field's type/EDT, unless skipStagingTable=true. SECURITY: privileges take 'entryPoints' (objectType MenuItemDisplay/MenuItemOutput/MenuItemAction, objectName, grant e.g. 'Read' or 'Read,Update,Create,Delete' or 'Invoke') and 'dataEntityPermissions'; duties take 'privileges'; roles take 'duties' and 'privileges'. Standard privileges cannot be extended: create your own privilege and add it to a standard duty/role with AxSecurityDutyExtension / AxSecurityRoleExtension ('<Base>.<Suffix>'). EDTs: set properties.EdtType (String, Int, Int64, Real, Enum, Date, UtcDateTime, Time, Guid, Container) or properties.Extends (kind taken from the parent); then StringSize / EnumType / NoOfDecimals as needed. LABEL FILES (AxLabelFile): objectName = label file ID (e.g. 'MyModelLabels'), properties.Languages = 'en-US,fr-CA'; one label file per language is created, then add labels with xpp_create_label and reference them as '@<Id>:<LabelId>' in Label/HelpText properties. MENU EXTENSIONS (AxMenuExtension '<Menu>.<Suffix>', e.g. 'AccountsReceivable.MyModel'): pass 'menuElements' (name, menuItemName, menuItemType Display|Output|Action, parent = existing submenu, position end|begin|after, previousSibling). Tables and table extensions: every relation is checked (related table and both fields must exist) before anything is saved. The create is all-or-nothing: if any part fails, nothing is saved. The new object is added to the active project (the response says so) and the response ends with a 'Validation:' line; check it. If the call times out on your side, the server may still have completed it: check with xpp_find_object / xpp_read_object before retrying.",
+      "description": "Creates a new D365FO X++ metadata object using the MetaModel API. CRITICAL: This is the ONLY correct way to create X++ objects. NEVER create metadata files directly via terminal, file writes, or Set-Content — that bypasses the MetaModel API and produces corrupted/unregistered objects. ALL parameters MUST be JSON — any XML or CDATA content will be REJECTED with an error. Use 'properties' for scalar metadata (Label, IsExtensible, TableGroup, etc.), 'enumValues' for AxEnum values, 'fields'/'indexes'/'fieldGroups'/'relations' for AxTable structure, 'entryPoints' for security types; every input key a type reads is in this schema and unknown item keys are refused (nothing is saved). Use xpp_read_object on existing objects to see the exact JSON format. The object is automatically added to the active VS project. EXTENSIONS: to change a standard/foreign table, enum, or EDT, create AxTableExtension / AxEnumExtension / AxEdtExtension named '<BaseObject>.<Suffix>' (e.g. 'CustTable.MyModelExtension') in your own custom model; fields/indexes/fieldGroups/relations/enumValues are added to the base object, and 'properties' become property modifications of the base object, only those Microsoft documents per type (tables: TitleField1/2, FormRef, PreviewPartRef, Created*/Modified*, CountryRegionCodes, Tags; EDTs: Label, HelpText, FormHelp, StringSize, NoOfDecimals where extensible; enums/views: CountryRegionCodes); base field changes go in 'fieldModifications'. FORM EXTENSIONS (AxFormExtension): ALWAYS call xpp_get_form_layout on the base form first, then pass 'controls' with explicit placement (parent + position, and previousSibling for position 'after') and optional 'dataSources' / 'controlModifications'. Placement is validated against the base form plus all its existing extensions before saving, and verified after saving. YOUR OWN FORMS (AxForm): change them directly, never with an extension in the same model; pass 'dataSources', 'parts', 'controls' (top-level parent defaults to 'Design') and 'nodeMethods' (methods on 'DataSources/<Ds>', 'DataSources/<Ds>/Fields/<Field>' or 'Controls/<Control>'); design properties such as Caption, TitleDataSource (Label = Caption) go in 'properties' and are set on the design; 'Pattern' (optionally 'PatternVersion') in 'properties' applies that form pattern after saving (its required controls and values, as xpp_apply_form_pattern; the result lists the field slots to bind next); RecId foreign keys are shown as ReferenceGroup controls and DefaultDimension needs a DimensionEntryControl tab page (the error gives the recipe); later changes use xpp_update_object with controls / updateControls / removeControls / dataSources / updateDataSources / removeDataSources / parts / removeParts / nodeMethods / removeNodeMethods. PARTS AND CUES: AxFormPart needs Caption and a Form with a FormPartFactboxCard/FormPartFactboxGrid pattern; AxPartCue needs Label and MenuItemName (CueMax defaults to 50); AxPartCueGroup needs Label and cues; AxInfoPart takes Query, Caption, layoutGroups and actions. DATA ENTITIES: AxDataEntityView with DataManagementEnabled=Yes gets its staging table generated as Visual Studio's wizard does (default name: entity name without 'Entity' + 'Staging'; don't create it yourself); PublicEntityName/PublicCollectionName must be unique. DATA ENTITY EXTENSIONS (AxDataEntityViewExtension '<Entity>.<Suffix>'): pass 'entityFields' (name, dataSource, dataField); each dataField must already exist on that data source's table or a table extension. The same fields are added automatically to an extension of the entity's staging table ('<StagingTable>.<Suffix>') with the source field's type/EDT, unless skipStagingTable=true; extension fields can't be mandatory. SECURITY: privileges take 'entryPoints' (objectType MenuItemDisplay/MenuItemOutput/MenuItemAction, objectName, grant 'Read' for View privileges or 'All' (= Read,Update,Create,Correct,Delete) for Maintain privileges; service operations 'All,Invoke'; omitted = standard default; Invoke alone is refused on menu items), 'serverPermissions' / 'directAccessPermissions' and 'dataEntityPermissions'; duties take 'privileges'; roles take 'duties' and 'privileges'. Standard privileges cannot be extended: create your own privilege and add it to a standard duty/role with AxSecurityDutyExtension / AxSecurityRoleExtension ('<Base>.<Suffix>'). EDTs: set properties.EdtType (String, Int, Int64, Real, Enum, Date, UtcDateTime, Time, Guid, Container) or properties.Extends (kind taken from the parent); then StringSize / EnumType / NoOfDecimals as needed; an Enum EDT needs EnumType; a string EDT with properties.ReferenceTable gets the table reference to its key field (or pass typedMetadata TableReferences). LABEL FILES (AxLabelFile): objectName = label file ID (e.g. 'MyModelLabels'), properties.Languages = 'en-US,fr-CA'; one label file per language is created, then add labels with xpp_create_label and reference them as '@<Id>:<LabelId>' in Label/HelpText properties. MENUS (AxMenu, AxMenuExtension '<Menu>.<Suffix>', e.g. 'AccountsReceivable.MyModel'): pass 'menuElements'; a new module menu appears only through a MenuReference in a MainMenu extension. MENU ITEMS get ViewUserLicense Universal / MaintainUserLicense Enterprise; output items run a Class or SSRSReport, action items a class with static main. WORKFLOW and SERVICES: xpp_get_guide('approval workflows'), xpp_get_guide('custom services'). AxEventSubscription can't hold a binding: subscribe with handler attributes in an AxClass. Tables and table extensions: every relation is checked (related table and both fields must exist) before anything is saved. The create is all-or-nothing: if any part fails, nothing is saved. The new object is added to the active project (the response says so) and the response ends with a 'Validation:' line; check it. If the call times out on your side, the server may still have completed it: check with xpp_find_object / xpp_read_object before retrying. Platform validator results that mean the element does not work (a required property missing, an action menu item on a class without static main, a string size above the maximum, a reference to a missing element) refuse the save; advisory ones are WARNING lines.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -94,6 +94,10 @@
             "type": "string",
             "description": "Name of the object. Must follow the model's naming prefix convention."
           },
+          "modelName": {
+            "type": "string",
+            "description": "Target model name. If omitted, uses the active project's model."
+          },
           "typedMetadata": {
             "type": "object",
             "description": "Full strongly-typed metadata graph for the target object type. Preferred for complete metadata writes across all object types. AxForm: each control needs Type (e.g. Grid, Group, String) or $type (its class, e.g. AxFormGridControl); a quick filter is {\"Type\":\"Custom\", \"FormControlExtension\":{\"Name\":\"QuickFilterControl\", \"ExtensionProperties\":[...]}}."
@@ -113,6 +117,10 @@
             "type": "object",
             "description": "Key-value pairs for scalar metadata properties set via reflection. Keys are property names (e.g. Label, IsExtensible, TableGroup, ObjectType, Object, FormRef). Values are strings — type coercion is automatic (bool, int, enum). Use xpp_read_object on an existing object to discover available property names."
           },
+          "formatCode": {
+            "type": "boolean",
+            "description": "Format the X++ code (default true)."
+          },
           "enumValues": {
             "type": "array",
             "items": {
@@ -122,18 +130,24 @@
                   "type": "string"
                 },
                 "value": {
-                  "type": "integer"
+                  "type": "integer",
+                  "description": "Optional: the next free integer (max + 1)."
                 },
                 "label": {
+                  "type": "string"
+                },
+                "configurationKey": {
+                  "type": "string"
+                },
+                "countryRegionCodes": {
                   "type": "string"
                 }
               },
               "required": [
-                "name",
-                "value"
+                "name"
               ]
             },
-            "description": "Enum values for AxEnum. Each entry creates an AxEnumValue with Name, Value (integer), and optional Label."
+            "description": "AxEnum, or new values of an AxEnumExtension. Every value keeps its own integer, extensible enums too (only UseEnumValue is No for them); integers of extension values are assigned at database sync."
           },
           "fields": {
             "type": "array",
@@ -145,18 +159,7 @@
                 },
                 "fieldType": {
                   "type": "string",
-                  "enum": [
-                    "String",
-                    "Int",
-                    "Real",
-                    "Date",
-                    "DateTime",
-                    "Enum",
-                    "Int64",
-                    "Container",
-                    "Guid",
-                    "Time"
-                  ]
+                  "description": "Tables/maps: String, Int, Int64, Real, Date, UtcDateTime, Guid, Enum, Container (taken from the EDT when omitted). Views: ComputedString, ComputedInt, ComputedReal, ComputedEnum, ComputedDate, ComputedUtcDateTime, ComputedInt64."
                 },
                 "extendedDataType": {
                   "type": "string"
@@ -166,14 +169,29 @@
                 },
                 "label": {
                   "type": "string"
+                },
+                "helpText": {
+                  "type": "string"
+                },
+                "properties": {
+                  "type": "object",
+                  "description": "Other field properties, e.g. {\"Mandatory\":\"Yes\",\"AllowEdit\":\"No\",\"StringSize\":\"30\"}."
+                },
+                "dataSource": {
+                  "type": "string",
+                  "description": "Views, query extensions: the data source."
+                },
+                "dataField": {
+                  "type": "string",
+                  "description": "Views, query extensions: the field of the data source."
+                },
+                "viewMethod": {
+                  "type": "string",
+                  "description": "View computed field: the view method returning its SQL."
                 }
-              },
-              "required": [
-                "name",
-                "fieldType"
-              ]
+              }
             },
-            "description": "Table fields for AxTable. fieldType determines the field class (AxTableFieldString, AxTableFieldInt, etc.)."
+            "description": "AxTable, AxTableExtension, AxMap: fields; unknown keys are refused, other field properties go in properties; an Enum field typed by an enum EDT gets its EnumType. AxView/AxViewExtension: bound {name, dataSource, dataField} or computed {name, fieldType, viewMethod, extendedDataType|enumType}. AxQuerySimpleExtension: {dataSource, dataField}. AxDataEntityView: same as entityFields."
           },
           "indexes": {
             "type": "array",
@@ -188,7 +206,7 @@
                 },
                 "alternateKey": {
                   "type": "boolean",
-                  "description": "Unique index (allowDuplicates false) that is the table's natural key."
+                  "description": "Unique index (allowDuplicates false) that is the table's natural key; with allowDuplicates true it is refused."
                 },
                 "fields": {
                   "type": "array",
@@ -202,7 +220,7 @@
                 "fields"
               ]
             },
-            "description": "Table indexes for AxTable. Each index has a name and array of field names."
+            "description": "AxTable / AxTableExtension: indexes."
           },
           "fieldGroups": {
             "type": "array",
@@ -215,19 +233,18 @@
                 "label": {
                   "type": "string"
                 },
+                "autoPopulate": {
+                  "type": "boolean"
+                },
                 "fields": {
                   "type": "array",
                   "items": {
                     "type": "string"
                   }
                 }
-              },
-              "required": [
-                "name",
-                "fields"
-              ]
+              }
             },
-            "description": "Table field groups for AxTable. Each group has a name and array of field names."
+            "description": "AxTable, AxTableExtension, AxView, AxViewExtension: field groups. A group that exists is replaced in place and keeps its AutoPopulate (AutoIdentification stays Yes). In a table extension, fields for a base group are added as a field group extension: pass only name and fields."
           },
           "relations": {
             "type": "array",
@@ -240,27 +257,189 @@
                 "relatedTable": {
                   "type": "string"
                 },
+                "relatedDataEntity": {
+                  "type": "string",
+                  "description": "AxDataEntityView: the related entity."
+                },
+                "cardinality": {
+                  "type": "string",
+                  "enum": [
+                    "ZeroMore",
+                    "OneMore",
+                    "ZeroOne",
+                    "ExactlyOne"
+                  ],
+                  "description": "Default ZeroMore."
+                },
+                "relatedTableCardinality": {
+                  "type": "string",
+                  "enum": [
+                    "ZeroOne",
+                    "ExactlyOne"
+                  ],
+                  "description": "Default ZeroOne; ExactlyOne when every constraint field is mandatory."
+                },
+                "relationshipType": {
+                  "type": "string",
+                  "enum": [
+                    "Association",
+                    "Composition",
+                    "Link",
+                    "Specialization",
+                    "Aggregation"
+                  ],
+                  "description": "Default Association; Composition for header-lines."
+                },
+                "onDelete": {
+                  "type": "string",
+                  "enum": [
+                    "None",
+                    "Cascade",
+                    "Restricted",
+                    "CascadeRestricted"
+                  ],
+                  "description": "What deleting the related record does to records of this table."
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "ForeignKey",
+                    "Normal"
+                  ],
+                  "description": "Default ForeignKey when the related fields are RecId, the primary index or an alternate key, else Normal."
+                },
+                "index": {
+                  "type": "string",
+                  "description": "Related index a ForeignKey relation uses (found when omitted)."
+                },
+                "properties": {
+                  "type": "object",
+                  "description": "Other relation properties."
+                },
                 "constraints": {
                   "type": "array",
                   "items": {
                     "type": "object",
                     "properties": {
+                      "$type": {
+                        "type": "string",
+                        "enum": [
+                          "Field",
+                          "Fixed",
+                          "RelatedFixed"
+                        ],
+                        "description": "Default Field."
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "Default: the field name."
+                      },
                       "field": {
                         "type": "string"
                       },
                       "relatedField": {
                         "type": "string"
+                      },
+                      "value": {
+                        "type": "integer",
+                        "description": "Fixed/RelatedFixed: the enum value."
+                      },
+                      "valueStr": {
+                        "type": "string",
+                        "description": "Fixed/RelatedFixed: a string value."
                       }
                     }
                   }
                 }
+              }
+            },
+            "description": "Tables, views and entities: one relation per foreign key; constraints map this table's fields to the related key fields. Defaults as Microsoft's tables: Cardinality ZeroMore, RelatedTableCardinality ZeroOne (ExactlyOne for mandatory fields), RelationshipType Association, a foreign key on the related key, constraints named after the field."
+          },
+          "deleteActions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "table": {
+                  "type": "string",
+                  "description": "Child table."
+                },
+                "deleteAction": {
+                  "type": "string",
+                  "enum": [
+                    "None",
+                    "Cascade",
+                    "Restricted",
+                    "CascadeRestricted"
+                  ],
+                  "description": "Default Restricted."
+                },
+                "relation": {
+                  "type": "string",
+                  "description": "The child's relation to this table; filled when it has exactly one."
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "table"
+              ]
+            },
+            "description": "AxTable only: delete actions on child tables. Prefer onDelete on the child's relation for new code."
+          },
+          "fieldModifications": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Base field."
+                },
+                "properties": {
+                  "type": "object",
+                  "description": "Label, HelpText, GroupPrompt, Visible, CountryRegionCodes, ExtendedDataType (an EDT derived from the current one), AssetClassification, CountryRegionContextField."
+                }
               },
               "required": [
                 "name",
-                "relatedTable"
+                "properties"
               ]
             },
-            "description": "Table relations for AxTable. Each relation maps fields to related table fields."
+            "description": "AxTableExtension, AxDataEntityViewExtension: changes to fields of the base object."
+          },
+          "mappings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "mappingTable": {
+                  "type": "string",
+                  "description": "AxTable: the AxMap; AxMap: the table."
+                },
+                "connections": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "mapField": {
+                        "type": "string",
+                        "description": "Map field."
+                      },
+                      "mapFieldTo": {
+                        "type": "string",
+                        "description": "Table field."
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "description": "AxTable, AxTableExtension, AxMap: table-to-map mappings. AxMapExtension cannot hold fields or mappings: use your own AxMap, and a table extension mapping."
           },
           "dataSources": {
             "type": "array",
@@ -274,27 +453,62 @@
                   "type": "string"
                 },
                 "parentDataSource": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "Parent data source (join source on forms)."
                 },
                 "joinMode": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "InnerJoin",
+                    "OuterJoin",
+                    "ExistsJoin",
+                    "NoExistsJoin"
+                  ],
+                  "description": "Queries, views, entities."
                 },
                 "linkType": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "AxForm/AxFormExtension only: Passive, Delayed, Active, InnerJoin, OuterJoin, ExistJoin, NotExistJoin."
                 },
                 "dynamicFields": {
                   "type": "boolean",
-                  "description": "AxQuery: default true when no fields are given; false requires fields."
+                  "description": "Default true when no fields are given; false requires fields."
                 },
                 "fields": {
                   "type": "array",
                   "items": {
                     "type": "string"
                   },
-                  "description": "AxQuery: field names of the table to select (with dynamicFields false)."
+                  "description": "Field names of the table to select (with dynamicFields false)."
                 },
                 "relations": {
-                  "type": "boolean"
+                  "type": [
+                    "boolean",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "field": {
+                        "type": "string",
+                        "description": "Parent field."
+                      },
+                      "relatedField": {
+                        "type": "string",
+                        "description": "This data source's field."
+                      },
+                      "joinDataSource": {
+                        "type": "string"
+                      },
+                      "joinRelationName": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "description": "true = use the table relations, or the link [{field, relatedField}] (or {joinDataSource, joinRelationName})."
                 },
                 "firstOnly": {
                   "type": "boolean"
@@ -315,13 +529,168 @@
                       }
                     }
                   }
+                },
+                "dataSources": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  },
+                  "description": "Nested data sources joined to this one (same shape)."
+                },
+                "properties": {
+                  "type": "object",
+                  "description": "AxForm/AxFormExtension: data source properties, e.g. {\"AllowEdit\":\"No\",\"InsertIfEmpty\":\"No\"}."
+                }
+              }
+            },
+            "description": "AxQuery, AxView, AxDataEntityView and their extensions: data sources; nested ones join their parent (parentDataSource or nested dataSources). relations true when a table relation links the two (a WARNING says when none does), else give the link. AxForm/AxFormExtension: {name, table, parentDataSource, linkType, properties}. xpp_read_object returns them in this shape."
+          },
+          "ranges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "dataSource": {
+                  "type": "string",
+                  "description": "Data source of the range (top-level ranges)."
+                },
+                "field": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "AxQuery, AxView, AxDataEntityView and extensions: ranges on a data source."
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Entity field names."
+                }
+              },
+              "required": [
+                "name",
+                "fields"
+              ]
+            },
+            "description": "AxDataEntityView: entity keys, e.g. [{\"name\":\"EntityKey\",\"fields\":[\"CustomerGroupId\"]}]. Set properties.PrimaryKey to one; IsPublic and data management need it."
+          },
+          "entityFields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Unique on the entity and its extensions."
+                },
+                "dataSource": {
+                  "type": "string",
+                  "description": "Entity data source (read the entity first)."
+                },
+                "dataField": {
+                  "type": "string",
+                  "description": "Field on the data source: a table field (incl. table extensions), or, when the data source is another entity or a view, a field of that entity/view or of its extensions."
+                },
+                "fieldType": {
+                  "type": "string",
+                  "description": "Unmapped fields: UnmappedString, UnmappedInt, UnmappedInt64, UnmappedReal, UnmappedEnum, UnmappedDate, UnmappedUtcDateTime, UnmappedTime, UnmappedGuid, UnmappedContainer."
+                },
+                "extendedDataType": {
+                  "type": "string",
+                  "description": "Unmapped fields."
+                },
+                "enumType": {
+                  "type": "string",
+                  "description": "Unmapped fields."
+                },
+                "isComputedField": {
+                  "type": "boolean"
+                },
+                "computedFieldMethod": {
+                  "type": "string",
+                  "description": "Computed field: the entity method that returns its SQL."
+                },
+                "label": {
+                  "type": "string"
+                },
+                "helpText": {
+                  "type": "string"
+                },
+                "mandatory": {
+                  "type": "boolean",
+                  "description": "AxDataEntityView only; refused on extension fields (imports and OData clients don't send them)."
+                },
+                "properties": {
+                  "type": "object",
+                  "description": "Other field properties, e.g. {\"AllowEdit\":\"No\"}."
                 }
               },
               "required": [
                 "name"
               ]
             },
-            "description": "Query data sources for AxQuery. Use this to define table sources and optional ranges. For AxForm and AxFormExtension: data sources to add to the form (name, table, parentDataSource = join source on the form, linkType e.g. InnerJoin/OuterJoin/ExistJoin/Delayed/Active)."
+            "description": "AxDataEntityView and AxDataEntityViewExtension: mapped {name, dataSource, dataField} or unmapped {name, fieldType, extendedDataType|enumType, computedFieldMethod} fields. A data-source field mapped twice gives a WARNING. An extension's staging table gets the same fields automatically."
+          },
+          "skipStagingTable": {
+            "type": "boolean",
+            "description": "AxDataEntityViewExtension only: do not extend the staging table. Default false."
+          },
+          "rootDataEntities": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "AxCompositeDataEntityView only: one root reference {name, dataEntity, embeddedDataEntities: [{name, dataEntity, relation, embeddedDataEntities}]}. relation is a relation on the embedded entity that points to its parent entity. Entities, relations and the staging tables (RowId/ParentRowId, relation to the parent staging table) are checked. IsPublic and DataManagementEnabled are refused on composite entities: set them on the member entities."
+          },
+          "tables": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "object"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Table, view or data entity."
+                },
+                "grant": {
+                  "type": "string"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "grant": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "description": "Field grants."
+                }
+              }
+            },
+            "description": "AxTableCollection: table names (regular tables that save data per company). AxSecurityDirectAccessPermission: [{name, grant, fields}]."
           },
           "controls": {
             "type": "array",
@@ -334,7 +703,7 @@
                 },
                 "controlType": {
                   "type": "string",
-                  "description": "String, Integer, Int64, Real, Date, DateTime, Time, Guid, CheckBox, ComboBox, RadioButton, StaticText, ReferenceGroup, Group, Tab, TabPage, Grid, ButtonGroup, Button, CommandButton, MenuFunctionButton, MenuButton, DropDialogButton, ActionPaneTab, Custom, or any other form control type that has a metadata class. Custom needs extension (a quick filter is controlType Custom with extension QuickFilterControl). Optional when dataField is set (inferred from the field type)."
+                  "description": "String, Integer, Int64, Real, Date, DateTime, Time, Guid, CheckBox, ComboBox, RadioButton, StaticText, ReferenceGroup, Group, Tab, TabPage, Grid, ButtonGroup, Button, CommandButton, MenuFunctionButton, MenuButton, DropDialogButton, ActionPaneTab, Custom, or any other form control type that has a metadata class. Custom needs extension (a quick filter is controlType Custom with extension QuickFilterControl). Optional when dataField is set (inferred from the field type). A RecId foreign key field is a ReferenceGroup (dataField = the FK field). DefaultDimension is never a field: use a TabPage with properties.Pattern DimensionEntryControl holding a Custom control with extension DimensionEntryControl (extensionProperties parmDataSourceName, parmValueSetReferenceField, parmControlLabelText)."
                 },
                 "parent": {
                   "type": "string",
@@ -355,11 +724,11 @@
                 },
                 "dataSource": {
                   "type": "string",
-                  "description": "Form data source name (inherited from the parent container when omitted)."
+                  "description": "Form data source name (inherited from the parent container, e.g. the grid, when omitted)."
                 },
                 "dataField": {
                   "type": "string",
-                  "description": "Field on the data source's table (table extension fields included)."
+                  "description": "Field on the data source's table (table extension fields included); on a ReferenceGroup the RecId foreign key."
                 },
                 "dataGroup": {
                   "type": "string",
@@ -370,7 +739,7 @@
                 },
                 "properties": {
                   "type": "object",
-                  "description": "Extra control properties, e.g. {\"Visible\":\"No\", \"MenuItemName\":\"MyMenuItem\"}."
+                  "description": "Extra control properties, e.g. {\"Visible\":\"No\", \"MenuItemName\":\"MyMenuItem\"}. MenuFunctionButton: set MenuItemName and MenuItemType. Captions, labels and texts are label ids (@File:Id)."
                 },
                 "extension": {
                   "type": "string",
@@ -378,7 +747,7 @@
                 },
                 "extensionProperties": {
                   "type": "object",
-                  "description": "controlType Custom only: extension property values, e.g. {\"targetControlName\":\"Grid\"}. Types default to String."
+                  "description": "controlType Custom only: extension property values, e.g. {\"targetControlName\":\"Grid\"}. A quick filter targets a grid of the form and defaultColumnName one of its columns."
                 },
                 "extensionPropertyTypes": {
                   "type": "object",
@@ -386,7 +755,9 @@
                 },
                 "extensionComponents": {
                   "type": "array",
-                  "items": { "type": "string" },
+                  "items": {
+                    "type": "string"
+                  },
                   "description": "Optional names of custom control extension components."
                 },
                 "controls": {
@@ -487,7 +858,7 @@
             },
             "description": "AxForm only: X++ method overrides/methods on form data sources ('DataSources/<Ds>'), data source fields ('DataSources/<Ds>/Fields/<Field>') or controls ('Controls/<Control>')."
           },
-          "entryPoints": {
+          "layoutGroups": {
             "type": "array",
             "items": {
               "type": "object",
@@ -495,110 +866,93 @@
                 "name": {
                   "type": "string"
                 },
-                "objectType": {
+                "caption": {
                   "type": "string"
-                },
-                "objectName": {
-                  "type": "string"
-                },
-                "grant": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "name"
-              ]
-            },
-            "description": "Security entry points for AxSecurityPrivilege/Duty/Role."
-          },
-          "privileges": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "AxSecurityDuty, AxSecurityRole and their extensions: privilege names to add."
-          },
-          "duties": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "AxSecurityRole / AxSecurityRoleExtension: duty names to add."
-          },
-          "dataEntityPermissions": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string",
-                  "description": "Data entity name."
-                },
-                "grant": {
-                  "type": "string",
-                  "description": "Read, Update, Create, Correct, Delete or All; comma-separated for several."
-                },
-                "integrationMode": {
-                  "type": "string",
-                  "enum": [
-                    "All",
-                    "DataServices",
-                    "DataManagement"
-                  ]
-                }
-              },
-              "required": [
-                "name"
-              ]
-            },
-            "description": "AxSecurityPrivilege only: data entity permissions."
-          },
-          "entityFields": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string",
-                  "description": "New entity field name (unique on the entity and its extensions)."
                 },
                 "dataSource": {
-                  "type": "string",
-                  "description": "Entity data source name (read the entity first)."
-                },
-                "dataField": {
-                  "type": "string",
-                  "description": "Field on the data source: a table field (incl. table extensions), or, when the data source is another entity or a view, a field of that entity/view or of its extensions."
-                },
-                "label": {
                   "type": "string"
                 },
-                "mandatory": {
-                  "type": "boolean"
+                "dataGroup": {
+                  "type": "string",
+                  "description": "Field group to show."
+                },
+                "repeating": {
+                  "type": "string",
+                  "enum": [
+                    "Yes",
+                    "No"
+                  ],
+                  "description": "Yes for one-to-many groups."
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "dataField": {
+                        "type": "string"
+                      },
+                      "dataMethod": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "dataSource": {
+                        "type": "string",
+                        "description": "Default: the group's."
+                      },
+                      "label": {
+                        "type": "string"
+                      }
+                    }
+                  }
                 }
-              },
-              "required": [
-                "name",
-                "dataSource",
-                "dataField"
-              ]
+              }
             },
-            "description": "AxDataEntityViewExtension only: mapped fields to add. The staging table gets the same fields automatically."
+            "description": "AxInfoPart: layout groups; every field needs a data source of the query (on the field or its group)."
           },
-          "skipStagingTable": {
-            "type": "boolean",
-            "description": "AxDataEntityViewExtension only: do not extend the staging table. Default false."
-          },
-          "rootDataEntities": {
+          "actions": {
             "type": "array",
             "items": {
-              "type": "object"
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "menuItemName": {
+                  "type": "string"
+                },
+                "menuItemType": {
+                  "type": "string",
+                  "enum": [
+                    "Display",
+                    "Output",
+                    "Action"
+                  ]
+                }
+              }
             },
-            "description": "AxCompositeDataEntityView only: one root reference {name, dataEntity, embeddedDataEntities: [{name, dataEntity, relation, embeddedDataEntities}]}. relation is a relation on the embedded entity that points to its parent entity. Entities, relations and the staging tables (RowId/ParentRowId, relation to the parent staging table) are checked."
+            "description": "AxInfoPart: actions."
           },
-          "modelName": {
-            "type": "string",
-            "description": "Target model name. If omitted, uses the active project's model."
+          "cues": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "object"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "cue": {
+                  "type": "string",
+                  "description": "The AxPartCue."
+                }
+              }
+            },
+            "description": "AxPartCueGroup: cues (names, or {name, cue})."
           },
           "menuElements": {
             "type": "array",
@@ -612,17 +966,20 @@
                   "type": "string",
                   "enum": [
                     "MenuItem",
-                    "SubMenu"
+                    "SubMenu",
+                    "Tile",
+                    "MenuReference",
+                    "Separator"
                   ],
-                  "description": "Defaults to MenuItem. Use SubMenu to add a submenu/group with label and nested elements."
+                  "description": "Default MenuItem. SubMenu: label and nested elements; Tile: tile; MenuReference: menuName (e.g. your module menu in a MainMenu extension)."
                 },
                 "label": {
                   "type": "string",
-                  "description": "For SubMenu: label ID or text (e.g. '@MyLabels:MySubMenu')."
+                  "description": "SubMenu: label id."
                 },
                 "menuItemName": {
                   "type": "string",
-                  "description": "For MenuItem: defaults to name."
+                  "description": "MenuItem: defaults to name."
                 },
                 "menuItemType": {
                   "type": "string",
@@ -632,9 +989,17 @@
                     "Action"
                   ]
                 },
+                "tile": {
+                  "type": "string",
+                  "description": "Tile: the AxTile."
+                },
+                "menuName": {
+                  "type": "string",
+                  "description": "MenuReference: the AxMenu."
+                },
                 "parent": {
                   "type": "string",
-                  "description": "Existing submenu of the base menu (e.g. 'InquiriesAndReports') or a SubMenu added in this extension; omit for the menu's top level."
+                  "description": "Existing submenu, or a SubMenu added in this request; omit for the top level."
                 },
                 "position": {
                   "type": "string",
@@ -647,19 +1012,780 @@
                 "previousSibling": {
                   "type": "string"
                 },
+                "properties": {
+                  "type": "object"
+                },
                 "elements": {
                   "type": "array",
                   "items": {
                     "type": "object"
                   },
-                  "description": "For SubMenu: nested menu items or submenus inside this submenu."
+                  "description": "SubMenu: nested elements (same shape)."
                 }
-              },
-              "required": [
-                "name"
-              ]
+              }
             },
-            "description": "AxMenuExtension only: menu items or submenus (elementType='SubMenu', label, nested elements) to add. Menu items and parent submenus must exist."
+            "description": "AxMenu and AxMenuExtension: elements to add. Names are unique per menu/submenu; menu items, tiles and menus must exist."
+          },
+          "entryPoints": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Defaults to objectName."
+                },
+                "objectType": {
+                  "type": "string",
+                  "enum": [
+                    "MenuItemDisplay",
+                    "MenuItemOutput",
+                    "MenuItemAction",
+                    "ServiceOperation"
+                  ]
+                },
+                "objectName": {
+                  "type": "string",
+                  "description": "Menu item, or service (or 'Service.operation')."
+                },
+                "objectChildName": {
+                  "type": "string",
+                  "description": "ServiceOperation: the operation."
+                },
+                "grant": {
+                  "type": "string",
+                  "description": "Read (view) or All = Read,Update,Create,Correct,Delete (maintain); service operations All,Invoke. Omitted = standard default. Invoke alone, empty grants and DenyRead mixed with Allow are refused."
+                }
+              }
+            },
+            "description": "AxSecurityPrivilege: entry points."
+          },
+          "privileges": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "object"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "string",
+                  "enum": [
+                    "Yes",
+                    "No"
+                  ]
+                }
+              }
+            },
+            "description": "AxSecurityDuty, AxSecurityRole and their extensions: privileges to add (names or {name, enabled})."
+          },
+          "duties": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "object"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "string",
+                  "enum": [
+                    "Yes",
+                    "No"
+                  ]
+                }
+              }
+            },
+            "description": "AxSecurityRole / AxSecurityRoleExtension: duties to add (names or {name, enabled})."
+          },
+          "subRoles": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "object"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "string",
+                  "enum": [
+                    "Yes",
+                    "No"
+                  ]
+                }
+              }
+            },
+            "description": "AxSecurityRole / AxSecurityRoleExtension: sub-roles to add."
+          },
+          "dataEntityPermissions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Data entity."
+                },
+                "grant": {
+                  "type": "string",
+                  "description": "Read or All (Invoke alone is refused)."
+                },
+                "integrationMode": {
+                  "type": "string",
+                  "description": "Default All."
+                }
+              }
+            },
+            "description": "AxSecurityPrivilege: data entity permissions."
+          },
+          "serverPermissions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "service": {
+                  "type": "string"
+                },
+                "operation": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Table/view/entity, or 'Service.operation'."
+                },
+                "grant": {
+                  "type": "string"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "grant": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "description": "AxSecurityPrivilege: service operations [{service, operation, grant}] (default All,Invoke) or table permissions [{name, grant, fields}] (default Read)."
+          },
+          "directAccessPermissions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Table, view or entity."
+                },
+                "grant": {
+                  "type": "string",
+                  "description": "Default Read."
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "grant": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "description": "AxSecurityPrivilege only."
+                }
+              }
+            },
+            "description": "AxSecurityPrivilege, AxSecurityRole(Extension): table/view/entity permissions (privileges also take service operations as in serverPermissions)."
+          },
+          "formControlPermissions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "form": {
+                  "type": "string"
+                },
+                "controls": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "grant": {
+                        "type": "string",
+                        "description": "Default Read."
+                      }
+                    }
+                  }
+                },
+                "control": {
+                  "type": "string",
+                  "description": "Single control instead of controls."
+                },
+                "grant": {
+                  "type": "string",
+                  "description": "With control."
+                }
+              }
+            },
+            "description": "AxSecurityPrivilege: form control permissions."
+          },
+          "entities": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "object"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Table, view or data entity."
+                },
+                "grant": {
+                  "type": "string"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "grant": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "description": "Field grants."
+                }
+              }
+            },
+            "description": "AxSecurityDirectAccessPermission: data entities [{name, grant, fields}]. Prefer a privilege's directAccessPermissions (no standard object uses this type)."
+          },
+          "configurationKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "AxConfigurationKeyGroup: configuration keys."
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "object"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "method": {
+                  "type": "string",
+                  "description": "Public instance method of the service class."
+                },
+                "enableIdempotence": {
+                  "type": "string",
+                  "enum": [
+                    "Yes",
+                    "No"
+                  ]
+                },
+                "subscriberAccessLevel": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "AxService: operations (method names or objects); static or private methods are refused."
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "object"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "service": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "AxServiceGroup: services (names or {name, service})."
+          },
+          "outcomes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Approve, Reject, RequestChange, Deny (approvals) or the task outcome name."
+                },
+                "enabled": {
+                  "type": "string",
+                  "enum": [
+                    "Yes",
+                    "No"
+                  ]
+                },
+                "type": {
+                  "type": "string",
+                  "description": "Approvals: fixed per slot. Tasks: Complete, Return or RequestChange."
+                },
+                "actionMenuItem": {
+                  "type": "string",
+                  "description": "Required when enabled."
+                },
+                "eventHandler": {
+                  "type": "string"
+                },
+                "stateMachine": {
+                  "type": "string"
+                },
+                "stateMachineTargetState": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "AxWorkflowApproval: the slots Approve, Reject, RequestChange, Deny (Approve stays enabled; Deny disabled by default; enabled outcomes need actionMenuItem). AxWorkflowTask(Extension): task outcomes."
+          },
+          "supportedElements": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "object"
+              ],
+              "properties": {
+                "elementName": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "Approval",
+                    "Task",
+                    "AutomatedTask",
+                    "SubWorkflow"
+                  ]
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Default: type + elementName."
+                }
+              }
+            },
+            "description": "AxWorkflowTemplate(Extension): the approvals/tasks the workflow type offers (names or objects)."
+          },
+          "lineItemWorkflows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "helpText": {
+                  "type": "string"
+                },
+                "lineItemWorkflowRelation": {
+                  "type": "string",
+                  "description": "The line table (a data source of the document query)."
+                },
+                "workflowTemplates": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "cancelMenuItem": {
+                  "type": "string"
+                },
+                "recallMenuItem": {
+                  "type": "string"
+                },
+                "startedEventHandler": {
+                  "type": "string"
+                },
+                "completedEventHandler": {
+                  "type": "string"
+                },
+                "canceledEventHandler": {
+                  "type": "string"
+                },
+                "queryBuilder": {
+                  "type": "string"
+                },
+                "enableLineItemWaitSelection": {
+                  "type": "string",
+                  "enum": [
+                    "Yes",
+                    "No"
+                  ]
+                }
+              }
+            },
+            "description": "AxWorkflowTemplate(Extension): line-item workflows."
+          },
+          "workflowTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Workflow providers: the workflow types offered for (sets AvailableForAllWorkflowTemplates No). Alias workflowTemplates."
+          },
+          "workflowTemplates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Alias of workflowTypes."
+          },
+          "measureGroups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "table": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "helpText": {
+                  "type": "string"
+                },
+                "measures": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "dimensions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            },
+            "description": "AxAggregateMeasurement: measure groups with nested measures and dimensions (shapes below)."
+          },
+          "measures": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "field": {
+                  "type": "string"
+                },
+                "measureGroup": {
+                  "type": "string"
+                },
+                "defaultAggregate": {
+                  "type": "string",
+                  "description": "Sum, Count, ..."
+                },
+                "label": {
+                  "type": "string"
+                },
+                "helpText": {
+                  "type": "string"
+                },
+                "exchangeRateDateField": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "AxAggregateMeasurement: measures."
+          },
+          "dimensions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "dimensionName": {
+                  "type": "string",
+                  "description": "The AxAggregateDimension."
+                },
+                "measureGroup": {
+                  "type": "string"
+                },
+                "useTableRelations": {
+                  "type": "string",
+                  "enum": [
+                    "Yes",
+                    "No"
+                  ]
+                },
+                "label": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "AxAggregateMeasurement: dimensions."
+          },
+          "attributes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "dimensionField": {
+                  "type": "string"
+                },
+                "keyFields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "nameField": {
+                  "type": "string"
+                },
+                "valueField": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "helpText": {
+                  "type": "string"
+                },
+                "usage": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "AxAggregateDimension: attributes."
+          },
+          "hierarchies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "parentAttribute": {
+                  "type": "string",
+                  "description": "Parent-child hierarchy."
+                },
+                "levels": {
+                  "type": "array",
+                  "items": {
+                    "type": [
+                      "string",
+                      "object"
+                    ],
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "sourceAttribute": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "description": "Attribute hierarchy levels."
+                }
+              }
+            },
+            "description": "AxAggregateDimension: hierarchies."
+          },
+          "dataSets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string",
+                  "description": "'DPClass.TmpTable' or a query name."
+                },
+                "dataSourceType": {
+                  "type": "string",
+                  "enum": [
+                    "ReportDataProvider",
+                    "Query",
+                    "EnumProvider"
+                  ]
+                },
+                "dynamicFilters": {
+                  "type": "boolean"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "description": "AxReport: datasets (prefer xpp_set_report_design for designs)."
+          },
+          "autoDesigns": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "layoutTemplate": {
+                  "type": "string"
+                },
+                "regions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "dataSet": {
+                        "type": "string"
+                      },
+                      "layout": {
+                        "type": "string",
+                        "enum": [
+                          "Table",
+                          "List"
+                        ]
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "styleTemplate": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "description": "AxReport: auto designs."
+          },
+          "precisionDesigns": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "rdl": {
+                  "type": "string"
+                },
+                "styleTemplate": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "AxReport: precision designs (RDL)."
+          },
+          "parameters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "dataType": {
+                  "type": "string",
+                  "description": "Default System.String."
+                },
+                "userVisibility": {
+                  "type": "string"
+                },
+                "promptString": {
+                  "type": "string"
+                },
+                "allowBlank": {
+                  "type": "boolean"
+                },
+                "nullable": {
+                  "type": "boolean"
+                },
+                "multiValue": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "description": "AxReport: report parameters."
+          },
+          "mimeType": {
+            "type": "string",
+            "description": "AxReportEmbeddedImage: e.g. image/png."
+          },
+          "imageData": {
+            "type": "string",
+            "description": "AxReportEmbeddedImage: base64 image."
+          },
+          "source": {
+            "type": "string",
+            "description": "AxMacroDictionary: the macro source."
+          },
+          "content": {
+            "type": "string",
+            "description": "AxResource: text, or base64 for binary resources (or use sourceFilePath). AxSkill/AxSkillExtension: the markdown."
+          },
+          "sourceFilePath": {
+            "type": "string",
+            "description": "AxResource: a file to import instead of content."
+          },
+          "propertyModifications": {
+            "type": "object",
+            "description": "AxViewExtension, AxDataEntityViewExtension: property modifications of the base (same as properties)."
           },
           "ownershipChoice": {
             "type": "string",
@@ -672,6 +1798,10 @@
           "ownershipReason": {
             "type": "string",
             "description": "Required with ownershipChoice when targeting an element in another custom model: brief architectural rationale explaining why extending vs editing the owner model fits the models' roles."
+          },
+          "confirmSameModelExtension": {
+            "type": "boolean",
+            "description": "Set only by the F&O Studio UI after the user confirms; leave it out."
           }
         },
         "required": [
@@ -718,7 +1848,7 @@
     },
     {
       "name": "xpp_update_object",
-      "description": "Updates an existing D365FO X++ object using the MetaModel API. CRITICAL: This is the ONLY correct way to modify X++ objects. NEVER edit metadata files directly. ALL parameters MUST be JSON — any XML or CDATA content will be REJECTED with an error. Can update declaration, add/replace/remove methods, set properties, and add enum values/fields/indexes/relations. Use xpp_read_object first to see current state. ONLY works on custom model objects. YOUR OWN FORMS (AxForm): change them step by step in one atomic request — additions (dataSources, parts, controls) -> updates & moves (updateDataSources, updateControls) -> nested X++ methods (nodeMethods, removeNodeMethods on 'DataSources/<Ds>', 'DataSources/<Ds>/Fields/<Field>', or 'Controls/<Control>') -> removals (removeControls, removeDataSources, removeParts). To put controls under a new parent, add the parent in controls, move the children into it with updateControls (parent/position) and remove the old parent with removeControls. Never extend a form of your own model. If the call times out on your side, the server may still have saved the change: read the object with xpp_read_object before retrying.",
+      "description": "Updates an existing D365FO X++ object using the MetaModel API. CRITICAL: This is the ONLY correct way to modify X++ objects. NEVER edit metadata files directly. ALL parameters MUST be JSON — any XML or CDATA content will be REJECTED with an error. Can update declaration, add/replace/remove methods, set properties, add structure (same item shapes as xpp_create_object) and remove it (remove* keys by name). Unknown item keys are refused (nothing is saved). Use xpp_read_object first to see current state. ONLY works on custom model objects. YOUR OWN FORMS (AxForm): change them step by step in one atomic request — additions (dataSources, parts, controls) -> updates & moves (updateDataSources, updateControls) -> nested X++ methods (nodeMethods, removeNodeMethods on 'DataSources/<Ds>', 'DataSources/<Ds>/Fields/<Field>', or 'Controls/<Control>') -> removals (removeControls, removeDataSources, removeParts). To put controls under a new parent, add the parent in controls, move the children into it with updateControls (parent/position) and remove the old parent with removeControls. Never extend a form of your own model. If the call times out on your side, the server may still have saved the change: read the object with xpp_read_object before retrying. Platform validator errors refuse the save; advisory platform warnings are WARNING lines.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -810,6 +1940,10 @@
             "type": "string",
             "description": "The object name to update."
           },
+          "modelName": {
+            "type": "string",
+            "description": "Model of the object (when the name is ambiguous)."
+          },
           "typedMetadata": {
             "type": "object",
             "description": "Full strongly-typed metadata graph for complete metadata updates across all object types. AxForm: each control needs Type or $type, as in xpp_create_object. Design.Controls REPLACES the whole control tree (controls left out are deleted; an empty list is refused): prefer controls / updateControls / removeControls, which change only what they name. Design.Name is always FormDesign and is ignored."
@@ -836,6 +1970,10 @@
             "type": "object",
             "description": "Key-value pairs for scalar metadata properties to set or update. Same format as xpp_create_object."
           },
+          "formatCode": {
+            "type": "boolean",
+            "description": "Format the X++ code (default true)."
+          },
           "enumValues": {
             "type": "array",
             "items": {
@@ -856,7 +1994,41 @@
                 "value"
               ]
             },
-            "description": "Enum values to add (for AxEnum). Values with matching names are skipped."
+            "description": "Enum values to add (AxEnum, AxEnumExtension); same shape as in xpp_create_object."
+          },
+          "updateEnumValues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "integer"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "configurationKey": {
+                  "type": "string"
+                },
+                "countryRegionCodes": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ]
+            },
+            "description": "AxEnum / AxEnumExtension: change values by name. Changing the integer of an existing value orphans rows that store the old one."
+          },
+          "removeEnumValues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "AxEnum / AxEnumExtension: value names to remove."
           },
           "fields": {
             "type": "array",
@@ -884,7 +2056,7 @@
                 "fieldType"
               ]
             },
-            "description": "AxTable / AxTableExtension: new fields. A name that already exists is refused (change it with updateFields). The EDT's base type must match fieldType. A field name removed earlier cannot come back with another base type (the database sync cannot convert the column)."
+            "description": "New fields (tables, maps, views, query/view extensions; AxDataEntityView: entity fields); same shape as in xpp_create_object. A table field name that exists is refused (change it with updateFields); the EDT's base type must match fieldType, and a removed name cannot come back with another base type."
           },
           "updateFields": {
             "type": "array",
@@ -915,14 +2087,21 @@
                 "name"
               ]
             },
-            "description": "AxTable / AxTableExtension: change fields this object defines: EDT, enum type, label, help text, properties. The base type never changes (like Visual Studio: Int to String breaks the database sync); the new EDT must have the field's base type. For another base type add a new field with another name and remove the old one (removeFields)."
+            "description": "AxTable, AxTableExtension, AxMap: change fields this object defines (EDT, enum type, label, help text, properties). The base type never changes; for another base type add a field with a new name and remove the old one."
           },
           "removeFields": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "AxTable / AxTableExtension: names of fields this object defines to remove (also taken out of its field groups)."
+            "description": "Fields this object defines to remove (tables, maps, views, entities, query/view/entity extensions); also taken out of field groups."
+          },
+          "indexes": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Indexes to add; an existing index of this object with the same name is replaced. Same item shape as in xpp_create_object."
           },
           "removeIndexes": {
             "type": "array",
@@ -931,167 +2110,163 @@
             },
             "description": "AxTable / AxTableExtension: index names to remove."
           },
+          "fieldGroups": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Field groups to add; an existing field group of this object with the same name is replaced. Same item shape as in xpp_create_object."
+          },
           "removeFieldGroups": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "AxTable / AxTableExtension: field group names to remove."
+            "description": "Tables, views and their extensions: field group names to remove."
+          },
+          "relations": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Relations to add; an existing relation of this object with the same name is replaced. Same item shape as in xpp_create_object."
           },
           "removeRelations": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "AxTable / AxTableExtension: relation names to remove."
+            "description": "Tables, views, entities and their extensions: relation names to remove."
           },
-          "indexes": {
+          "deleteActions": {
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string"
-                },
-                "allowDuplicates": {
-                  "type": "boolean"
-                },
-                "alternateKey": {
-                  "type": "boolean",
-                  "description": "Unique index (allowDuplicates false) that is the table's natural key."
-                },
-                "fields": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              },
-              "required": [
-                "name",
-                "fields"
-              ]
+              "type": "object"
             },
-            "description": "Indexes to add (AxTable / AxTableExtension); an existing index of this object with the same name is replaced."
+            "description": "AxTable: delete actions to add. Same item shape as in xpp_create_object."
           },
-          "fieldGroups": {
+          "removeDeleteActions": {
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string"
-                },
-                "label": {
-                  "type": "string"
-                },
-                "fields": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              },
-              "required": [
-                "name",
-                "fields"
-              ]
+              "type": "string"
             },
-            "description": "Field groups to add (AxTable / AxTableExtension); an existing field group of this object with the same name is replaced."
+            "description": "AxTable: delete action names to remove."
           },
-          "relations": {
+          "fieldModifications": {
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string"
-                },
-                "relatedTable": {
-                  "type": "string"
-                },
-                "constraints": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "field": {
-                        "type": "string"
-                      },
-                      "relatedField": {
-                        "type": "string"
-                      }
-                    }
-                  }
-                }
-              },
-              "required": [
-                "name",
-                "relatedTable"
-              ]
+              "type": "object"
             },
-            "description": "Relations to add (AxTable / AxTableExtension); an existing relation of this object with the same name is replaced."
+            "description": "AxTableExtension, AxDataEntityViewExtension: base field changes to add or replace. Same item shape as in xpp_create_object."
+          },
+          "removeFieldModifications": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Field modifications to remove (base field names)."
+          },
+          "mappings": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "AxTable, AxTableExtension, AxMap: mappings to add. Same item shape as in xpp_create_object."
+          },
+          "removeMappings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Mapping names to remove."
           },
           "dataSources": {
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string"
-                },
-                "table": {
-                  "type": "string"
-                },
-                "parentDataSource": {
-                  "type": "string"
-                },
-                "joinMode": {
-                  "type": "string"
-                },
-                "linkType": {
-                  "type": "string"
-                },
-                "dynamicFields": {
-                  "type": "boolean",
-                  "description": "AxQuery: default true when no fields are given; false requires fields."
-                },
-                "fields": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  },
-                  "description": "AxQuery: field names of the table to select (with dynamicFields false)."
-                },
-                "relations": {
-                  "type": "boolean"
-                },
-                "firstOnly": {
-                  "type": "boolean"
-                },
-                "ranges": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "name": {
-                        "type": "string"
-                      },
-                      "field": {
-                        "type": "string"
-                      },
-                      "value": {
-                        "type": "string"
-                      }
-                    }
-                  }
-                }
-              },
-              "required": [
-                "name"
-              ]
+              "type": "object"
             },
-            "description": "Query data sources for AxQuery updates. For AxForm and AxFormExtension: data sources to add to the form (name, table, parentDataSource, linkType)."
+            "description": "Data sources to add (queries, views, entities, forms and their extensions). Same item shape as in xpp_create_object."
+          },
+          "removeDataSources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Data source names to remove (queries, views, entities, extensions; AxForm: refused while a control, Design property, joined data source, part or extension uses it)."
+          },
+          "ranges": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Ranges to add (queries, views, entities and extensions). Same item shape as in xpp_create_object."
+          },
+          "removeRanges": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Range names to remove."
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "AxDataEntityView: keys to add or replace by name. Same item shape as in xpp_create_object."
+          },
+          "removeKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "AxDataEntityView: key names to remove."
+          },
+          "entityFields": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "AxDataEntityView / AxDataEntityViewExtension: entity fields to add (an extension's staging table gets them too). Same item shape as in xpp_create_object."
+          },
+          "removeEntityFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "AxDataEntityView / AxDataEntityViewExtension: entity field names to remove."
+          },
+          "skipStagingTable": {
+            "type": "boolean",
+            "description": "AxDataEntityViewExtension only: do not extend the staging table."
+          },
+          "rootDataEntities": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "AxCompositeDataEntityView only: the full reference tree (replaces the current one), same shape as in xpp_create_object."
+          },
+          "removeRootDataEntities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "AxCompositeDataEntityView: root references to remove."
+          },
+          "tables": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "AxTableCollection: tables to add; AxSecurityDirectAccessPermission: table permissions. Same item shape as in xpp_create_object."
+          },
+          "removeTables": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "AxTableCollection: tables to remove."
           },
           "controls": {
             "type": "array",
@@ -1099,25 +2274,6 @@
               "type": "object"
             },
             "description": "AxForm and AxFormExtension: controls to add — same shape as in xpp_create_object (name, controlType, parent, position end|begin|after, previousSibling, dataSource, dataField, dataGroup, label, properties, extension, extensionProperties, extensionPropertyTypes, extensionComponents, controls). Call xpp_get_form_layout first."
-          },
-          "controlModifications": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string"
-                },
-                "properties": {
-                  "type": "object"
-                }
-              },
-              "required": [
-                "name",
-                "properties"
-              ]
-            },
-            "description": "AxFormExtension only: property changes on controls of the base form or of other extensions. Allowed properties (D365FO rule): Text, Label, HelpText, Caption, Visible, Enabled, EnableFormRef, CountryRegionCodes, Pattern, PatternVersion, NeedsRecord, SaveRecord, AllowEdit, NeededPermission, Style, DataGroup; anything else fails the build with UnsupportedPropertyForModification and is rejected. Never use it for controls this extension adds: set their properties directly (controls[].properties, or updateControls later)."
           },
           "updateControls": {
             "type": "array",
@@ -1173,6 +2329,25 @@
             },
             "description": "AxFormExtension: names of controls this extension added to remove (with their children); base-form controls cannot be removed, hide them with controlModifications Visible=No. AxForm: the form's own controls to remove (children moved out by updateControls in the same request are kept); refused while an extension places or modifies controls there."
           },
+          "controlModifications": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "properties": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "name",
+                "properties"
+              ]
+            },
+            "description": "AxFormExtension only: property changes on controls of the base form or of other extensions. Allowed properties (D365FO rule): Text, Label, HelpText, Caption, Visible, Enabled, EnableFormRef, CountryRegionCodes, Pattern, PatternVersion, NeedsRecord, SaveRecord, AllowEdit, NeededPermission, Style, DataGroup; anything else fails the build with UnsupportedPropertyForModification and is rejected. Never use it for controls this extension adds: set their properties directly (controls[].properties, or updateControls later)."
+          },
           "removeControlModifications": {
             "type": "array",
             "items": {
@@ -1211,13 +2386,6 @@
               ]
             },
             "description": "AxForm only: update writable properties, join source or link type on existing base-form data sources (root, derived or referenced). Validated before saving."
-          },
-          "removeDataSources": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "AxForm only: base-form data source names to remove. Refused if any remaining control, Design property (DataSource/TitleDataSource/WorkflowDataSource), joined data source, part or extension still references the data source."
           },
           "parts": {
             "type": "array",
@@ -1313,123 +2481,264 @@
             },
             "description": "AxForm only: remove X++ methods by name from a form data source, data source field, or control."
           },
-          "entryPoints": {
+          "layoutGroups": {
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string"
-                },
-                "objectType": {
-                  "type": "string"
-                },
-                "objectName": {
-                  "type": "string"
-                },
-                "grant": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "name"
-              ]
+              "type": "object"
             },
-            "description": "Entry points to add or update by name (for AxSecurityPrivilege). grant: Read, Update, Create, Correct, Delete, Invoke or All; comma-separated for several."
+            "description": "AxInfoPart: layout groups to add or replace. Same item shape as in xpp_create_object."
           },
-          "privileges": {
+          "removeLayoutGroups": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "AxSecurityDuty, AxSecurityRole and their extensions: privilege names to add."
+            "description": "AxInfoPart: layout group names to remove."
           },
-          "duties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "AxInfoPart: actions to add. Same item shape as in xpp_create_object."
+          },
+          "removeActions": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "AxSecurityRole / AxSecurityRoleExtension: duty names to add."
+            "description": "AxInfoPart: action names to remove."
           },
-          "dataEntityPermissions": {
+          "cues": {
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string"
-                },
-                "grant": {
-                  "type": "string"
-                },
-                "integrationMode": {
-                  "type": "string",
-                  "enum": [
-                    "All",
-                    "DataServices",
-                    "DataManagement"
-                  ]
-                }
-              },
-              "required": [
-                "name"
-              ]
+              "type": "object"
             },
-            "description": "AxSecurityPrivilege only: data entity permissions to add or update."
+            "description": "AxPartCueGroup: cues to add. Same item shape as in xpp_create_object."
           },
-          "removeSecurityItems": {
+          "removeCues": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "Security objects: names of entry points, data entity permissions, privileges or duties to remove."
-          },
-          "entityFields": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string"
-                },
-                "dataSource": {
-                  "type": "string"
-                },
-                "dataField": {
-                  "type": "string"
-                },
-                "label": {
-                  "type": "string"
-                },
-                "mandatory": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "name",
-                "dataSource",
-                "dataField"
-              ]
-            },
-            "description": "AxDataEntityViewExtension only: mapped fields to add; the staging table extension gets the same fields."
+            "description": "AxPartCueGroup: cue names to remove."
           },
           "menuElements": {
             "type": "array",
             "items": {
               "type": "object"
             },
-            "description": "AxMenuExtension only: menu items or submenus (elementType='SubMenu', label, nested elements) to add, move, or replace by name (same shape as in xpp_create_object)."
+            "description": "AxMenu / AxMenuExtension: elements to add, move or replace by name. Same item shape as in xpp_create_object."
           },
-          "skipStagingTable": {
-            "type": "boolean",
-            "description": "AxDataEntityViewExtension only: do not extend the staging table."
+          "removeMenuElements": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "AxMenu / AxMenuExtension: element names to remove."
           },
-          "rootDataEntities": {
+          "entryPoints": {
             "type": "array",
             "items": {
               "type": "object"
             },
-            "description": "AxCompositeDataEntityView only: the full reference tree (replaces the current one), same shape as in xpp_create_object."
+            "description": "AxSecurityPrivilege: entry points to add or update by name (grant only: pass name and grant). Same item shape as in xpp_create_object."
+          },
+          "privileges": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "AxSecurityDuty, AxSecurityRole and their extensions: privileges to add. Same item shape as in xpp_create_object."
+          },
+          "removePrivileges": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "AxSecurityDuty(Extension): privileges to remove (as removeSecurityItems)."
+          },
+          "duties": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "AxSecurityRole / AxSecurityRoleExtension: duties to add. Same item shape as in xpp_create_object."
+          },
+          "subRoles": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "AxSecurityRole(Extension): sub-roles to add. Same item shape as in xpp_create_object."
+          },
+          "dataEntityPermissions": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "AxSecurityPrivilege: data entity permissions to add or update. Same item shape as in xpp_create_object."
+          },
+          "serverPermissions": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "AxSecurityPrivilege: service operation or table permissions to add. Same item shape as in xpp_create_object."
+          },
+          "directAccessPermissions": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "AxSecurityPrivilege, AxSecurityRole(Extension): table permissions to add. Same item shape as in xpp_create_object."
+          },
+          "formControlPermissions": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "AxSecurityPrivilege: form control permissions to add. Same item shape as in xpp_create_object."
+          },
+          "entities": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "AxSecurityDirectAccessPermission: entity permissions to add. Same item shape as in xpp_create_object."
+          },
+          "removeEntities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "AxSecurityDirectAccessPermission: names to remove."
+          },
+          "removeSecurityItems": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Security objects: entry points, permissions, privileges, duties or sub-roles to remove by name."
+          },
+          "configurationKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "AxConfigurationKeyGroup: configuration keys to add."
+          },
+          "removeConfigurationKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "AxConfigurationKeyGroup: configuration keys to remove."
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "AxService: operations to add or update (enableIdempotence is kept when not passed). Same item shape as in xpp_create_object."
+          },
+          "removeOperations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "AxService: operation names to remove."
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "AxServiceGroup: services to add. Same item shape as in xpp_create_object."
+          },
+          "removeServices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "AxServiceGroup: services to remove."
+          },
+          "outcomes": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "AxWorkflowApproval / AxWorkflowTask(Extension): outcomes to set. Same item shape as in xpp_create_object."
+          },
+          "updateOutcomes": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "AxWorkflowApproval: outcomes to change (as outcomes). Same item shape as in xpp_create_object."
+          },
+          "removeOutcomes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "AxWorkflowTask(Extension): outcome names to remove."
+          },
+          "supportedElements": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "AxWorkflowTemplate(Extension): supported elements to add. Same item shape as in xpp_create_object."
+          },
+          "removeSupportedElements": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "AxWorkflowTemplate(Extension): supported element names to remove."
+          },
+          "lineItemWorkflows": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "AxWorkflowTemplate(Extension): line-item workflows to add. Same item shape as in xpp_create_object."
+          },
+          "removeLineItemWorkflows": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "AxWorkflowTemplate(Extension): line-item workflow names to remove."
+          },
+          "workflowTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Workflow providers: workflow types to add (sets AvailableForAllWorkflowTemplates No). Alias workflowTemplates."
+          },
+          "workflowTemplates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Alias of workflowTypes."
+          },
+          "removeWorkflowTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Workflow providers: workflow types to remove. Alias removeWorkflowTemplates."
+          },
+          "removeWorkflowTemplates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Alias of removeWorkflowTypes."
           },
           "ownershipChoice": {
             "type": "string",
@@ -1442,6 +2751,153 @@
           "ownershipReason": {
             "type": "string",
             "description": "Required with ownershipChoice: brief architectural rationale explaining why editing the owner model (or extending in the target model) fits the models' descriptions and roles."
+          },
+          "confirmSameModelExtension": {
+            "type": "boolean",
+            "description": "Set only by the F&O Studio UI after the user confirms; leave it out."
+          },
+          "measureGroups": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "AxAggregateMeasurement: measure groups with nested measures and dimensions (shapes below) to add. Same item shape as in xpp_create_object."
+          },
+          "measures": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "AxAggregateMeasurement: measures to add. Same item shape as in xpp_create_object."
+          },
+          "dimensions": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "AxAggregateMeasurement: dimensions to add. Same item shape as in xpp_create_object."
+          },
+          "attributes": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "AxAggregateDimension: attributes to add. Same item shape as in xpp_create_object."
+          },
+          "hierarchies": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "AxAggregateDimension: hierarchies to add. Same item shape as in xpp_create_object."
+          },
+          "dataSets": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "AxReport: datasets (prefer xpp_set_report_design for designs) to add. Same item shape as in xpp_create_object."
+          },
+          "autoDesigns": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "AxReport: auto designs to add. Same item shape as in xpp_create_object."
+          },
+          "precisionDesigns": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "AxReport: precision designs (RDL) to add. Same item shape as in xpp_create_object."
+          },
+          "parameters": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "AxReport: report parameters to add. Same item shape as in xpp_create_object."
+          },
+          "removeMeasureGroups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "AxAggregateMeasurement: measure groups to remove."
+          },
+          "removeMeasures": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "AxAggregateMeasurement: measures to remove."
+          },
+          "removeDimensions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "AxAggregateMeasurement: dimensions to remove."
+          },
+          "removeAttributes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "AxAggregateDimension: attributes to remove."
+          },
+          "removeHierarchies": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "AxAggregateDimension: hierarchies to remove."
+          },
+          "removeDataSets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "AxReport: datasets to remove."
+          },
+          "removeDesigns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "AxReport: designs to remove."
+          },
+          "removeParameters": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "AxReport: parameters to remove."
+          },
+          "mimeType": {
+            "type": "string",
+            "description": "AxReportEmbeddedImage: e.g. image/png."
+          },
+          "imageData": {
+            "type": "string",
+            "description": "AxReportEmbeddedImage: base64 image."
+          },
+          "source": {
+            "type": "string",
+            "description": "AxMacroDictionary: the macro source."
+          },
+          "content": {
+            "type": "string",
+            "description": "AxResource: text, or base64 for binary resources (or use sourceFilePath). AxSkill/AxSkillExtension: the markdown."
+          },
+          "sourceFilePath": {
+            "type": "string",
+            "description": "AxResource: a file to import instead of content."
+          },
+          "propertyModifications": {
+            "type": "object",
+            "description": "AxViewExtension, AxDataEntityViewExtension: property modifications of the base (same as properties)."
           }
         },
         "required": [
@@ -1601,7 +3057,7 @@
     },
     {
       "name": "xpp_analyze_security",
-      "description": "Security and license analysis of the metadata (all packages, no environment needed). op=license: the user license a role, duty or privilege requires (Team Members / Activity / Operations), the menu items and grants that drive it, and which grants Read-only would lower. op=access: who reaches a menu item, form, table or data entity (privileges, duties, roles with grants). op=placement: the standard roles to give a new duty, ranked by whether they already reach the same standard objects (the forms the duty's menu items open, plus objects you give) and by label similarity to the requirement's role name (requirements use job titles that often have no standard role of that name). op=gaps: security gaps in your models (menu items no privilege grants, privileges in no duty, duties in no role, over-granting, missing objects, data entities without permissions). op=sod: segregation-of-duties conflicts in your roles (or one role) against standard rules or rulesJson. op=report: a Markdown or CSV security report for roles or a model, for client sign-off. Use it when designing security: least privilege (separate View and Maintain privileges, Read on display items when users only look), know the license impact of every grant, and run op=gaps and op=sod before finishing.",
+      "description": "Security and license analysis of the metadata (all packages, no environment needed). op=license: the user license a role, duty or privilege requires (Team Members / Activity / Operations), the menu items and grants that drive it, and which grants Read-only would lower. op=access: who reaches a menu item, form, table or data entity (privileges, duties, roles with grants). op=placement: the standard roles to give a new duty, ranked by whether they already reach the same standard objects (the forms the duty's menu items open, plus objects you give) and by label similarity to the requirement's role name (requirements use job titles that often have no standard role of that name). op=gaps: security gaps in your models (menu items no privilege grants, privileges in no duty, duties in no role, View privileges granting more than Read, Invoke-only grants on menu items or entities, menu items with license values no standard item uses, missing objects, data entities without permissions). op=sod: segregation-of-duties conflicts in your roles (or one role) against standard rules or rulesJson. op=report: a Markdown or CSV security report for roles or a model, for client sign-off. Use it when designing security: least privilege (separate View and Maintain privileges, Read on display items when users only look), know the license impact of every grant, and run op=gaps and op=sod before finishing.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1950,7 +3406,7 @@
     },
     {
       "name": "xpp_validate_object",
-      "description": "Validates that a D365FO object exists, is added to the active D365FO project, and has the expected metadata. Performs deep property-level comparison on every supplied section. Use after xpp_create_object or xpp_update_object to confirm all metadata was applied correctly. Returns valid=true only when ALL checks pass. On failure, returns a mismatches array with the exact expected vs actual value for every discrepancy. Pass typedMetadata for comprehensive object-type-specific validation (form controls, design nodes, etc.).",
+      "description": "Validates that a D365FO object exists, is added to the active D365FO project, and has the expected metadata. Performs deep property-level comparison on every supplied section. Use after xpp_create_object or xpp_update_object to confirm all metadata was applied correctly. Returns valid=true only when ALL checks pass. On failure, returns a mismatches array with the exact expected vs actual value for every discrepancy. Pass typedMetadata for comprehensive object-type-specific validation (form controls, design nodes, etc.). It also re-runs Microsoft's platform validators on the saved element: results that mean it is broken fail it ('Platform validation errors'); advisory ones are 'Platform validation warnings' and don't.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2198,7 +3654,7 @@
     },
     {
       "name": "xpp_apply_form_pattern",
-      "description": "Applies a form pattern (template) to a form of your model, the way the pattern requires it: creates the missing required controls (nested patterns included, e.g. the quick filter of a SimpleList), sets the property values the pattern requires, binds table fields or field groups into the pattern's field slots, and reports what the build's pattern check still finds. Existing controls are kept and matched to the pattern; applying the form's own pattern again adds only what is missing. Use it instead of writing pattern controls by hand. Without objectName it lists the form patterns. Typical flow: xpp_create_object the AxForm (empty), xpp_apply_form_pattern with preview=true to see the slots, then again with bindings.",
+      "description": "Applies a form pattern (template) to a form of your model, the way the pattern requires it: creates the missing required controls (nested patterns included, e.g. the quick filter of a SimpleList), sets the property values the pattern requires, binds table fields or field groups into the pattern's field slots, and reports what the build's pattern check still finds. Existing controls are kept and matched to the pattern; applying the form's own pattern again adds only what is missing. Use it instead of writing pattern controls by hand. Without objectName it lists the form patterns. Typical flow: xpp_create_object the AxForm (empty, or with properties.Pattern which applies the pattern in the same call), xpp_apply_form_pattern with preview=true to see the slots, then again with bindings. Like standard forms of the pattern it sets the data source (InsertIfEmpty No for SimpleList, SimpleListDetails and DetailsMaster; AllowEdit/AllowCreate No for ListPage) and binds the title of details patterns to the table's TitleField1; the changes list says so.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2232,7 +3688,7 @@
               "properties": {
                 "control": {
                   "type": "string",
-                  "description": "A field slot from the preview, e.g. SimpleListGrid or a tab page."
+                  "description": "A field slot from the preview, e.g. Grid or a tab page (the pattern part name, e.g. SimpleListGrid, is accepted too)."
                 },
                 "fields": {
                   "type": "array",
@@ -2554,7 +4010,7 @@
     },
     {
       "name": "xpp_set_report_design",
-      "description": "Builds or saves the design of an SSRS report (AxReport) in your model through the metadata API. PREFERRED FOR NEW REPORTS: start from an auto design instead of hand-writing RDL from scratch — pass dataSource ('DPClass.TmpTable' or an AOT query name) to bind the dataset and map every AX_* and contract parameter in DataSet.Parameters -> DefaultParameterGroup automatically (without DataSet.Parameters bindings, reportsc emits no QueryParameters and D365FO displays contract parameters twice in the report dialog), and pass fromAutoDesign (e.g. 'AutoDesign', with designName='Report' and title='@File:Id') so Microsoft's report generator creates the auto design with ReportLayoutStyleTemplate and converts it into a precision design complete with the standard D365FO page header (report title, company name, page numbers, run timestamp) and styled table; then read it with xpp_get_report_design and adjust widths or totals with rdl. Pass rdl directly only when updating an existing precision design or laying out preprinted stationery (cheques, forms). To change a standard report's layout, pass duplicateOf and modelName to copy it into your model first. Build (xpp_build) compiles the report for deployment.",
+      "description": "Builds or saves the design of an SSRS report (AxReport) in your model through the metadata API. PREFERRED FOR NEW REPORTS: start from an auto design instead of hand-writing RDL from scratch — pass dataSource ('DPClass.TmpTable' or an AOT query name) to bind the dataset and map every AX_* and contract parameter in DataSet.Parameters -> DefaultParameterGroup automatically (without DataSet.Parameters bindings, reportsc emits no QueryParameters and D365FO displays contract parameters twice in the report dialog), and pass fromAutoDesign (e.g. 'AutoDesign', with designName='Report' and title='@File:Id') so Microsoft's report generator creates the auto design with ReportLayoutStyleTemplate and converts it into a precision design complete with the standard D365FO page header (report title, company name, page numbers, run timestamp) and styled table; then read it with xpp_get_report_design and adjust widths or totals with rdl. Pass rdl directly only when updating an existing precision design or laying out preprinted stationery (cheques, forms). To change a standard report's layout, pass duplicateOf and modelName to copy it into your model first. Build (xpp_build) compiles the report for deployment. A data provider whose data contract is not built yet is refused: build the model (xpp_build) first.",
       "inputSchema": {
         "type": "object",
         "properties": {

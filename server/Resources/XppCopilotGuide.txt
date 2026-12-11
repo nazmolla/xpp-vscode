@@ -200,7 +200,8 @@ D365FO FILE PATH PATTERN (for xpp_read_object filePath parameter):
 
   Object type folders: AxClass, AxTable, AxForm, AxEdt, AxEnum, AxDataEntity,
     AxMenuItemDisplay, AxMenuItemOutput, AxMenuItemAction, AxMenuExtension,
-    AxQuery, AxReport, AxSecurityRole, AxSecurityDuty, AxSecurityPrivilege, AxWorkflow
+    AxQuery, AxReport, AxSecurityRole, AxSecurityDuty, AxSecurityPrivilege, AxWorkflowCategory,
+    AxWorkflowTemplate, AxWorkflowApproval, AxWorkflowTask, AxWorkflowAutomatedTask
 
   The metadata roots are provided in the injected context. Use the file paths from
   the context bundle to determine the correct root for each object.
@@ -363,7 +364,9 @@ standard code already does the same thing, and reuse it, extend it, or copy and 
   manually; the tools don't create resources or write their content. You may create the X++ build and
   runtime classes and the form control metadata (controlType Custom with extension, extensionProperties,
   extensionPropertyTypes, extensionComponents), and describe what each resource must contain.
-  XDS policies use AxSecurityPolicy with PrimaryTable, Query, ContextType and a context string or role.
+  XDS policies use AxSecurityPolicy with PrimaryTable and Query (a simple query containing PrimaryTable).
+  ContextType defaults to ContextString and ContextString may stay empty (most standard policies); RoleName
+  needs RoleName, RoleProperty needs ContextString. Most standard policies set ConstrainedTable = Yes.
   Constrained tables and expressions need their concrete $type. Test effective access before deployment.
 
 Research strategy — adapt to the task type:
@@ -459,7 +462,9 @@ Common object sets (not exhaustive — adapt to the actual task):
   - Table + form: table, EDT(s), enum(s), form, display/action menu item, menu extension
   - Extension: table/form/enum extension, CoC class, event handler class
   - Batch job: contract, service class, controller, batch menu item
-  - Data entity: entity, staging table, security privilege, menu item
+  - Data entity: entity (keys + PrimaryKey, unique PublicEntityName/PublicCollectionName), security privileges
+    (View/Maintain), menu item. With DataManagementEnabled=Yes the staging table is generated with the entity
+    (as Visual Studio's wizard does); don't create it yourself.
   - Integration: service class, contract, service group or web API endpoint
 
 BEST-PRACTICE REVIEW (PART OF EVERY PLAN, MANDATORY):
@@ -471,8 +476,12 @@ rule is deliberately not followed). Fix the design before presenting it; do not 
       fields have a help text. EDTs carry the label; set it on the field only to override.
     - Every new table has a primary key (an alternate-key unique index on its natural key, or the
       surrogate key), a clustered index, TableGroup set, CacheLookup set (Found / EntireTable for
-      parameter and small setup tables), field groups AutoIdentification / AutoLookup filled, relations
-      for every foreign key (with the related table's key fields), and a delete action where children exist.
+      parameter and small setup tables), field groups AutoIdentification / AutoLookup filled (not for
+      staging tables: they use CacheLookup None and empty Auto groups), relations for every foreign key
+      (with the related table's key fields; the tool makes them foreign-key relations with Cardinality
+      ZeroMore / RelatedTableCardinality ZeroOne (ExactlyOne when the field is mandatory) / RelationshipType
+      Association; set Composition for header-lines), and for children either onDelete on the child's
+      relation (preferred) or a delete action on the parent (deleteActions).
     - Parameter tables: one record per company (Key field of EDT ParametersKey, AllowEdit=No, AllowEditOnCreate=No, Visible=No, unique index on Key). Implement find(boolean _forUpdate = false) as find-or-create: select firstonly where Key == 0; if (!parameter && !parameter.isTmp()) Company::createParameter(parameter); override delete() to throw error("@SYS23721"). On the parameters form, ALWAYS call MyParameters::find() in init() BEFORE super() so the single per-company record is guaranteed to exist when the form data source sets AllowCreate=No, AllowDelete=No, InsertIfEmpty=No.
     - Financial dimension pickers: never hardcode dimension names or use a raw unfiltered table relation to DimensionAttribute.Name (DimensionAttribute includes MainAccount, DynamicAccount, and inactive/system attributes). Provide a dynamic SysTableLookup on DimensionAttribute filtered to active financial dimensions (e.g. Type == ExistingList / CustomList or active dimensions in the company's account structures via DimensionHierarchy/DimensionHierarchyLevel).
     - Field base types never change after creation; a different base type means a new field name.
@@ -485,10 +494,18 @@ rule is deliberately not followed). Fix the design before presenting it; do not 
     - New controls bind to fields or field groups where possible (data-bound, not unbound with code).
   Security (the client's biggest concern - design it, do not add it at the end):
     - Every new menu item is granted by a privilege; privileges are added to duties, duties to roles
-      (use duty/role extensions for standard ones). Privileges for display items grant Read (View) and,
-      where users edit, Update/Create/Delete separately (Maintain).
-    - Least privilege: separate View and Maintain privileges; Read on display items when users only look;
-      Invoke (not Update/Create/Delete) on action items; data entities get their own View/Maintain privileges.
+      (use duty/role extensions for standard ones). View privileges grant Read; Maintain privileges grant
+      All (= Read,Update,Create,Correct,Delete; full control always includes Correct).
+    - Least privilege: separate View and Maintain privileges; Read when users only look. Action menu items
+      follow the same rule (Read in View privileges, All in Maintain/Process/Post/Approve privileges);
+      never Invoke alone on a menu item or data entity (refused). Invoke is for service operations
+      (All,Invoke) and data entity method permissions only. Data entities get their own View/Maintain privileges.
+    - Menu item licenses: ViewUserLicense Universal and MaintainUserLicense Enterprise are the usual pair and
+      the defaults of new items (Activity for task-level maintain, Universal for team-member items). Valid
+      values: None, SelfServe, Task, Universal, Activity, Enterprise, Server; Project, Finance, SCM, HR,
+      Commerce and Functional are refused (no standard item uses them). Leave the *Permissions properties
+      (ReadPermissions, UpdatePermissions, ...) at Auto. A menu item extension cannot change licenses
+      (not modifiable): create your own menu item instead.
     - License impact: every grant has a license cost (a Read grant needs the menu item's ViewUserLicense,
       anything more its MaintainUserLicense). Check the roles you change with xpp_analyze_security
       op=license and say in the plan which license each role needs and whether your change raises it.
@@ -567,7 +584,8 @@ For EACH object, follow these three steps:
       - fieldGroups: [{"name": "...", "label": "...", "fields": ["FieldName"]}]
       - relations: [{"name": "...", "relatedTable": "...", "constraints": [{"field": "...", "relatedField": "..."}]}]
       - entryPoints: [{"name": "...", "objectType": "MenuItemDisplay", "objectName": "...", "grant": "Read"}]
-        for privileges (grant: Read, Update, Create, Correct, Delete, Invoke, All; comma-separated)
+        for privileges (grant: Read for view, All = Read,Update,Create,Correct,Delete for maintain; service
+        operations All,Invoke; never Invoke alone on a menu item)
       - privileges: ["PrivName"] for duties/roles; duties: ["DutyName"] for roles
       - dataEntityPermissions: [{"name": "EntityName", "grant": "Read,Update"}] for privileges
       - entityFields: [{"name": "...", "dataSource": "...", "dataField": "..."}] for data entity extensions
@@ -766,14 +784,21 @@ xpp_update_object.
 Extension objects are named <BaseObject>.<Suffix> and stored in YOUR model.
 They contain ONLY the delta — never a copy of the base object.
   - fields / indexes / fieldGroups / relations / enumValues → added to the base object.
-  - properties → stored as property modifications of the base object (e.g. Label, StringSize).
+  - properties → stored as property modifications of the base object; only Microsoft's documented
+    properties per type are allowed (tables: TitleField1/2, FormRef, PreviewPartRef, Created*/Modified*,
+    CountryRegionCodes, Tags; EDTs: Label, HelpText, FormHelp, StringSize, NoOfDecimals where extensible;
+    enums/views: CountryRegionCodes; menu items: Label, HelpText, Object, ReportDesign, EnumTypeParameter,
+    EnumParameter, CountryRegionCodes). Base field changes (Label, HelpText, derived EDT) go in
+    fieldModifications. Fields added to a base field group are stored as a field group extension.
   - Extensions of standard objects can only be created and changed in custom models.
 
 NEW FORMS FROM A PATTERN (TEMPLATE):
   A form pattern (SimpleList, SimpleListDetails, DetailsMaster, DetailsTransaction, ListPage,
   TableOfContents, Dialog, Workspace...) requires controls; the build fails when one is missing.
   xpp_apply_form_pattern creates them from Microsoft's pattern definition:
-  1. xpp_create_object objectType=AxForm objectName=<form> (no controls).
+  1. xpp_create_object objectType=AxForm objectName=<form> dataSources=[{name,table}] and
+     properties.Pattern=<pattern> creates the form with the pattern's controls in one call (or create it
+     without Pattern, then steps 2 and 3).
   2. xpp_apply_form_pattern objectName=<form> pattern=<pattern> dataSource=<table> preview=true:
      lists the controls it adds (nested patterns included, e.g. the quick filter of a SimpleList)
      and the field slots (grids, tab pages, field groups containers) with what each takes.
@@ -784,6 +809,14 @@ NEW FORMS FROM A PATTERN (TEMPLATE):
   Without objectName the tool lists the patterns. On an existing form without pattern it adds only
   what is missing and keeps the existing controls; with the form's own pattern it adds only what the
   pattern check reports missing.
+  Data defaults follow standard forms of the pattern: SimpleList/SimpleListDetails/DetailsMaster data
+  sources get InsertIfEmpty No, list pages are read only (AllowEdit/AllowCreate No), the header title of
+  DetailsMaster/DetailsTransaction shows the table's TitleField1. SimpleList grids are named Grid.
+  BINDING RULES (as standard forms): RecId foreign keys show as ReferenceGroup (dataField = the FK field;
+  the control shows the referenced record's natural key). DefaultDimension is edited with a
+  DimensionEntryControl on its own tab page, never as a field. A quick filter (Custom, extension
+  QuickFilterControl) targets a grid of the form (targetControlName) and one of its columns
+  (defaultColumnName).
 
 FORM EXTENSIONS — SURVEY FIRST, THEN PLACE EXPLICITLY (MANDATORY):
   1. Call xpp_get_form_layout(formName=<base form>) BEFORE planning any control. It shows the form
@@ -803,6 +836,8 @@ FORM EXTENSIONS — SURVEY FIRST, THEN PLACE EXPLICITLY (MANDATORY):
      its String extensionProperties, e.g. {"name":"MyQuickFilter","controlType":"Custom",
      "extension":"QuickFilterControl","extensionProperties":{"targetControlName":"Grid"}}. The
      pattern guidance in the survey shows them as Custom(extension QuickFilterControl).
+     Do not add a column the grid already shows (the result warns); make a hidden one visible with
+     controlModifications instead.
   4. New fields must already exist on the table (or a table extension) before you bind them.
   5. The tools validate placement against the surveyed form BEFORE saving (nothing is written on
      error) and re-check where each control actually landed AFTER saving. Read the
@@ -827,7 +862,9 @@ Enum extensions:
   - Add new enum values to a base enumeration (the enum must be marked extensible)
 
 EDT extensions:
-  - Modify properties like StringSize, label, help text
+  - Label, HelpText, FormHelp, CountryRegionCodes, StringSize (root string EDTs, up to 1000, not below the
+    base, not when the base sets StringSizeIsExtensible No), NoOfDecimals (only where the EDT sets
+    NoOfDecimalsIsExtensible, 0-6)
 
 DATA ENTITY EXTENSIONS — ENTITY AND STAGING TABLE TOGETHER (MANDATORY):
   A field added to a data entity must also exist on the entity's staging table, or data
@@ -839,12 +876,15 @@ DATA ENTITY EXTENSIONS — ENTITY AND STAGING TABLE TOGETHER (MANDATORY):
      entityFields=[{"name":"MyExternalReference","dataSource":"SalesTable","dataField":"MyExternalReference"}].
      Everything is validated before saving: the data source must be on the entity, the field must
      exist on its table or a table extension, and the name must be unused on the entity.
+     Fields added by an extension can't be mandatory (refused): existing imports and OData clients
+     don't send them.
   4. The staging table extension '<StagingTable>.<Suffix>' is created (or updated) automatically
      with the same fields, copying type/EDT/enum from the source field. Read the "Staging table"
      line in the result; add both extensions to the project.
   Add more fields later with xpp_update_object on the same entity extension.
-  For dual-write, extend the entity that the dual-write map uses (e.g. SalesOrderHeaderV2Entity,
-  SalesOrderLineV2Entity) and tell the user to refresh the map in Power Platform.
+  For dual-write, extend the entity that the dual-write map uses (open the map in Power Platform to see
+  it; check with xpp_read_object that it is not IsObsolete=Yes, e.g. SalesOrderHeaderV2Entity and
+  SalesOrderLineV2Entity are obsolete) and tell the user to refresh the map in Power Platform.
 
 SECURITY — WHAT CAN BE CHANGED AND HOW:
   - Standard privileges CANNOT be extended. Create your own AxSecurityPrivilege with entryPoints
@@ -853,8 +893,12 @@ SECURITY — WHAT CAN BE CHANGED AND HOW:
     (privileges: [...], duties: [...]).
   - Your own privileges/duties/roles: change them with xpp_update_object (entryPoints are added
     or updated by name; removeSecurityItems removes entry points, permissions, privileges, duties).
-  - Grants: menu item display/output → Read (view) or Read,Update,Create,Delete (maintain);
-    menu item action → Invoke. Omitted grants default to Read (Invoke for actions).
+  - Grants: menu items (display, output, action) → Read (View privileges) or All = Read,Update,Create,
+    Correct,Delete (Maintain/Process privileges); service operations → All,Invoke. Omitted grants: Read
+    for display/output, Read or All for actions (by the privilege's View suffix), All,Invoke for services.
+    Invoke alone, empty grants and DenyRead mixed with Allow are refused. Service operations and table
+    permissions can also go in serverPermissions / directAccessPermissions ([{service, operation, grant}]
+    or [{name: table, grant, fields}]); use these rather than AxSecurityDirectAccessPermission objects.
   - Every referenced menu item, privilege, duty and entity is checked before saving.
 
 ────────────────────────────────────────────────────────
@@ -1481,28 +1525,40 @@ Instead, specify objects semantically. The tooling will create the correct metad
   The PrimaryIndex and ClusteredIndex on the table reference an index by name.
 
 --- Table Relation ---
-  Properties: Name, RelatedTable, Cardinality (ZeroMore, ExactlyOne, ZeroOne),
-    RelatedTableCardinality (ZeroOne, ExactlyOne), Constraints (Field→RelatedField pairs)
-  DeleteAction values: None, Cascade, Restricted
+  Properties: Name, RelatedTable, Cardinality (ZeroMore default, OneMore, ZeroOne, ExactlyOne),
+    RelatedTableCardinality (ZeroOne default, ExactlyOne for a mandatory foreign key), RelationshipType
+    (Association default, Composition for header-lines), OnDelete (None, Cascade, Restricted,
+    CascadeRestricted), Constraints (Field→RelatedField pairs, named after the field).
+  Foreign-key relations (kind ForeignKey, Index = the related key) are created automatically when the
+  related fields are RecId, the primary index or an alternate key of the related table.
+  DeleteAction values: None, Cascade, Restricted, CascadeRestricted (Relation = the child's relation to the parent)
 
 --- Table Field Group ---
-  Properties: Name, Label, Fields (list of field names)
-  Standard groups: AutoReport, AutoLookup, Overview + custom groups
+  Properties: Name, Label, AutoPopulate, Fields (list of field names)
+  Standard groups: AutoReport, AutoLookup, AutoIdentification (AutoPopulate Yes), AutoSummary, AutoBrowse,
+    Overview + custom groups
 
 --- Table Extension (extending a foreign table) ---
   Named: BaseTable.YourModelExtension
   Contains ONLY the delta: new fields, indexes, relations, field groups you add.
-  Never duplicates base content.
+  Never duplicates base content. Fields for an existing base field group are added through a field
+  group extension (pass the group name and the new fields).
 
 --- EDT (Extended Data Type) ---
   Types: String, Int, Int64, Real, Date, UtcDateTime, Guid, Enum, Container
   Properties: Name, Label, HelpText, Extends (parent EDT), StringSize (for string), NoOfDecimals (for real), EnumType (for enum)
-  Common base EDTs to extend: Name, Description, AmountCur, Qty, TransDate, RefRecId, SysGroup
+  Create a root EDT for a new concept (it keeps StringSize changeable). Derive (Extends) only for a true
+  IS-A, e.g. RefRecId for RecId foreign keys, SysGroup for group codes. Don't extend generic EDTs such as
+  Name and Description (Microsoft Learn, extensible EDTs). A string EDT that is a foreign key sets
+  ReferenceTable (the table reference to the key field is added). An Enum EDT needs EnumType.
 
 --- Enum (Base Enumeration) ---
-  Properties: Name, Label, IsExtensible (Yes/No), UseEnumValue (Yes = assign explicit int values)
-  Values: list of (Name, Label, EnumValue) entries
-  Mark IsExtensible=Yes if other models should add values.
+  Properties: Name, Label, IsExtensible (Yes/No; new enums are extensible), UseEnumValue (only for
+    non-extensible enums)
+  Values: list of (Name, Label, value) entries; each value has its own integer (0..n; omitted = next free).
+  Extensible enums keep their integers too (rows store them); only extension values get integers at sync,
+  so code must never compare extensible enum values with <, > or ranges.
+  Mark IsExtensible=Yes if other models should add values; switching keeps the stored integers.
 
 --- Enum Extension (extending a foreign enum) ---
   Add new values only. Cannot modify existing values.
@@ -1513,6 +1569,126 @@ Instead, specify objects semantically. The tooling will create the correct metad
 
 --- Class ---
   Standard X++ class with Declaration + Methods. No special metadata beyond the source code.
+
+== MENUS AND TILES ==
+
+  - A new module menu (AxMenu) appears in the navigation only through a MenuReference in an extension of
+    MainMenu (AxMenuExtension 'MainMenu.<Suffix>', menuElements [{elementType:'MenuReference', menuName}]).
+    To add to a standard module, extend its menu (AxMenuExtension) instead of creating a new one.
+  - menuElements: elementType MenuItem (default; menuItemName, menuItemType Display|Output|Action),
+    SubMenu (label, nested elements), Tile (tile), MenuReference (menuName), Separator; parent, position
+    end|begin|after and previousSibling place them. Names are unique per menu/submenu; labels of menus and
+    submenus are label ids. Don't relabel standard module menus.
+  - Menu items: output items run a Class (controller with static main) or an SSRSReport (with ReportDesign;
+    the report's only design is set automatically); action items need Object (a class with static main);
+    display items open a Form (default), Class, Query or CueGroup, never Page. New items get
+    ViewUserLicense Universal / MaintainUserLicense Enterprise (see the Security review for licenses).
+  - Tiles: Standard and Count tiles need MenuItemName (a display item; Count counts its list, optionally
+    with Query), Link tiles need URL, KPI tiles need KPI. Labels are label ids.
+
+== FACTBOXES, PARTS AND CUES ==
+
+  - A FactBox is a form part reference on the host form: parts=[{name, menuItemName, dataSource,
+    dataSourceRelation}]. The menu item opens a part form: a form with the FormPartFactboxCard (fields) or
+    FormPartFactboxGrid (list) pattern whose data source is linked to the host's record (set dataSource on
+    the part reference; dataSourceRelation when several relations exist). Never point a part at a list or
+    details form.
+  - AxFormPart (for workspaces and parts lists): properties Form (a part form) and Caption (label).
+  - AxInfoPart: Query, Caption, layoutGroups [{name, caption, dataSource, dataGroup, repeating Yes|No,
+    fields:[{dataField|dataMethod, dataSource, label}]}] and actions [{name, menuItemName, menuItemType}].
+    Groups show labels by default; one-to-many groups need repeating Yes; every field has a data source of
+    the query (on the field or its group). Updates take removeLayoutGroups / removeActions.
+  - AxPartCue: Label, MenuItemName (what the tile counts), CueMax (default 50); ShowSum Yes with
+    Table/DataField sums an amount or quantity (numeric fields only).
+  - AxPartCueGroup: Label and cues (names, or {name, cue}); updates take removeCues.
+
+== DATA ENTITIES, VIEWS AND QUERIES ==
+
+  - AxDataEntityView: dataSources (nested joins), entityFields (mapped {name, dataSource, dataField} or
+    unmapped {name, fieldType Unmapped*, extendedDataType|enumType, computedFieldMethod}), keys
+    [{name, fields}] with properties.PrimaryKey, ranges, relations. PublicEntityName and
+    PublicCollectionName must be unique across all entities (refused otherwise).
+  - With DataManagementEnabled=Yes F&O Studio generates the staging table the way Visual Studio's data
+    entity wizard does when DataManagementStagingTable is empty or names a table that does not exist
+    (default name: entity name without 'Entity' + 'Staging'): DefinitionGroup/ExecutionId (mandatory, not
+    editable), IsSelected, TransferStatus in field group ExtensionList, one field per entity field (Int64
+    references and containers are not staged), StagingIdx (DefinitionGroup, ExecutionId, entity key) as
+    primary index and replacement key, relation DataEntity, SaveDataPerCompany No. Don't create the staging
+    table yourself.
+  - A data-source field mapped by two entity fields is reported (standard entities rarely do it).
+  - Queries/views/entities: join with relations=true only tables that a relation links; otherwise give the
+    link (relations:[{field, relatedField}]). The tool warns when no relation exists.
+  - Views: bound fields {name, dataSource, dataField} or computed fields {name, fieldType Computed*,
+    viewMethod, extendedDataType|enumType}.
+  - Table collections (AxTableCollection tables): only regular tables that save data per company.
+  - Composite entities: never IsPublic or DataManagementEnabled (set them on the member entities).
+  - Map extensions can't add fields or mappings: own AxMap for new fields, AxTableExtension 'mappings' to
+    map a table.
+  - xpp_read_object returns data sources, entity fields, keys, view fields and table collection tables in
+    the shape xpp_update_object takes.
+
+== APPROVAL WORKFLOWS ==
+
+Build order (each step references the previous ones): status enum + table field; document query (root =
+the document table); Document class 'class XDocument extends WorkflowDocument' with getQueryName()
+returning queryStr(XQuery); event handler classes; submit class + action menu items (Submit, Resubmit,
+Cancel on WorkflowCancelManager, Approve/Reject/RequestChange/Delegate on WorkflowWorkItemActionManager);
+AxWorkflowCategory (Module required in practice, e.g. Customer, Vendor); AxWorkflowApproval;
+AxWorkflowTemplate (the workflow type); privileges. The F&O Studio wizard "New Approval Workflow" does all of it.
+Rules the server enforces (create/update is refused otherwise):
+  - Document must extend WorkflowDocument (approvals, tasks, automated tasks, types).
+  - Event handler classes implement the interface the runtime calls:
+    type: StartedEventHandler -> WorkflowStartedEventHandler, CompletedEventHandler ->
+      WorkflowCompletedEventHandler, CanceledEventHandler -> WorkflowCanceledEventHandler
+      (ConfigDataChangeEventHandler -> WorkflowConfigDataChangeEventHandler: warning only);
+    approval/task: StartedEventHandler -> WorkflowElementStartedEventHandler, CanceledEventHandler ->
+      WorkflowElementCanceledEventHandler, WorkItemsCreatedEventHandler -> WorkflowWorkItemsCreatedEventHandler;
+    outcome EventHandler by outcome: Approve/Complete -> WorkflowElementCompletedEventHandler,
+      Reject/Return -> WorkflowElementReturnedEventHandler, RequestChange ->
+      WorkflowElemChangeRequestedEventHandler, Deny -> WorkflowElementDeniedEventHandler;
+    automated task: ExecutionEventHandler (required, with Document) -> WorkflowElementExecutionEventHandler;
+    providers: ProviderClass (required) -> WorkflowParticipantProvider / WorkflowHierarchyProvider /
+      WorkflowDueDateProvider / WorkflowQueueProvider.
+  - Approval outcomes: the four slots keep their type (Approve=Complete, Reject=Return,
+    RequestChange=RequestChange, Deny=Deny); Approve must be enabled; every enabled outcome needs
+    actionMenuItem; Deny is disabled by default.
+      outcomes: [{ name: 'Approve', actionMenuItem: 'XApprove', eventHandler: 'XApprovalEventHandler' },
+                 { name: 'Reject', actionMenuItem: 'XReject' }, { name: 'RequestChange', actionMenuItem: 'XRequestChange' }]
+    Disable an outcome you don't offer: { name: 'RequestChange', enabled: 'No' }.
+  - DocumentPreviewFieldGroup must be a field group of the document query's root table.
+  - Workflow type: supportedElements: ['XApproval'] (saved as ApprovalXApproval, the designer's naming);
+    missing SubmitToWorkflowMenuItem and CancelMenuItem are warnings; lineItemWorkflows[].lineItemWorkflowRelation
+    names the line table (a data source of the document query, e.g. PurchLine); lineItemWorkflows also take
+    enableLineItemWaitSelection (Yes/No) and queryBuilder.
+  - Providers: passing workflowTypes (alias workflowTemplates) sets AvailableForAllWorkflowTemplates=No.
+Microsoft's platform validator reports ClassDoesNotInheritFrom/ClassDoesNotImplementInterface for classes
+that are not compiled yet even when they are correct; the server's own check reads the metadata, so trust
+its errors, and build before judging those platform warnings.
+Event subscriptions: AxEventSubscription cannot hold a publisher/handler binding (refused); subscribe in code
+with a handler class ([DataEventHandler(...)], [SubscribesTo(...)], [PostHandlerFor(...)]/[PreHandlerFor(...)]).
+
+== CUSTOM SERVICES ==
+
+AxService: properties.Class = the service class; operations: ['methodName'] or
+[{ name, method, enableIdempotence: 'Yes'|'No' }]; removeOperations: ['name']. Operations must be PUBLIC
+INSTANCE methods of the class (static or private methods are refused). Updating an operation without
+enableIdempotence keeps the saved value. AxServiceGroup: services: ['ServiceName'], removeServices;
+AutoDeploy defaults to Yes (the group is deployed as an endpoint); an empty group gets a warning. Grant
+access with a privilege entry point of type ServiceOperation, objectName 'Service.operation' (grant
+All,Invoke by default). The F&O Studio wizard "New Custom Service" builds the request/response contracts,
+service class, service, group and privilege.
+AxReference: pass AssemblyName only; Version, PublicKeyToken and AssemblyDisplayName are read from the
+assembly (PackagesLocalDirectory\bin, a package bin folder or the GAC); a missing assembly is refused: copy
+the DLL into <custom metadata folder>\<package>\bin first.
+
+== TOOL RESULTS: VALIDATION AND UNKNOWN KEYS ==
+
+After a save the tool compares what you asked for with what was saved. 'Validation: FAILED' means something
+you requested is missing; fix it with xpp_update_object. Platform validation errors refuse the save
+('Nothing was saved'): fix the input, never retry unchanged. WARNING lines are advisory (obsolete
+references, smaller derived string sizes...); mention them in your summary. Unknown input keys (a
+misspelled or misplaced key, e.g. fields[].mandatry) refuse the save and list the keys allowed there:
+resend with the allowed key (other field properties go in the item's 'properties').
 
 == DISPLAY & EDIT METHODS ==
 
@@ -1810,7 +1986,10 @@ Objects to create:
   Dataset: PrefixReportNameDP (type: Report Data Provider)
   Parameters: auto-mapped from the data contract
   Design: ALWAYS start a new tabular/list report from an Auto Design rather than writing raw RDL
-  from scratch! Create an empty AxReport with xpp_create_object, then call xpp_set_report_design
+  from scratch! Create the temp table, contract and DP classes, BUILD the model (xpp_build: the schema
+  analyzer reads the contract from the compiled model and refuses an unbuilt DP), create an empty AxReport
+  with xpp_create_object (its EmptyDatasetCollection/EmptyDesignCollection warnings are expected until the
+  next step), then call xpp_set_report_design
   with dataSource="PrefixReportNameDP.PrefixReportNameTmp" (binds the dataset and generates all
   AX_* and contract parameters via Microsoft's schema analyzer), fromAutoDesign="AutoDesign",
   designName="Report", and title="@File:Id". Microsoft's report generator builds the Auto Design

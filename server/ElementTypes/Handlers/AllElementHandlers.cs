@@ -99,7 +99,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers
             var catalog = new ExtensionModificationCatalog();
             var deferredRegistry = new DeferredElementTypeRegistry();
             var schemaProvider = new MetadataSchemaProvider(deferredRegistry, catalog);
-            var requestKeyUsage = new RequestKeyUsage(toolDefinitionsAccessor ?? McpToolRegistry.LoadDefinitions);
+            var requestKeyUsage = new RequestKeyUsage(toolDefinitionsAccessor ?? McpToolRegistry.LoadDefinitions, ignoredKeysAreErrors: true);
             var schemaValidator = new SchemaValidator(schemaProvider, requestKeyUsage);
             var graphMapper = new MetadataGraphMapper(schemaProvider);
             var validatorRunner = new PlatformValidatorRunner(new PlatformDiagnosticPolicy(classHierarchy), deferredRegistry);

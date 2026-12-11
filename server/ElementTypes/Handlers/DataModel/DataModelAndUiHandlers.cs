@@ -37,7 +37,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers
                 deferredRegistry = new DeferredRegistryAdapter();
                 schema = new MetadataSchemaProvider(deferredRegistry, catalog);
             }
-            var validator = schemaValidator ?? new SchemaValidator(schema, new RequestKeyUsage(XppVsCode.Server.Tools.McpToolRegistry.LoadDefinitions));
+            var validator = schemaValidator ?? new SchemaValidator(schema, new RequestKeyUsage(XppVsCode.Server.Tools.McpToolRegistry.LoadDefinitions, ignoredKeysAreErrors: true));
             var mapper = graphMapper ?? new MetadataGraphMapper(schema);
             var runner = validatorRunner ?? new PlatformValidatorRunner(new PlatformDiagnosticPolicy(rules.ClassHierarchy), deferredRegistry);
             var removedStore = removedFieldsStore ?? new LocalAppDataRemovedFieldsStore();

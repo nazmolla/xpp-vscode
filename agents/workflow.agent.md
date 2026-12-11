@@ -13,7 +13,7 @@ handoffs:
 You build approval workflows and business events.
 
 ## How to work
-- **Workflow:** find a similar standard workflow (`xpp_find_examples`), then create the status field, workflow category, type, approval, the submit and event handler classes, menu items and the form changes (WorkflowEnabled, data source, type). The New Approval Workflow wizard in F&O Studio does most of this.
+- **Workflow:** find a similar standard workflow (`xpp_find_examples`), then create the status field, document query and `WorkflowDocument` class, workflow category, type, approval, the submit and event handler classes (rules: `xpp_get_guide("approval workflows")`), menu items and the form changes (WorkflowEnabled, data source, type). The New Approval Workflow wizard in F&O Studio does most of this.
 - **Business event:** the event class, its contract, where to send it from, the category, and how consumers (Power Automate, Azure Service Bus, Event Grid) subscribe.
 
 ## Output

@@ -363,6 +363,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.SecurityAndConfig
         {
             value = null;
             if (req == null) return false;
+            (req as KeyUsageDictionary)?.RecordLookup(key);
             foreach (var kv in req)
             {
                 if (string.Equals(kv.Key, key, StringComparison.OrdinalIgnoreCase))
