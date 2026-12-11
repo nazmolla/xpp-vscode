@@ -4001,7 +4001,7 @@
           },
           "platform": {
             "type": "boolean",
-            "description": "Also run Microsoft's metadata validators (slow: seconds per form or data entity extension)."
+            "description": "Also run Microsoft's metadata validators (slow: seconds per form or data entity extension). Slow (seconds per form, report or entity extension): the call stops after maxSeconds and returns continueAfter; call again with it."
           },
           "fix": {
             "type": "boolean"
@@ -4031,6 +4031,14 @@
                 "objectName"
               ]
             }
+          },
+          "continueAfter": {
+            "type": "string",
+            "description": "Resume after this element ('AxType/Name'): the continueAfter value an incomplete check returns. Same other arguments."
+          },
+          "maxSeconds": {
+            "type": "number",
+            "description": "Time budget of this call in seconds (default 90; 45 with platform). The check stops after it and returns continueAfter."
           }
         },
         "required": [

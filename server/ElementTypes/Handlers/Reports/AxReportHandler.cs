@@ -1107,12 +1107,17 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Reports
                     }
                     else if (d is AxReportPrecisionDesign prec)
                     {
-                        if (!string.IsNullOrWhiteSpace(prec.StyleTemplate)
-                            && !provider.ReportLayoutTemplates.Exists(prec.StyleTemplate.Trim()))
+                        // A precision design's StyleTemplate may name a layout, table or list style template
+                        // (standard reports use TableStyleTemplate).
+                        string precStyle = prec.StyleTemplate?.Trim();
+                        if (!string.IsNullOrWhiteSpace(precStyle)
+                            && !provider.ReportLayoutTemplates.Exists(precStyle)
+                            && !provider.ReportTableStyleTemplates.Exists(precStyle)
+                            && !provider.ReportListStyleTemplates.Exists(precStyle))
                         {
                             issues.Add(new ValidationIssue(
                                 dPath + ".StyleTemplate",
-                                "AxReportLayoutTemplate '" + prec.StyleTemplate + "' was not found in ReportLayoutTemplates."));
+                                "Style template '" + prec.StyleTemplate + "' was not found among the report layout, table or list style templates."));
                         }
 
                         if (!string.IsNullOrWhiteSpace(prec.Text))

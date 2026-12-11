@@ -23,6 +23,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
 
         private readonly Func<IMetadataProvider> _providerAccessor;
         private readonly IMetadataGraphMapper _graphMapper;
+        private readonly IReadOutputWriter _readOutput;
         // Report line for the current save (table reference added, or a warning), appended to the result message.
         private readonly System.Threading.AsyncLocal<string> _notes = new System.Threading.AsyncLocal<string>();
 
@@ -31,6 +32,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
             IPlatformValidatorRunner validatorRunner,
+            IReadOutputWriter readOutput = null,
             IElementTemplate<AxEdt> template = null)
             : base(
                 "AxEdt",
@@ -42,6 +44,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
         {
             _providerAccessor = providerAccessor ?? throw new ArgumentNullException(nameof(providerAccessor));
             _graphMapper = graphMapper ?? throw new ArgumentNullException(nameof(graphMapper));
+            _readOutput = readOutput;
         }
 
         public override ReadObjectResult Read(string objectName)
@@ -300,6 +303,33 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             if (result.Properties == null)
                 result.Properties = new Dictionary<string, string>(StringComparer.Ordinal);
             result.Properties["EdtType"] = DataModelReferenceLookup.GetEdtBaseKind(element);
+            if (_readOutput == null) return;
+
+            // Lookups and validation come from the EDT's table references (current form, written by the tools) or from
+            // legacy EDT relations (older EDTs such as CustAccount; read only), on this EDT or a parent in Extends.
+            var references = new List<object>();
+            var legacy = new List<object>();
+            string name = element.Name, source = null;
+            AxEdt edt = element;
+            for (int depth = 0; depth < 12 && edt != null; depth++)
+            {
+                foreach (var r in edt.TableReferences?.Cast<AxEdtTableReference>() ?? Enumerable.Empty<AxEdtTableReference>())
+                    references.Add(Reference(r.Table, r.RelatedField, source));
+                foreach (var r in edt.Relations?.Cast<AxEdtRelation>() ?? Enumerable.Empty<AxEdtRelation>())
+                    legacy.Add(Reference(r.Table, r.RelatedField, source));
+                if (string.IsNullOrEmpty(edt.Extends) || string.Equals(edt.Extends, name, StringComparison.OrdinalIgnoreCase)) break;
+                source = edt.Extends;
+                edt = DataModelReferenceLookup.ReadEdt(provider, edt.Extends);
+            }
+            _readOutput.AddReadArray(result, "tableReferences", references);
+            _readOutput.AddReadArray(result, "legacyEdtRelations", legacy);
+        }
+
+        private static Dictionary<string, object> Reference(string table, string relatedField, string inheritedFrom)
+        {
+            var item = new Dictionary<string, object> { ["Table"] = table, ["RelatedField"] = relatedField };
+            if (inheritedFrom != null) item["inheritedFrom"] = inheritedFrom;
+            return item;
         }
 
         private static string ResolveRequestedEdtKind(ElementWriteInput input, IMetadataProvider provider, out string error)

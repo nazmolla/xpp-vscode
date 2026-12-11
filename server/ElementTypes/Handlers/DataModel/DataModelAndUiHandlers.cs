@@ -95,7 +95,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers
                 new AxTableExtensionHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, catalog, removedStore),
 
                 // 3-4. EDTs (all 10 concrete subtypes) & EdtExtensions
-                new AxEdtHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner),
+                new AxEdtHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, rules.ReadOutput),
                 new AxEdtExtensionHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, catalog),
 
                 // 5-6. Enums & EnumExtensions

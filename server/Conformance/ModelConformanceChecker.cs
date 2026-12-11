@@ -20,7 +20,9 @@ namespace XppVsCode.Server.Conformance
         private const int DefaultMaxFindings = 50;
         private const int MaxFindingsLimit = 500;
         private const int MaxMessageChars = 600;
-        private const int DefaultBudgetSeconds = 600;
+        private const int DefaultBudgetSeconds = 90;
+        // Microsoft's validators take seconds per form, report or entity extension: keep each call well inside client timeouts.
+        private const int DefaultPlatformBudgetSeconds = 45;
 
         private readonly IElementTypeRegistry _registry;
         private readonly IReadOnlyList<IConformanceRule> _rules;
@@ -54,6 +56,8 @@ namespace XppVsCode.Server.Conformance
             public int MaxFindings = DefaultMaxFindings;
             public int MaxObjectsPerType = int.MaxValue;
             public int BudgetSeconds = DefaultBudgetSeconds;
+            /// <summary>Resume after this element ("AxType/Name"), as returned in continueAfter by an incomplete check.</summary>
+            public string ContinueAfter;
             public string Select;
             public bool Debug;
             public bool Platform;
@@ -66,6 +70,8 @@ namespace XppVsCode.Server.Conformance
             public int Objects;
             public readonly Dictionary<string, int> ObjectsByType = new Dictionary<string, int>(StringComparer.Ordinal);
             public bool Complete = true;
+            /// <summary>The last element checked when the time budget ran out ("AxType/Name").</summary>
+            public string StoppedAfter;
             /// <summary>Seconds spent per rule and per object type (debug).</summary>
             public readonly Dictionary<string, double> Seconds = new Dictionary<string, double>(StringComparer.Ordinal);
 
@@ -97,6 +103,7 @@ namespace XppVsCode.Server.Conformance
                 ["customModel"] = _core.IsCustomModel(request.Model),
                 ["objectsChecked"] = scan.Objects,
                 ["complete"] = scan.Complete,
+                ["continueAfter"] = scan.Complete ? null : scan.StoppedAfter,
                 ["summary"] = new Dictionary<string, object>
                 {
                     ["errors"] = errors,
@@ -112,7 +119,7 @@ namespace XppVsCode.Server.Conformance
                 ["nextOffset"] = request.Offset + page.Count < filtered.Count ? (object)(request.Offset + page.Count) : null,
                 ["findings"] = page.Select(Describe).ToList(),
                 ["message"] = scan.Objects + " element(s) of " + request.Model + " checked: " + errors + " error(s), " + warnings + " warning(s), "
-                    + safe + " with a safe automatic fix." + (request.Platform ? "" : " Microsoft's metadata validators were not run (platform: true runs them; the build runs them too).") + (scan.Complete ? "" : " Stopped after " + request.BudgetSeconds + " s: narrow objectTypes to check the rest."),
+                    + safe + " with a safe automatic fix." + (request.Platform ? "" : " Microsoft's metadata validators were not run (platform: true runs them; the build runs them too).") + (scan.Complete ? "" : " Stopped after " + request.BudgetSeconds + " s at " + scan.StoppedAfter + ": call again with the same arguments and continueAfter: '" + scan.StoppedAfter + "' to check the rest (findings are per call)."),
             });
         }
 
@@ -216,7 +223,9 @@ namespace XppVsCode.Server.Conformance
             {
                 var handler = all.FirstOrDefault(h => string.Equals(h.ObjectType, type, StringComparison.OrdinalIgnoreCase));
                 if (handler == null)
-                    return "Unknown object type '" + type + "'. Use one of: " + string.Join(", ", all.Select(h => h.ObjectType)) + ".";
+                    return string.Equals(type, "AxLabelFile", StringComparison.OrdinalIgnoreCase)
+                        ? "AxLabelFile is not checked: label files have no conformance rules (labels are checked by the build). Leave it out of objectTypes."
+                        : "Unknown object type '" + type + "'. Use one of: " + string.Join(", ", all.Select(h => h.ObjectType)) + ".";
                 handlers.Add(handler);
             }
             return null;
@@ -227,18 +236,34 @@ namespace XppVsCode.Server.Conformance
             var result = new ScanResult();
             var provider = _core.MetadataProvider;
             var clock = Stopwatch.StartNew();
+            string resumeType = null, resumeName = null;
+            if (!string.IsNullOrEmpty(request.ContinueAfter))
+            {
+                int slash = request.ContinueAfter.IndexOf('/');
+                resumeType = slash > 0 ? request.ContinueAfter.Substring(0, slash) : request.ContinueAfter;
+                resumeName = slash > 0 ? request.ContinueAfter.Substring(slash + 1) : null;
+            }
+            bool resumed = resumeType == null;
+            string last = null;
             foreach (var handler in handlers)
             {
+                if (!resumed && !string.Equals(handler.ObjectType, resumeType, StringComparison.OrdinalIgnoreCase)) continue;
                 var names = handler.NamesInModel(request.Model)
                     .Where(n => request.ObjectNames == null || request.ObjectNames.Contains(n))
                     .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
                     .Take(request.MaxObjectsPerType)
                     .ToList();
+                if (!resumed)
+                {
+                    names = names.Where(n => resumeName == null || StringComparer.OrdinalIgnoreCase.Compare(n, resumeName) > 0).ToList();
+                    resumed = true;
+                }
                 foreach (string name in names)
                 {
-                    if (clock.Elapsed.TotalSeconds > request.BudgetSeconds)
+                    if (clock.Elapsed.TotalSeconds > request.BudgetSeconds && last != null)
                     {
                         result.Complete = false;
+                        result.StoppedAfter = last;
                         return result;
                     }
                     object element;
@@ -254,6 +279,7 @@ namespace XppVsCode.Server.Conformance
                     result.ObjectsByType[handler.ObjectType] = (result.ObjectsByType.TryGetValue(handler.ObjectType, out int n) ? n : 0) + 1;
                     result.Findings.AddRange(findings);
                     onObject?.Invoke(handler, name, element, findings);
+                    last = handler.ObjectType + "/" + name;
                 }
             }
             return result;
@@ -345,7 +371,9 @@ namespace XppVsCode.Server.Conformance
                 Offset = Math.Max(0, Int(values, "offset", 0)),
                 MaxFindings = Math.Min(MaxFindingsLimit, Math.Max(1, Int(values, "maxFindings", DefaultMaxFindings))),
                 MaxObjectsPerType = Math.Max(1, Int(values, "maxObjectsPerType", int.MaxValue)),
-                BudgetSeconds = Math.Max(10, Int(values, "maxSeconds", DefaultBudgetSeconds)),
+                BudgetSeconds = Math.Max(10, Int(values, "maxSeconds",
+                    string.Equals(Str(values, "platform"), "true", StringComparison.OrdinalIgnoreCase) ? DefaultPlatformBudgetSeconds : DefaultBudgetSeconds)),
+                ContinueAfter = Str(values, "continueAfter")?.Trim(),
             };
             request.ObjectTypes.AddRange(Strings(values, "objectTypes"));
             var names = Strings(values, "objectNames");

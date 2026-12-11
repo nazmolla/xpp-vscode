@@ -624,7 +624,7 @@ namespace XppVsCode.Server.Tools
                 sb.Append("\n\nAfter the fixes:\n");
             }
 
-            var checkBody = new Dictionary<string, object>(filters) { ["offset"] = Arg("offset"), ["maxFindings"] = Arg("maxFindings") ?? 30 };
+            var checkBody = new Dictionary<string, object>(filters) { ["offset"] = Arg("offset"), ["maxFindings"] = Arg("maxFindings") ?? 30, ["maxSeconds"] = Arg("maxSeconds"), ["continueAfter"] = Arg("continueAfter") };
             var result = serializer.Deserialize<Dictionary<string, object>>(_bridge.Call("check_conformance", serializer.Serialize(checkBody)));
             if (!(result.TryGetValue("success", out object ok) && ok is bool success && success))
                 return JsonHelpers.BuildToolResult(idToken, result.TryGetValue("message", out object m2) ? m2 as string : "Check failed.", isError: true);
@@ -1602,6 +1602,9 @@ namespace XppVsCode.Server.Tools
             AppendJsonArray(sb, json, "ranges", "Ranges");
             AppendJsonArray(sb, json, "tables", "Tables");
             AppendJsonArray(sb, json, "fieldModifications", "Field modifications");
+            // EDT references (lookups and validation): table references are written by the tools; legacy relations are read only
+            AppendJsonArray(sb, json, "tableReferences", "Table references: lookup and validation of fields typed with this EDT (write with typedMetadata TableReferences)", inputKey: false);
+            AppendJsonArray(sb, json, "legacyEdtRelations", "Legacy EDT relations (older EDTs; read only: write TableReferences instead)", inputKey: false);
             // Form extension controls
             AppendJsonArray(sb, json, "controls", "Controls");
             AppendJsonArray(sb, json, "controlModifications", "Control Modifications");
@@ -1632,7 +1635,7 @@ namespace XppVsCode.Server.Tools
             return null;
         }
 
-        private static void AppendJsonArray(StringBuilder sb, string json, string key, string label)
+        private static void AppendJsonArray(StringBuilder sb, string json, string key, string label, bool inputKey = true)
         {
             string marker = "\"" + key + "\":[";
 
@@ -1681,7 +1684,7 @@ namespace XppVsCode.Server.Tools
             if (arrEnd < 0 || arrEnd == arrStart + 1) return; // empty array
 
             string arrayJson = json.Substring(arrStart, arrEnd - arrStart + 1);
-            sb.AppendLine("\n=== " + label + " (use in \"" + key + "\" parameter) ===");
+            sb.AppendLine("\n=== " + label + (inputKey ? " (use in \"" + key + "\" parameter)" : "") + " ===");
             sb.AppendLine(arrayJson);
         }
     }

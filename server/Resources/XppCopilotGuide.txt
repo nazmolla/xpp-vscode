@@ -1525,6 +1525,35 @@ Instead, specify objects semantically. The tooling will create the correct metad
   The PrimaryIndex and ClusteredIndex on the table reference an index by name, defined in the table's Indexes.
   To use RecId, leave them empty (the database uses the RecId index by default); never set them to "RecId".
   Otherwise create a unique index (AlternateKey Yes) and name it.
+  Natural key: one unique index on the key field(s) (AlternateKey Yes, AllowDuplicates No), then name it in
+    PrimaryIndex and ReplacementKey (and ClusteredIndex for group/parameter/main tables keyed by a code).
+  Read the table first (xpp_read_object): its Indexes section shows every index with alternateKey and
+  allowDuplicates, and the Properties show which one PrimaryIndex/ClusteredIndex/ReplacementKey use.
+
+--- How foreign keys, lookups and validation fit together ---
+  A field gets its lookup (dropdown) and its existence validation from relations, in this order:
+  1. The field's EDT: an EDT with ReferenceTable + TableReferences (Table, RelatedField = the key field)
+     gives every field typed with it a lookup and validation on that table, with no table relation needed.
+     Read the EDT (xpp_read_object): its "Table references" section shows them, including ones inherited
+     from parent EDTs (inheritedFrom). Older EDTs (e.g. CustAccount) carry the same information as
+     "Legacy EDT relations": read them, but never write them; new references always go in TableReferences.
+  2. The table's Relations: a relation whose constraint uses the field (Field -> RelatedField) gives that
+     field the lookup and validation on this table only. Use it when the EDT has no reference, or for
+     RecId foreign keys (EDT RefRecId; relation to the related table's RecId, ForeignKey kind).
+  So for a new code-based foreign key: type the field with the key's EDT (e.g. CustAccount, CustGroupId),
+  check that EDT (or a parent) references the table, and add a table relation for the field (standard
+  tables relate every foreign key, which also drives joins, delete actions and data entities). For a new
+  concept you own: create the EDT with ReferenceTable on your table, then the key field on your table and
+  its unique index (above).
+  The table reference points at the table whose primary key is this EDT alone (RelatedField = that single
+  key field), as CustAccount -> CustTable.AccountNum or SalesId -> SalesTable.SalesId. Never add a table
+  reference to a table where the EDT is only part of a key, or only a non-key field.
+  RecId foreign keys: an EDT extending RefRecId references the table's RecId (e.g. HcmPositionRecId ->
+  HcmPosition.RecId). The UI then shows the related table's ReplacementKey fields instead of the number,
+  so that table needs a ReplacementKey (a unique index on its natural key); the form control is a
+  ReferenceGroup. Some EDTs go further: HcmWorkerRecId resolves its display value from another table
+  (the worker's person/name) and has its own lookup classes. For those, reuse the standard EDT (read it
+  and its table first) instead of recreating the pattern.
 
 --- Table Relation ---
   Properties: Name, RelatedTable, Cardinality (ZeroMore default, OneMore, ZeroOne, ExactlyOne),
