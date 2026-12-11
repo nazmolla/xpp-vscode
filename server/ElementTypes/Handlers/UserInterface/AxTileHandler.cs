@@ -53,6 +53,14 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
                 }
             }
 
+            // Standard: MenuItemName on 759 of 762 Standard/Count tiles; the one Link tile has a URL.
+            string tileType = candidate.Type.ToString();
+            if ((tileType == "Standard" || tileType == "Count") && string.IsNullOrWhiteSpace(candidate.MenuItemName))
+                issues.Add(new ValidationIssue("MenuItemName", "A " + tileType + " tile needs MenuItemName: the menu item (usually a display item) it opens"
+                    + (tileType == "Count" ? " and whose list it counts" : "") + "."));
+            if (tileType == "Link" && string.IsNullOrWhiteSpace(MenuItemRules.Read(candidate, "URL") ?? MenuItemRules.Read(candidate, "Url")))
+                issues.Add(new ValidationIssue("URL", "A Link tile needs URL: the address it opens."));
+
             // 2. Query validation
             if (!string.IsNullOrWhiteSpace(candidate.Query) && !provider.Queries.Exists(candidate.Query))
             {
@@ -96,6 +104,14 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
             }
 
             return issues;
+        }
+
+        protected override void OnAfterCommit(AxTile committed, IMetadataProvider provider, ElementWriteInput input, bool isCreate, List<string> reportLines)
+        {
+            if (committed.Type.ToString() == "Count" && committed.MenuItemType == MenuItemType.Action)
+                reportLines.Add("WARNING: Count tile " + committed.Name + " opens action menu item " + committed.MenuItemName
+                    + ": a Count tile counts the records of a list, so it normally opens a display menu item (form or query); "
+                    + "no standard Count tile uses an action item without a URL.");
         }
     }
 }

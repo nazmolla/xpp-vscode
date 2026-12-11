@@ -82,7 +82,7 @@ export function tableFormElements({ base, label, keyLabel }: TableFormInput): El
         {
             objectType: 'AxSecurityPrivilege', objectName: `${base}Maintain`, body: {
                 properties: { Label: label },
-                entryPoints: [{ name: base, objectType: 'MenuItemDisplay', objectName: base, grant: 'Read,Update,Create,Delete' }],
+                entryPoints: [{ name: base, objectType: 'MenuItemDisplay', objectName: base, grant: 'Read,Update,Create,Correct,Delete' }],
             },
         },
     ];

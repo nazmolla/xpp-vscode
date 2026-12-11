@@ -5,6 +5,7 @@ using System.Text;
 using Microsoft.Dynamics.AX.Metadata.Core.Collections;
 using Microsoft.Dynamics.AX.Metadata.Core.MetaModel;
 using Microsoft.Dynamics.AX.Metadata.MetaModel;
+using XppVsCode.Server.ElementTypes.Handlers.SecurityAndConfig;
 
 namespace XppVsCode.Server.MetaModel
 {
@@ -168,8 +169,14 @@ namespace XppVsCode.Server.MetaModel
                     else if (!EntryPointTargetExists(type, ep.ObjectName))
                         errors.Add("Entry point '" + ep.Name + "': " + type + " '" + ep.ObjectName + "' not found.");
                 }
-                if (ep.Grant != null && !TryParseGrant(ep.Grant, out _, out string grantError))
-                    errors.Add("Entry point '" + ep.Name + "': " + grantError);
+                if (ep.Grant != null)
+                {
+                    EntryPointType grantType = grantOnly
+                        ? (target as AxSecurityPrivilege).EntryPoints.First(e => string.Equals(e.Name, ep.Name, StringComparison.OrdinalIgnoreCase)).ObjectType
+                        : (TryParseEntryPointType(ep.ObjectType, out EntryPointType parsed) ? parsed : EntryPointType.MenuItemDisplay);
+                    if (!SecurityGrantHelpers.TryParseGrantFor(ep.Grant, SecurityGrantHelpers.TargetOf(grantType), out _, out string grantError))
+                        errors.Add("Entry point '" + ep.Name + "': " + grantError);
+                }
             }
 
             foreach (string name in req.Privileges ?? new List<string>())
@@ -184,7 +191,7 @@ namespace XppVsCode.Server.MetaModel
             {
                 if (MetaService.GetDataEntityView(perm.Name) == null)
                     errors.Add("Data entity '" + perm.Name + "' not found.");
-                if (perm.Grant != null && !TryParseGrant(perm.Grant, out _, out string grantError))
+                if (perm.Grant != null && !SecurityGrantHelpers.TryParseGrantFor(perm.Grant, SecurityGrantHelpers.GrantTarget.DataEntity, out _, out string grantError))
                     errors.Add("Data entity permission '" + perm.Name + "': " + grantError);
                 if (perm.IntegrationMode != null && !Enum.TryParse(perm.IntegrationMode, true, out IntegrationMode _))
                     errors.Add("Data entity permission '" + perm.Name + "': integrationMode must be All, DataServices or DataManagement.");
@@ -215,71 +222,13 @@ namespace XppVsCode.Server.MetaModel
             return Enum.TryParse(v, true, out type) && type != EntryPointType.None;
         }
 
-        /// <summary>Parses "Read", "Delete", "Invoke", "All" or a comma-separated combination such as "Read,Update".</summary>
-        private static bool TryParseGrant(string value, out AccessGrant grant, out string error)
-        {
-            grant = AccessGrant.Empty();
-            error = null;
-            var tokens = (value ?? "").Split(new[] { ',', ';', '|', '+', ' ' }, StringSplitOptions.RemoveEmptyEntries);
-            if (tokens.Length == 0)
-            {
-                error = "grant is empty. Use Read, Update, Create, Correct, Delete, Invoke or All.";
-                return false;
-            }
-            foreach (string token in tokens)
-            {
-                switch (token.ToLowerInvariant())
-                {
-                    case "all": grant = AccessGrant.Merge(grant, AccessGrant.ConstructGrantAll()); break;
-                    case "read": grant.Read = AccessGrantPermission.Allow; break;
-                    case "update": grant.Update = AccessGrantPermission.Allow; break;
-                    case "create": grant.Create = AccessGrantPermission.Allow; break;
-                    case "correct": grant.Correct = AccessGrantPermission.Allow; break;
-                    case "delete": grant.Delete = AccessGrantPermission.Allow; break;
-                    case "invoke": grant.Invoke = AccessGrantPermission.Allow; break;
-                    default:
-                        error = "unknown grant '" + token + "'. Use Read, Update, Create, Correct, Delete, Invoke or All (comma-separated for several).";
-                        return false;
-                }
-            }
-            return true;
-        }
+        // Grants are parsed, defaulted and compared by SecurityGrantHelpers, shared with the element handlers.
+        private static string GrantToString(AccessGrant grant) => SecurityGrantHelpers.GrantToString(grant);
 
-        private static AccessGrant DefaultGrant(EntryPointType type)
-        {
-            var grant = AccessGrant.Empty();
-            if (type == EntryPointType.MenuItemAction || type == EntryPointType.ServiceOperation)
-                grant.Invoke = AccessGrantPermission.Allow;
-            else
-                grant.Read = AccessGrantPermission.Allow;
-            return grant;
-        }
+        private static bool GrantsEqual(string expected, string actual) => SecurityGrantHelpers.GrantsEqual(expected, actual);
 
-        private static string GrantToString(AccessGrant grant)
-        {
-            var parts = new List<string>();
-            void Add(string name, AccessGrantPermission p)
-            {
-                if (p == AccessGrantPermission.Allow) parts.Add(name);
-                else if (p == AccessGrantPermission.Deny) parts.Add("Deny" + name);
-            }
-            Add("Read", grant.Read);
-            Add("Update", grant.Update);
-            Add("Create", grant.Create);
-            Add("Correct", grant.Correct);
-            Add("Delete", grant.Delete);
-            Add("Invoke", grant.Invoke);
-            return parts.Count == 0 ? "None" : string.Join(",", parts);
-        }
-
-        private static bool GrantsEqual(string expected, string actual)
-        {
-            if (!TryParseGrant(expected, out AccessGrant e, out _)) return false;
-            if (!TryParseGrant(actual, out AccessGrant a, out _)) return false;
-            return GrantToString(e) == GrantToString(a);
-        }
-
-        /// <summary>Adds or updates entry points by name; new ones without a grant get Read (Invoke for actions).</summary>
+        /// <summary>Adds or updates entry points by name; new ones without a grant get the standard default
+        /// (SecurityGrantHelpers.DefaultGrantForEntryPoint).</summary>
         private static void ApplyEntryPoints(object secObj, List<EntryPointDto> entryPoints)
         {
             var priv = secObj as AxSecurityPrivilege;
@@ -307,10 +256,10 @@ namespace XppVsCode.Server.MetaModel
                     }
                 }
 
-                if (ep.Grant != null && TryParseGrant(ep.Grant, out AccessGrant grant, out _))
+                if (ep.Grant != null && SecurityGrantHelpers.TryParseGrantString(ep.Grant, out AccessGrant grant, out _))
                     axEp.Grant = grant;
                 else if (existing == null)
-                    axEp.Grant = DefaultGrant(axEp.ObjectType);
+                    axEp.Grant = SecurityGrantHelpers.DefaultGrantForEntryPoint(axEp.ObjectType, priv.Name);
 
                 if (existing == null) priv.EntryPoints.Add(axEp);
             }
@@ -342,7 +291,7 @@ namespace XppVsCode.Server.MetaModel
                     var perm = priv.DataEntityPermissions.FirstOrDefault(p => string.Equals(p.Name, dto.Name, StringComparison.OrdinalIgnoreCase));
                     bool isNew = perm == null;
                     if (isNew) perm = new AxSecurityDataEntityPermission { Name = dto.Name };
-                    if (TryParseGrant(dto.Grant ?? "Read", out AccessGrant grant, out _))
+                    if (SecurityGrantHelpers.TryParseGrantString(dto.Grant ?? "Read", out AccessGrant grant, out _))
                         perm.Grant = grant;
                     if (dto.IntegrationMode != null && Enum.TryParse(dto.IntegrationMode, true, out IntegrationMode mode))
                         perm.IntegrationMode = mode;

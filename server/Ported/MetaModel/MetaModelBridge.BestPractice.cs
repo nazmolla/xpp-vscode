@@ -58,6 +58,25 @@ namespace XppVsCode.Server.MetaModel
                             warnings.Add("No privilege in model " + ModelOf(objectType, objectName) + " grants menu item " + item.Name
                                 + "; users without a privilege cannot open it (add it as an entry point of a privilege, and the privilege to a duty or role; ignore this if that is the next step of your plan).");
                         break;
+                    case AxMenu menu:
+                        if (string.IsNullOrEmpty(menu.Label)) warnings.Add("Menu " + menu.Name + " has no label.");
+                        CheckLiteral(menu, "Menu " + menu.Name, warnings);
+                        CheckMenuElements(menu.Elements, warnings);
+                        break;
+                    case AxMenuExtension menuExt:
+                        CheckMenuElements(menuExt.Elements.Select(e => e.MenuElement), warnings);
+                        CheckLiteralModifications(menuExt.PropertyModifications, "Menu extension " + menuExt.Name, warnings);
+                        if (menuExt.PropertyModifications.Any(m => string.Equals(m.Name, "Label", StringComparison.OrdinalIgnoreCase)))
+                            warnings.Add("Menu extension " + menuExt.Name + " relabels the standard menu " + menuExt.Name.Split('.')[0]
+                                + " for every user (no standard menu extension changes properties); add your items or submenus instead.");
+                        break;
+                    case AxTile tile:
+                        if (string.IsNullOrEmpty(tile.Label)) warnings.Add("Tile " + tile.Name + " has no label.");
+                        CheckLiteral(tile, "Tile " + tile.Name, warnings);
+                        break;
+                    case AxMenuItemExtension itemExt:
+                        CheckLiteralModifications(itemExt.PropertyModifications, "Menu item extension " + itemExt.Name, warnings);
+                        break;
                     case AxSecurityPrivilege privilege:
                         if (string.IsNullOrEmpty(privilege.Label)) warnings.Add("Privilege " + privilege.Name + " has no label.");
                         CheckLiteral(privilege, "Privilege " + privilege.Name, warnings);
@@ -160,6 +179,25 @@ namespace XppVsCode.Server.MetaModel
         {
             foreach (object item in items ?? new object[0])
                 CheckLiteral(item, kind + " " + (item?.GetType().GetProperty("Name")?.GetValue(item) as string), warnings);
+        }
+
+        private static void CheckMenuElements(IEnumerable<AxMenuElement> elements, List<string> warnings)
+        {
+            foreach (var element in elements ?? Enumerable.Empty<AxMenuElement>())
+            {
+                if (!(element is AxMenuElementSubMenu sub)) continue;
+                if (string.IsNullOrEmpty(sub.Label)) warnings.Add("Submenu " + sub.Name + " has no label.");
+                CheckLiteral(sub, "Submenu " + sub.Name, warnings);
+                CheckMenuElements(sub.Elements, warnings);
+            }
+        }
+
+        private static void CheckLiteralModifications(IEnumerable<AxPropertyModification> modifications, string what, List<string> warnings)
+        {
+            foreach (var mod in modifications ?? Enumerable.Empty<AxPropertyModification>())
+                if (mod != null && Array.IndexOf(TextProperties, mod.Name) >= 0 && mod.Name != "DeveloperDocumentation"
+                    && !string.IsNullOrWhiteSpace(mod.Value) && !mod.Value.StartsWith("@", StringComparison.Ordinal))
+                    warnings.Add(what + ": " + mod.Name + " is literal text '" + mod.Value + "'; use a label (@File:Id) so it can be translated.");
         }
 
         private static void CheckControlTexts(AxFormControl control, List<string> warnings)

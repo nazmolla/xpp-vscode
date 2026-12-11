@@ -7,6 +7,7 @@ using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 using Microsoft.Dynamics.AX.Metadata.Core.MetaModel;
 using Microsoft.Dynamics.AX.Metadata.MetaModel;
+using XppVsCode.Server.ElementTypes.Handlers.SecurityAndConfig;
 
 namespace XppVsCode.Server.MetaModel
 {
@@ -73,7 +74,8 @@ namespace XppVsCode.Server.MetaModel
             // Security
             Rule(new[] { "AxSecurityPrivilege" }, MenuItemTypes, "EntryPoints", c => Named(new AxSecurityEntryPointReference
             {
-                ObjectName = c.SourceName, ObjectType = EntryPointTypeOf(c.SourceType), Grant = DefaultGrant(EntryPointTypeOf(c.SourceType)),
+                ObjectName = c.SourceName, ObjectType = EntryPointTypeOf(c.SourceType),
+                Grant = SecurityGrantHelpers.DefaultGrantForEntryPoint(EntryPointTypeOf(c.SourceType), (c.Element as AxSecurityPrivilege)?.Name),
             }, c)),
             Rule(new[] { "AxSecurityPrivilege" }, new[] { "AxService" }, "EntryPoints", c => c.Bridge.ServiceEntryPoints(c)),
             Rule(new[] { "AxSecurityPrivilege" }, new[] { "AxDataEntityView" }, "DataEntityPermissions", c => Granted(new AxSecurityDataEntityPermission(), c)),
@@ -437,8 +439,8 @@ namespace XppVsCode.Server.MetaModel
         private static object Granted(object item, DropContext c)
         {
             object created = Exact(item, c);
-            if (created != null && TryParseGrant("Read", out AccessGrant grant, out _))
-                created.GetType().GetProperty("Grant")?.SetValue(created, grant);
+            if (created != null)
+                created.GetType().GetProperty("Grant")?.SetValue(created, SecurityGrantHelpers.ReadGrant());
             return created;
         }
 
@@ -544,9 +546,10 @@ namespace XppVsCode.Server.MetaModel
                 var entryPoint = new AxSecurityEntryPointReference
                 {
                     ObjectType = EntryPointType.ServiceOperation, ObjectName = c.SourceName, ObjectChildName = operation.Name,
-                    Grant = DefaultGrant(EntryPointType.ServiceOperation),
+                    Grant = SecurityGrantHelpers.DefaultGrantForEntryPoint(EntryPointType.ServiceOperation, (c.Element as AxSecurityPrivilege)?.Name),
                 };
-                entryPoint.Name = UniqueName(c.Items, c.SourceName + "." + operation.Name, entryPoints);
+                // Named Service_operation like the agent tools; standard entry point names never contain '.'.
+                entryPoint.Name = UniqueName(c.Items, c.SourceName + "_" + operation.Name, entryPoints);
                 entryPoints.Add(entryPoint);
             }
             return entryPoints;

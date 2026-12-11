@@ -136,13 +136,13 @@ export function workflowElements(input: WorkflowInput): ElementSpec[] {
         {
             objectType: 'AxSecurityPrivilege', objectName: `${base}Submitter`, body: {
                 properties: { Label: `Submit ${label}` },
-                entryPoints: ['Submit', 'Resubmit', 'Cancel'].map(n => ({ name: `${base}${n}`, objectType: 'MenuItemAction', objectName: `${base}${n}`, grant: 'Invoke' })),
+                entryPoints: ['Submit', 'Resubmit', 'Cancel'].map(n => ({ name: `${base}${n}`, objectType: 'MenuItemAction', objectName: `${base}${n}`, grant: 'Read,Update,Create,Correct,Delete' })),
             },
         },
         {
             objectType: 'AxSecurityPrivilege', objectName: `${base}Approver`, body: {
                 properties: { Label: `Approve ${label}` },
-                entryPoints: ['Approve', 'Reject', 'RequestChange', 'Delegate'].map(n => ({ name: `${base}${n}`, objectType: 'MenuItemAction', objectName: `${base}${n}`, grant: 'Invoke' })),
+                entryPoints: ['Approve', 'Reject', 'RequestChange', 'Delegate'].map(n => ({ name: `${base}${n}`, objectType: 'MenuItemAction', objectName: `${base}${n}`, grant: 'Read,Update,Create,Correct,Delete' })),
             },
         },
     ];
