@@ -85,7 +85,7 @@ namespace XppVsCode.Server.ElementTypes
         private readonly Lazy<Dictionary<string, object>> _tools;
 
         /// <param name="toolDefinitions">Tools.json (the documented keys per tool).</param>
-        /// <param name="ignoredKeysAreErrors">Flip once Tools.json documents every accepted key.</param>
+        /// <param name="ignoredKeysAreErrors">True refuses the request (Tools.json documents every key the handlers read).</param>
         public RequestKeyUsage(Func<string> toolDefinitions, bool ignoredKeysAreErrors = false)
         {
             if (toolDefinitions == null) throw new ArgumentNullException(nameof(toolDefinitions));

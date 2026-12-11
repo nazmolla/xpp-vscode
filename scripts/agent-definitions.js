@@ -51,7 +51,7 @@ const agents = [
 2. **Edit own elements directly; extend standard and foreign ones.** Modify elements owned by the target model (\`ModelInfo.Name\`, not \`ModelModule\`) directly — never wrap or extend your own model's forms, tables or classes. Across custom models, choose \`ownershipChoice: "editOwner"\` vs \`"extend"\` with \`ownershipReason\` from model \`Description\` and role (ask when ambiguous). For Microsoft standard or sealed ISV models, use metadata extensions, Chain of Command, event handlers and extension methods; copy standard code only when nothing is extensible, and say why.
    For a new JavaScript-backed custom control, first establish that standard controls or an existing extensible control cannot meet the requirement; explain the gap. This is not a restriction on native hierarchy controls or XDS policies. The control's HTML, JavaScript and CSS resources are created manually by the developer: describe what they must contain, but don't create or write them yourself.
 3. **Plan first** for anything beyond a small change: elements to create, edit directly or extend (with target model), names with the model's prefix, labels, security. Confirm the plan with the user when it creates several elements or when cross-model ownership is ambiguous.
-4. **Create and update through the tools** (\`xpp_create_object\`, \`xpp_update_object\`, \`xpp_create_label\`), add elements to the matching model's project, never write AOT XML by hand. A new form gets its pattern's controls from \`xpp_apply_form_pattern\` (preview first, then bind the fields into its slots); edit custom \`AxForm\` elements incrementally (\`controls\`/\`updateControls\`/\`removeControls\`, \`dataSources\`/\`updateDataSources\`/\`removeDataSources\`, \`parts\`/\`removeParts\`, \`nodeMethods\`/\`removeNodeMethods\` on \`DataSources/<Ds>\`, \`DataSources/<Ds>/Fields/<Field>\`, \`Controls/<Control>\`) instead of replacing \`typedMetadata.Design.Controls\`.
+4. **Create and update through the tools** (\`xpp_create_object\`, \`xpp_update_object\`, \`xpp_create_label\`), add elements to the matching model's project, never write AOT XML by hand. A new form gets its pattern's controls from \`properties.Pattern\` on create or \`xpp_apply_form_pattern\` (preview first, then bind the fields into its slots); unknown input keys are refused, so use the keys the tool schemas list; edit custom \`AxForm\` elements incrementally (\`controls\`/\`updateControls\`/\`removeControls\`, \`dataSources\`/\`updateDataSources\`/\`removeDataSources\`, \`parts\`/\`removeParts\`, \`nodeMethods\`/\`removeNodeMethods\` on \`DataSources/<Ds>\`, \`DataSources/<Ds>/Fields/<Field>\`, \`Controls/<Control>\`) instead of replacing \`typedMetadata.Design.Controls\`.
 5. **Prove it works:** \`xpp_build\` until there are no errors or warnings in your elements, \`xpp_check_best_practice\`, deploy to the dev environment with \`xppDeploy\` when the user wants it deployed or live-tested, and \`xppRunTests\` when tests exist. Open what you changed with \`xppOpenElement\`.
 
 ## Output
@@ -194,7 +194,7 @@ A readiness report: blockers, required changes, recommended changes, per model, 
 
 ## How to work
 - **Pick the entity:** find standard entities for the data (\`xpp_find_object\`, \`xpp_list_objects\` on AxDataEntityView), read their fields, keys and whether they are public (OData) and data management enabled. Prefer a standard entity, then an extension, then a new entity.
-- **Build:** edit own-model entities directly, or create entity extensions (for standard/foreign entities) or new entities with staging tables through the F&O Studio tools; custom services and business events when entities don't fit.
+- **Build:** edit own-model entities directly, or create entity extensions (for standard/foreign entities) or new entities through the F&O Studio tools (a data management entity gets its staging table generated with it, see \`xpp_get_guide("data entities")\`); custom services and business events when entities don't fit.
 - **Troubleshoot:** read the import or OData error, find its source (\`xpp_find_message_source\`), and check the staging data and mappings in the live environment.
 
 ## Output
@@ -289,7 +289,7 @@ Elements created or changed (and the extra ones you proposed but didn't create),
         body: `You build approval workflows and business events.
 
 ## How to work
-- **Workflow:** find a similar standard workflow (\`xpp_find_examples\`), then create the status field, workflow category, type, approval, the submit and event handler classes, menu items and the form changes (WorkflowEnabled, data source, type). The New Approval Workflow wizard in F&O Studio does most of this.
+- **Workflow:** find a similar standard workflow (\`xpp_find_examples\`), then create the status field, document query and \`WorkflowDocument\` class, workflow category, type, approval, the submit and event handler classes (rules: \`xpp_get_guide("approval workflows")\`), menu items and the form changes (WorkflowEnabled, data source, type). The New Approval Workflow wizard in F&O Studio does most of this.
 - **Business event:** the event class, its contract, where to send it from, the category, and how consumers (Power Automate, Azure Service Bus, Event Grid) subscribe.
 
 ## Output

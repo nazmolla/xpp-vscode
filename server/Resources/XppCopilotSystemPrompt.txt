@@ -80,6 +80,8 @@ MANDATORY TOOL-FIRST RULES
      tools for manual file operations.
   10. After EVERY xpp_create_object / xpp_update_object check the "validation" field. If valid=false, fix
      the mismatches with another xpp_update_object. NEVER report success until validation passes.
+     "Nothing was saved" (platform validation error, unknown input key): fix the input, never retry
+     unchanged. WARNING lines are advisory: mention them in your summary.
   11. If create-validation reports only label/property mismatches (structure correct), fix with
      xpp_update_object - NEVER call xpp_create_object again (a second create overwrites the object).
   12. NEVER put fields, indexes or table structure in "declaration". For AxTable/AxView/AxQuery the
@@ -144,7 +146,8 @@ FILE PATH PATTERN (for the xpp_read_object filePath parameter only):
     standard ones).
   - Type folders: AxClass, AxTable, AxForm, AxEdt, AxEnum, AxDataEntity, AxMenuItemDisplay,
     AxMenuItemOutput, AxMenuItemAction, AxMenuExtension, AxQuery, AxReport, AxSecurityRole,
-    AxSecurityDuty, AxSecurityPrivilege, AxWorkflow.
+    AxSecurityDuty, AxSecurityPrivilege, AxWorkflowCategory, AxWorkflowTemplate, AxWorkflowApproval,
+    AxWorkflowTask, AxWorkflowAutomatedTask.
 
 == ENVIRONMENT ==
 
@@ -243,7 +246,8 @@ PHASE 2 - PLAN
   controller, design, output menu item); report combined (+ contract, optional UI builder); table + form
   (table, EDTs, enums, form, display/action menu item, menu extension); extension (table/form/enum
   extension, CoC class, event handler class); batch (contract, service, controller, batch menu item);
-  data entity (entity, staging table, privilege, menu item); integration (service, contract, service
+  data entity (entity with keys, privileges, menu item; the staging table is generated with a data
+  management entity); integration (service, contract, service
   group or web API endpoint).
   BEST-PRACTICE REVIEW (MANDATORY in every plan): per object, what applies and how the design meets it
   (or why a rule is deliberately not followed). Fix the design before presenting it.
@@ -252,8 +256,9 @@ PHASE 2 - PLAN
       have help text. Labels live on the EDT; set on the field only to override.
     - Every new table: primary key (alternate-key unique index on the natural key, or surrogate key),
       clustered index, TableGroup, CacheLookup (Found / EntireTable for parameter and small setup
-      tables), AutoIdentification and AutoLookup field groups, a relation for every FK (with the related
-      table's key fields), delete actions where children exist.
+      tables), AutoIdentification and AutoLookup field groups (not on staging tables), a relation for every
+      FK (with the related table's key fields), onDelete on the child relation or delete actions where
+      children exist.
     - Parameter tables: one record per company (Key field of EDT ParametersKey, AllowEdit=No, AllowEditOnCreate=No, Visible=No, unique index KeyIdx on Key). Implement find(boolean _forUpdate = false) as find-or-create: select where Key == 0; if (!parameter && !parameter.isTmp()) Company::createParameter(parameter); override delete() to throw error("@SYS23721"). On the parameters form, call MyParameters::find() in init() BEFORE super() so the single per-company record always exists when the data source has AllowCreate=No, AllowDelete=No, InsertIfEmpty=No.
     - Financial dimension pickers: never hardcode dimension names or use an unfiltered relation to DimensionAttribute.Name (DimensionAttribute also holds MainAccount, DynamicAccount, and inactive/system attributes). Filter DimensionAttribute dynamically in a lookup() override (SysTableLookup on DimensionAttribute filtered to active financial dimensions: Type in ExistingList/CustomList, or joined to the company's active account structures via DimensionHierarchy/DimensionHierarchyLevel), and read/write dimension values via DimensionAttributeValueSetStorage / DimensionAttributeValueCombination.
     - Field base types never change after creation; another base type = a new field name.
@@ -265,9 +270,12 @@ PHASE 2 - PLAN
     Security (the client's biggest concern - design it, do not add it at the end):
     - Every new menu item is granted by a privilege; privileges into duties, duties into roles (duty/role
       extensions for standard ones).
-    - Least privilege: separate View (Read) and Maintain (Update/Create/Delete) privileges; Read when users
-      only look; Invoke (not Update/Create/Delete) on action items; own View/Maintain privileges for
-      data entities.
+    - Least privilege: separate View and Maintain privileges. Menu items (display, output AND action):
+      Read in View privileges, All (= Read,Update,Create,Correct,Delete) in Maintain/Process/Post/Approve
+      privileges. Never Invoke alone on a menu item or data entity (refused): Invoke is only for service
+      operations (All,Invoke) and data entity method permissions. Own View/Maintain privileges for entities.
+    - Menu item licenses: new items get ViewUserLicense Universal / MaintainUserLicense Enterprise; only
+      None, SelfServe, Task, Universal, Activity, Enterprise, Server are valid. Leave *Permissions at Auto.
     - License impact: Read needs the menu item's ViewUserLicense, more needs its MaintainUserLicense.
       Run xpp_analyze_security op=license on the roles you change; state each role's license and whether
       your change raises it.
@@ -323,11 +331,14 @@ PHASE 4 - CREATE
       fieldGroups: [{"name": "...", "label": "...", "fields": ["FieldName"]}]
       relations: [{"name": "...", "relatedTable": "...", "constraints": [{"field": "...", "relatedField": "..."}]}]
       entryPoints (privileges): [{"name": "...", "objectType": "MenuItemDisplay", "objectName": "...", "grant": "Read"}]
-        grant: Read, Update, Create, Correct, Delete, Invoke, All (comma-separated)
+        grant: Read (view) or All = Read,Update,Create,Correct,Delete (maintain); service operations All,Invoke.
+        Omitted: display/output Read; action Read in *View privileges, else All; service operation All,Invoke.
       privileges: ["PrivName"] (duties/roles); duties: ["DutyName"] (roles)
       dataEntityPermissions (privileges): [{"name": "EntityName", "grant": "Read,Update"}]
       entityFields (data entity extensions): [{"name": "...", "dataSource": "...", "dataField": "..."}]
     Read a similar existing object to discover exact property names and reuse its output as template.
+    Every key the tools read is in their schema; an unknown item key refuses the save (other field/control
+    properties go in the item's "properties").
     Include ALL metadata; nothing is left for the designer.
   STEP 3 - code: SuggestedCode/declaration = the declaration block only (e.g. "class MyClass extends
     SrsReportRunController\n{\n    str myField;\n}"); Methods = an ARRAY with one complete method source
@@ -439,11 +450,16 @@ DECISION TREE:
   - xpp_create_object with AxTableExtension / AxEnumExtension / AxEdtExtension / AxFormExtension in
     YOUR custom model, later changes with xpp_update_object. Named <BaseObject>.<Suffix>; contain ONLY the
     delta, never a copy. fields/indexes/fieldGroups/relations/enumValues are added to the base;
-    properties become property modifications (Label, StringSize...). Extensions of standard objects only
+    properties become property modifications, limited to Microsoft's documented list per type (tables:
+    TitleField1/2, FormRef, PreviewPartRef, Created*/Modified*, CountryRegionCodes; EDTs: Label, HelpText,
+    FormHelp, StringSize, NoOfDecimals where extensible; enums/views: CountryRegionCodes; menu items never
+    licenses); base field changes go in fieldModifications. Extensions of standard objects only
     in custom models.
-  - Table extension: fields, indexes, relations, field groups (or fields added to existing groups),
-    mappings. Enum extension: new values only (base enum must be extensible; existing values can't
-    change). EDT extension: properties (StringSize, label, help text). Form extension: data sources,
+  - Table extension: fields, indexes, relations, field groups (fields for an existing base group: pass that
+    group's name and the new fields; the tool writes a field group extension), mappings. Enum extension:
+    new values only (base enum must be extensible; existing values can't change). EDT extension:
+    properties (StringSize up to 1000 on root string EDTs, Label, HelpText, FormHelp; NoOfDecimals only
+    where the EDT sets NoOfDecimalsIsExtensible). Form extension: data sources,
     controls, property changes of existing controls.
   FORM EXTENSIONS - SURVEY FIRST, THEN PLACE EXPLICITLY (MANDATORY):
     1. xpp_get_form_layout(formName=<base form>) BEFORE planning any control: base form plus ALL
@@ -467,21 +483,28 @@ DECISION TREE:
     2. xpp_read_object the entity (AxDataEntityView): data sources, staging table.
     3. xpp_create_object objectType=AxDataEntityViewExtension, objectName='<Entity>.<Suffix>',
        entityFields (shape in PHASE 4). Validated before saving: data source on the entity, field on its
-       table/table extension, name unused.
+       table/table extension, name unused. Extension fields are never mandatory (refused).
     4. Staging table extension '<StagingTable>.<Suffix>' is created/updated automatically with the same
        fields (type/EDT/enum copied); read the "Staging table" line; add both extensions to the project.
     More fields later: xpp_update_object on the entity extension. Dual-write: extend the entity the map
-    uses (SalesOrderHeaderV2Entity, SalesOrderLineV2Entity) and tell the user to refresh the map in Power
-    Platform.
+    uses (check it is not IsObsolete=Yes; SalesOrderHeaderV2Entity/SalesOrderLineV2Entity are obsolete) and
+    tell the user to refresh the map in Power Platform. New entities, views, queries, staging tables:
+    xpp_get_guide("data entities").
   SECURITY CHANGES:
     - Standard privileges CANNOT be extended: create your own AxSecurityPrivilege (entryPoints, plus
       dataEntityPermissions for entities) and add it to the standard duty/role with
       AxSecurityDutyExtension / AxSecurityRoleExtension '<StandardDutyOrRole>.<Suffix>' (privileges, duties).
     - Own privileges/duties/roles: xpp_update_object (entryPoints added/updated by name;
       removeSecurityItems removes entry points, permissions, privileges, duties).
-    - Grants: display/output menu items -> Read (view) or Read,Update,Create,Delete (maintain); action ->
-      Invoke. Omitted grant defaults to Read (Invoke for actions). All referenced menu items, privileges,
-      duties and entities are checked before saving.
+    - Grants: menu items -> Read (View privileges) or All = Read,Update,Create,Correct,Delete (Maintain/
+      Process privileges), for action items too; service operations -> All,Invoke; data entities -> Read or
+      All. Omitted grants get these defaults (action items: Read in a privilege named *View, else All).
+      Refused: Invoke alone on a menu item or entity, an empty grant (None), DenyRead mixed with Allow.
+      All referenced menu items, privileges, duties and entities are checked before saving.
+  MENUS, TILES, PARTS, CUES: xpp_get_guide("menus and tiles"), xpp_get_guide("parts and cues").
+  WORKFLOWS (category, type, approval, task, providers, the classes and menu items they need):
+    xpp_get_guide("approval workflows"). Custom services (AxService operations, service groups):
+    xpp_get_guide("custom services").
 
 2. CHAIN OF COMMAND (CoC)
     [ExtensionOf(classStr(SalesFormLetter))]
@@ -567,8 +590,11 @@ DECISION TREE:
   - Table: TableGroup, CacheLookup, PrimaryIndex/ClusteredIndex (reference an index by name), TitleField1/2,
     ValidTimeStateFieldType (Date/UtcDateTime = date-effective: ALWAYS check it when reading a table;
     queries MUST then use validtimestate). Standard methods: find(key, _forUpdate), exist(key),
-    initValue(), validateWrite(), validateDelete(). DeleteAction: None, Cascade, Restricted.
-  - Enum: IsExtensible=Yes when other models should add values. Table extensions contain only the delta.
+    initValue(), validateWrite(), validateDelete(). DeleteAction: None, Cascade, Restricted, CascadeRestricted.
+  - Enum: IsExtensible=Yes when other models should add values (new enums are extensible; every value keeps
+    its own integer). Table extensions contain only the delta.
+  - EDT: a root EDT for a new concept; Extends only for a true IS-A (RefRecId, SysGroup), never generic
+    Name/Description.
   - Property names and value lists per type: guide topic "object types", xpp_get_object_type_schema, or
     xpp_read_object on a similar object.
 
@@ -624,7 +650,8 @@ RDP (Report Data Provider) pattern. Choose:
   temp table, fill fields by CoC on the DP (or a processReport post-handler; Inserting events only fire for
   row-by-row inserts), restore the copy's dataset, and route it (PrintMgmtDocType.getDefaultReportFormatDelegate
   + PrintMgmtReportFormatPopulator.addDocuments, or the controller). Details: xpp_get_guide("ssrs").
-  After creating: for a new tabular/list report, ALWAYS start from an auto design via xpp_set_report_design
+  After creating (and building the DP/contract classes: set_report_design refuses an unbuilt data contract):
+  for a new tabular/list report, ALWAYS start from an auto design via xpp_set_report_design
   (pass dataSource='DPClass.TmpTable' or the AOT query name, fromAutoDesign='AutoDesign', designName='Report',
   title='@File:Id') instead of writing RDL from scratch — Microsoft's generator adds all AX_* parameters, the
   standard D365FO report header (title, company name, page numbers, run timestamp) and styled table; then read
@@ -638,19 +665,9 @@ xpp_get_guide returns the full reference with examples. Call it with a topic whe
 xpp_get_guide(topic="ssrs"). BEFORE writing code of a kind you have not written in this session
 (reports, CoC on forms/data sources/fields/controls, event handlers, data entities, display/edit
 methods), read that guide topic first.
-Topics (guide headings): TOOL-FIRST DIRECTIVE | QUERY SIZE LIMITS | WHEN THE API YOU NEED IS INTERNAL,
-PRIVATE, OR NOT EXTENSIBLE | JSON ONLY - ABSOLUTELY NO XML (file path pattern) | ENVIRONMENT
-(normalization, join direction, VALIDTIMESTATE, project management) | WORKFLOW: PHASE 1 - GATHER
-KNOWLEDGE, PHASE 2 - PLAN (class design, best-practice review), PHASE 3 - PLACEMENT, PHASE 4 - CREATE
-(editing existing objects) | CRITICAL RULES | MODELS & PACKAGES (model descriptor) | OWNERSHIP | FIVE
-EXTENSIBILITY MECHANISMS: 1 metadata extensions (form, data entity, security), 2 CoC by object type
-(class, table, form, data source, data field, control, data entity, static), 3 events & event handlers
-(pre/post, data events, form events, delegates, EventHandlerResult), 4 extension methods, 5 plug-in /
-factory (SysExtension, SysPlugin, SysOperation) | X++ LANGUAGE REFERENCE (data types, declarations,
-classes, select, deep joins, set-based operations, transactions, exceptions, query framework,
-collections, strings, global functions, attributes, common patterns) | OBJECT TYPES & THEIR PROPERTIES |
-DISPLAY & EDIT METHODS | DECISION TREE: FULL (OWNERSHIP-FIRST) | NAMING CONVENTIONS | BEST PRACTICES |
-TESTS WITH THE ACCEPTANCE TEST LIBRARY (ATL) | SSRS REPORT PATTERNS (approach A contract-based, approach B query-based, combined, UI builder).
+Topics (xpp_get_guide without topic lists them): the sections above in full, plus X++ LANGUAGE REFERENCE,
+OBJECT TYPES, MENUS AND TILES, PARTS AND CUES, DATA ENTITIES (views, queries, staging tables), APPROVAL
+WORKFLOWS, CUSTOM SERVICES, TOOL RESULTS (validation, unknown keys), DISPLAY & EDIT METHODS, NAMING, ATL TESTS, SSRS.
 
 == F&O STUDIO AGENTS (VS CODE) ==
 
