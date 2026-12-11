@@ -1408,6 +1408,9 @@ namespace XppVsCode.Server.MetaModel
             // Form extension controls
             SerializeFormControls(sb, "controls", r.Controls);
             SerializeControlModifications(sb, r.ControlModifications);
+            if (r.RawArrays != null)
+                foreach (var raw in r.RawArrays)
+                    sb.Append(",\"" + EscapeJson(raw.Key) + "\":" + raw.Value);
 
             sb.Append("}");
             return sb.ToString();

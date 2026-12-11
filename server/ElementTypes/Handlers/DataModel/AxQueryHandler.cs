@@ -318,6 +318,13 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             return issues;
         }
 
+        protected override void OnAfterCommit(AxQuery committed, IMetadataProvider provider, ElementWriteInput input, bool isCreate, List<string> reportLines)
+        {
+            if (!(committed is AxQuerySimple simple)) return;
+            foreach (string w in QueryMetadataBuilder.UnrelatedJoinWarnings(simple, provider, QueryMetadataBuilder.RequestedDataSourceNames(input.ParsedRequest)))
+                reportLines.Add("WARNING: " + w);
+        }
+
         protected override void EnrichReadResult(AxQuery element, IMetadataProvider provider, ReadObjectResult result)
         {
             if (string.IsNullOrEmpty(result.Declaration) && element?.Methods != null)
@@ -329,7 +336,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
 
             if (element is AxQuerySimple simple)
             {
-                result.DataSources = DataModelReferenceLookup.ExtractQueryDataSources(simple);
+                DataEntityRules.AddReadArray(result, "dataSources", DataEntityRules.QueryDataSourcesForRead(simple));
             }
             else if (element is AxQueryComposite composite && !string.IsNullOrWhiteSpace(composite.Query))
             {

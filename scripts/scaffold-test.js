@@ -92,6 +92,12 @@ setTimeout(() => { console.log('TIMEOUT'); child.kill(); process.exit(1); }, 30 
             collectionName: 'XvsScafGroups', fields: groupFields, keyFields: ['XvsScafGroupId'], perCompany: true })) {
             await create(element, 'data entity');
         }
+        // The server generates the entity's staging table (Visual Studio's wizard does the same); clean it up first.
+        if (created.some(e => e.objectName === 'XvsScafGroupEntity')) {
+            const staging = await bridge('read_object', { objectType: 'AxTable', objectName: 'XvsScafGroupStaging' });
+            check('data entity: staging table generated', staging.success, staging.success ? undefined : staging.message);
+            if (staging.success) created.push({ objectType: 'AxTable', objectName: 'XvsScafGroupStaging' });
+        }
 
         const build = await bridge('build', { modelName: model });
         const ours = (build.diagnostics ?? []).filter(d => /XvsScaf/.test(`${d.objectName} ${d.path}`) && /error|fatal/i.test(d.severity));

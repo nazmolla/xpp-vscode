@@ -269,13 +269,13 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 {
                     errors.Add(new ValidationIssue(
                         "fields",
-                        "Platform Microsoft.Dynamics.AX.Metadata.MetaModel.AxMapExtension does not support adding Fields; define fields on a custom AxMap."));
+                        "A map extension cannot add fields: AxMapExtension (10.0.2790.108) holds no fields or mappings, and no standard map extension exists. For new map fields create your own AxMap; to map a table to an existing map, add the mapping with an AxTableExtension 'mappings' on that table."));
                 }
                 if ((patch.Mappings.Count > 0 || patch.RemoveMappings.Count > 0) && !supportsMappings)
                 {
                     errors.Add(new ValidationIssue(
                         "mappings",
-                        "Platform Microsoft.Dynamics.AX.Metadata.MetaModel.AxMapExtension does not contain a Mappings collection; add table-to-map mappings via AxTableExtension 'mappings' on the target table instead."));
+                        "A map extension cannot add mappings: AxMapExtension (10.0.2790.108) holds no fields or mappings, and no standard map extension exists. Add the table-to-map mapping with an AxTableExtension 'mappings' on the table instead, or create your own AxMap."));
                 }
             }
 

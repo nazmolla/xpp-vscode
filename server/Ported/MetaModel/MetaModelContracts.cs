@@ -354,6 +354,8 @@ namespace XppVsCode.Server.MetaModel
         public List<FormControlDto> Controls { get; set; }
         public List<ControlModificationDto> ControlModifications { get; set; }
         public List<EntityFieldDto> EntityFields { get; set; }
+        // Further sections as JSON arrays (key -> array), in the shape create/update take (e.g. keys, tables, ranges).
+        public List<KeyValuePair<string, string>> RawArrays { get; set; }
     }
 
     public sealed class MethodInfo

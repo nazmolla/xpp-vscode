@@ -2,7 +2,7 @@ import { SourceField } from './report';
 import { ElementSpec } from './xpp';
 
 export interface DataEntityInput {
-    /** Entity name, e.g. ABCVehicleGroupEntity; the staging table gets Staging appended. */
+    /** Entity name, e.g. ABCVehicleGroupEntity; the staging table is ABCVehicleGroupStaging. */
     entity: string;
     /** The table the entity reads and writes. */
     table: string;
@@ -26,36 +26,19 @@ const StagingFieldTypes: Record<string, string> = {
 /** Fields an entity can stage: RecId references (Int64) and containers are not staged. */
 export const entityFieldSupported = (f: SourceField) => !!StagingFieldTypes[f.type];
 
+/** The staging table's name as in standard D365FO: the entity name without "Entity", plus "Staging". */
+export const stagingTableName = (entity: string) => `${entity.replace(/(?<=.)Entity$/, '')}Staging`;
+
 /**
- * A data entity over one table, enabled for OData and data management, with its staging table, as Visual Studio's data
- * entity wizard creates it: entity fields named like the table fields, the natural key as entity key, and a staging table
- * with the data management fields (DefinitionGroup, ExecutionId, IsSelected, TransferStatus) and the same fields.
+ * A data entity over one table, enabled for OData and data management, as Visual Studio's data entity wizard creates it:
+ * entity fields named like the table fields and the natural key as entity key. F&O Studio's server generates the staging
+ * table with the entity (DataManagementStagingTable names a table that does not exist yet): the data management fields
+ * (DefinitionGroup, ExecutionId, IsSelected, TransferStatus), the same fields, StagingIdx and relation DataEntity.
  */
 export function dataEntityElements(input: DataEntityInput): ElementSpec[] {
     const { entity, table, label, publicName, collectionName, fields, keyFields, perCompany } = input;
-    const staging = `${entity}Staging`;
-    const stagingField = (f: SourceField) => ({
-        name: f.name, fieldType: StagingFieldTypes[f.type],
-        ...(f.edt ? { extendedDataType: f.edt } : {}), ...(f.type === 'Enum' && f.enumType && !f.edt ? { enumType: f.enumType } : {}),
-    });
+    const staging = stagingTableName(entity);
     return [
-        {
-            objectType: 'AxTable', objectName: staging, body: {
-                fields: [
-                    { name: 'DefinitionGroup', fieldType: 'String', extendedDataType: 'DMFDefinitionGroupName' },
-                    { name: 'ExecutionId', fieldType: 'String', extendedDataType: 'DMFExecutionId' },
-                    { name: 'IsSelected', fieldType: 'Enum', extendedDataType: 'DMFIsSelected' },
-                    { name: 'TransferStatus', fieldType: 'Enum', enumType: 'DMFTransferStatus' },
-                    ...fields.map(stagingField),
-                ],
-                indexes: [{ name: 'StagingIdx', allowDuplicates: false, alternateKey: true, fields: ['DefinitionGroup', 'ExecutionId', ...keyFields] }],
-                properties: {
-                    Label: label, TableGroup: 'Staging', TableType: 'Regular', SaveDataPerCompany: 'No',
-                    PrimaryIndex: 'StagingIdx', ClusteredIndex: 'StagingIdx', ReplacementKey: 'StagingIdx',
-                    TitleField1: keyFields[0], DeveloperDocumentation: '@DMF:StagingDeveloperDocumentation',
-                },
-            },
-        },
         {
             objectType: 'AxDataEntityView', objectName: entity, body: {
                 typedMetadata: {

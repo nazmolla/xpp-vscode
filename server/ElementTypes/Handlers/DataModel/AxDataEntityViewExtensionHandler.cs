@@ -262,6 +262,38 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             return ValidateExtension(candidate, baseEntity, provider);
         }
 
+        /// <summary>Warnings for this extension's new or changed mapped fields that map a data-source field the entity already maps.</summary>
+        public IReadOnlyList<string> DuplicateMappingWarnings(AxDataEntityViewExtension candidate, AxDataEntityViewExtension previous, IMetadataProvider provider)
+        {
+            if (candidate == null || provider == null || !DataModelReferenceLookup.TrySplitExtensionName(candidate.Name, out string baseName, out _))
+                return Array.Empty<string>();
+            var baseEntity = provider.DataEntityViews.Read(baseName);
+            if (baseEntity == null) return Array.Empty<string>();
+
+            var others = new List<KeyValuePair<AxDataEntityViewMappedField, string>>();
+            foreach (var f in (baseEntity.Fields ?? Enumerable.Empty<AxDataEntityViewField>()).OfType<AxDataEntityViewMappedField>())
+                others.Add(new KeyValuePair<AxDataEntityViewMappedField, string>(f, "entity " + baseEntity.Name));
+            foreach (string extKey in DataModelReferenceLookup.GetExtensionKeys(provider.DataEntityViewExtensions.GetPrimaryKeys(), baseName))
+            {
+                if (string.Equals(extKey, candidate.Name, StringComparison.OrdinalIgnoreCase)) continue;
+                var other = provider.DataEntityViewExtensions.Read(extKey);
+                foreach (var f in (other?.Fields ?? Enumerable.Empty<AxDataEntityViewField>()).OfType<AxDataEntityViewMappedField>())
+                    others.Add(new KeyValuePair<AxDataEntityViewMappedField, string>(f, "extension " + extKey));
+            }
+
+            var newFields = new List<AxDataEntityViewMappedField>();
+            foreach (var f in (candidate.Fields ?? Enumerable.Empty<AxDataEntityViewField>()).OfType<AxDataEntityViewMappedField>())
+            {
+                var before = previous?.Fields?.FirstOrDefault(p => string.Equals(p.Name, f.Name, StringComparison.OrdinalIgnoreCase)) as AxDataEntityViewMappedField;
+                if (before != null && string.Equals(before.DataSource, f.DataSource, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(before.DataField, f.DataField, StringComparison.OrdinalIgnoreCase))
+                    others.Add(new KeyValuePair<AxDataEntityViewMappedField, string>(f, null));
+                else
+                    newFields.Add(f);
+            }
+            return DataEntityRules.DuplicateMappingWarnings(newFields, others);
+        }
+
         public IReadOnlyList<ValidationIssue> ValidateExtension(
             AxDataEntityViewExtension candidate,
             AxDataEntityView baseElement,
@@ -332,6 +364,14 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 }
                 effectiveEntityFields.Add(f.Name);
 
+                if (f.Mandatory == AutoNoYes.Yes)
+                {
+                    issues.Add(new ValidationIssue(
+                        "Fields[" + f.Name + "].Mandatory",
+                        "Field '" + f.Name + "' is added by an extension and can't be Mandatory: imports and OData clients that already use entity '"
+                        + baseElement.Name + "' don't send it and would start to fail (0 of 1,099 fields in standard entity extensions are mandatory). "
+                        + "Leave 'mandatory' unset (or false) and give the field a default in code if it needs a value."));
+                }
                 if (f is AxDataEntityViewMappedField mapped)
                 {
                     if (string.IsNullOrWhiteSpace(mapped.DataSource) || !dsTables.TryGetValue(mapped.DataSource, out string dsTable))
@@ -476,17 +516,16 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
         protected override void EnrichReadResult(AxDataEntityViewExtension element, IMetadataProvider provider, ReadObjectResult result)
         {
             result.Properties = DataModelReferenceLookup.ExtractPropertyModifications(element.PropertyModifications);
-            result.EntityFields = (element.Fields ?? Enumerable.Empty<AxDataEntityViewField>())
-                .Where(f => f != null)
-                .Select(f => new EntityFieldDto
+            DataEntityRules.AddReadArray(result, "entityFields", DataEntityRules.EntityFieldsForRead(element.Fields));
+            DataEntityRules.AddReadArray(result, "dataSources", (element.DataSources ?? Enumerable.Empty<AxQueryExtensionEmbeddedDataSource>())
+                .Where(d => d?.DataSource != null).Select(d => DataEntityRules.DataSourceForRead(d.DataSource, d.Parent)).ToList());
+            DataEntityRules.AddReadArray(result, "relations", DataEntityRules.EntityRelationsForRead(element.Relations));
+            DataEntityRules.AddReadArray(result, "fieldModifications", (element.FieldModifications ?? Enumerable.Empty<AxExtensionModification>())
+                .Where(m => m != null).Select(m => new Dictionary<string, object>
                 {
-                    Name = f.Name,
-                    DataSource = (f as AxDataEntityViewMappedField)?.DataSource,
-                    DataField = (f as AxDataEntityViewMappedField)?.DataField,
-                    Label = f.Label,
-                    Mandatory = f.Mandatory == AutoNoYes.Yes ? true : f.Mandatory == AutoNoYes.No ? (bool?)false : null
-                })
-                .ToList();
+                    ["name"] = m.Name,
+                    ["properties"] = DataModelReferenceLookup.ExtractPropertyModifications(m.PropertyModifications),
+                }).ToList());
         }
 
         private MetaModelResult ExecuteAtomicWrite(ElementWriteInput input, bool isCreate)
@@ -556,6 +595,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             var extIssues = _ruleSet.ValidateExtension(candidate, provider);
             if (extIssues.Count > 0)
                 return new MetaModelResult { Success = false, Message = string.Join("; ", extIssues.Select(i => i.Format())) + " Nothing was saved." };
+            foreach (string w in _ruleSet.DuplicateMappingWarnings(candidate, existing, provider))
+                reportLines.Add("WARNING: " + w);
 
             // Prepare companion staging AxTableExtension in memory BEFORE running platform validators!
             bool skipStaging = PatchJsonReader.ReadOptionalBool(input.ParsedRequest, "skipStagingTable", "$", null) ?? false;
