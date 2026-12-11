@@ -175,8 +175,8 @@ namespace XppVsCode.Server.MetaModel
                 advisory.Add("Platform validators could not run: " + Cause(ex));
                 return;
             }
-            AddBounded(blocking, result.NewErrors.Select(d => PlatformDiagnosticPolicy.Describe(d, blocking: true)));
-            AddBounded(advisory, result.NewWarnings.Select(d => PlatformDiagnosticPolicy.Describe(d, blocking: false)));
+            AddBounded(blocking, result.NewErrors.Select(d => ValidatorRunner.DescribeDiagnostic(d, blocking: true)));
+            AddBounded(advisory, result.NewWarnings.Select(d => ValidatorRunner.DescribeDiagnostic(d, blocking: false)));
         }
 
         private static void AddBounded(List<string> target, IEnumerable<string> items)

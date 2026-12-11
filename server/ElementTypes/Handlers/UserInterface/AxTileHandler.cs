@@ -58,7 +58,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
             if ((tileType == "Standard" || tileType == "Count") && string.IsNullOrWhiteSpace(candidate.MenuItemName))
                 issues.Add(new ValidationIssue("MenuItemName", "A " + tileType + " tile needs MenuItemName: the menu item (usually a display item) it opens"
                     + (tileType == "Count" ? " and whose list it counts" : "") + "."));
-            if (tileType == "Link" && string.IsNullOrWhiteSpace(MenuItemRules.Read(candidate, "URL") ?? MenuItemRules.Read(candidate, "Url")))
+            if (tileType == "Link" && string.IsNullOrWhiteSpace(ReadProperty(candidate, "URL") ?? ReadProperty(candidate, "Url")))
                 issues.Add(new ValidationIssue("URL", "A Link tile needs URL: the address it opens."));
 
             // 2. Query validation
@@ -105,6 +105,10 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
 
             return issues;
         }
+
+        // Read by name (the property is URL or Url depending on the platform).
+        private static string ReadProperty(object item, string property) =>
+            item?.GetType().GetProperty(property)?.GetValue(item)?.ToString();
 
         protected override void OnAfterCommit(AxTile committed, IMetadataProvider provider, ElementWriteInput input, bool isCreate, List<string> reportLines)
         {

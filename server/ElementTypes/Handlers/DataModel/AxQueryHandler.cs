@@ -156,6 +156,9 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
     public sealed class AxQueryHandler : ElementHandler<AxQuery>
     {
         private readonly Func<IMetadataProvider> _providerAccessor;
+        private readonly IReadOutputWriter _readOutput;
+        private readonly IDataModelReadShapes _readShapes;
+        private readonly IQueryJoinRules _joins;
         private readonly System.Threading.AsyncLocal<ElementWriteInput> _activeInput =
             new System.Threading.AsyncLocal<ElementWriteInput>();
 
@@ -164,6 +167,9 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
             IPlatformValidatorRunner validatorRunner,
+            IReadOutputWriter readOutput,
+            IDataModelReadShapes readShapes,
+            IQueryJoinRules joins,
             QueryIncrementalPatcher patcher = null,
             IElementTemplate<AxQuery> template = null)
             : base(
@@ -176,6 +182,9 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 patcher: patcher ?? new QueryIncrementalPatcher())
         {
             _providerAccessor = providerAccessor ?? throw new ArgumentNullException(nameof(providerAccessor));
+            _readOutput = readOutput ?? throw new ArgumentNullException(nameof(readOutput));
+            _readShapes = readShapes ?? throw new ArgumentNullException(nameof(readShapes));
+            _joins = joins ?? throw new ArgumentNullException(nameof(joins));
         }
 
         public override MetaModelResult Create(ElementWriteInput input)
@@ -321,7 +330,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
         protected override void OnAfterCommit(AxQuery committed, IMetadataProvider provider, ElementWriteInput input, bool isCreate, List<string> reportLines)
         {
             if (!(committed is AxQuerySimple simple)) return;
-            foreach (string w in QueryMetadataBuilder.UnrelatedJoinWarnings(simple, provider, QueryMetadataBuilder.RequestedDataSourceNames(input.ParsedRequest)))
+            foreach (string w in _joins.UnrelatedJoinWarnings(simple, provider, QueryMetadataBuilder.RequestedDataSourceNames(input.ParsedRequest)))
                 reportLines.Add("WARNING: " + w);
         }
 
@@ -336,7 +345,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
 
             if (element is AxQuerySimple simple)
             {
-                DataEntityRules.AddReadArray(result, "dataSources", DataEntityRules.QueryDataSourcesForRead(simple));
+                _readOutput.AddReadArray(result, "dataSources", _readShapes.QueryDataSourcesForRead(simple));
             }
             else if (element is AxQueryComposite composite && !string.IsNullOrWhiteSpace(composite.Query))
             {

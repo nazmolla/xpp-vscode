@@ -27,12 +27,15 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
 
         private readonly Func<IMetadataProvider> _providerAccessor;
         private readonly Func<TAx, KeyedObjectCollection<AxWorkflowOutcome>> _outcomesSelector;
+        private readonly IWorkflowOutcomeRules _outcomeRules;
 
         public WorkflowTaskPatcher(
             Func<IMetadataProvider> providerAccessor,
-            Func<TAx, KeyedObjectCollection<AxWorkflowOutcome>> outcomesSelector)
+            Func<TAx, KeyedObjectCollection<AxWorkflowOutcome>> outcomesSelector,
+            IWorkflowOutcomeRules outcomeRules)
             : base(CreateKeys, UpdateKeys)
         {
+            _outcomeRules = outcomeRules ?? throw new ArgumentNullException(nameof(outcomeRules));
             _providerAccessor = providerAccessor ?? throw new ArgumentNullException(nameof(providerAccessor));
             _outcomesSelector = outcomesSelector ?? throw new ArgumentNullException(nameof(outcomesSelector));
         }
@@ -114,7 +117,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
                             StateMachineTargetState = SecurityGrantHelpers.ReadDictString(dict, "stateMachineTargetState"),
                         };
 
-                        WorkflowReferenceHelpers.ValidateOutcome(provider, outcome, path, errors);
+                        _outcomeRules.ValidateOutcome(provider, outcome, path, errors);
                         patch.Outcomes.Add(outcome);
                     }
                 }
@@ -164,8 +167,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
     /// </summary>
     public sealed class WorkflowTaskPatcher : WorkflowTaskPatcher<AxWorkflowTask>
     {
-        public WorkflowTaskPatcher(Func<IMetadataProvider> providerAccessor)
-            : base(providerAccessor, t => t.WorkflowOutcomes)
+        public WorkflowTaskPatcher(Func<IMetadataProvider> providerAccessor, IWorkflowOutcomeRules outcomeRules)
+            : base(providerAccessor, t => t.WorkflowOutcomes, outcomeRules)
         {
         }
     }
@@ -177,11 +180,18 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
     /// </summary>
     public sealed class AxWorkflowTaskHandler : ElementHandler<AxWorkflowTask>
     {
+        private readonly IWorkflowClassRules _classRules;
+        private readonly IWorkflowDocumentRules _documentRules;
+        private readonly IWorkflowOutcomeRules _outcomeRules;
+
         public AxWorkflowTaskHandler(
             Func<IMetadataProvider> providerAccessor,
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
-            IPlatformValidatorRunner validatorRunner)
+            IPlatformValidatorRunner validatorRunner,
+            IWorkflowClassRules classRules,
+            IWorkflowDocumentRules documentRules,
+            IWorkflowOutcomeRules outcomeRules)
             : base(
                 "AxWorkflowTask",
                 providerAccessor,
@@ -189,8 +199,11 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
                 schemaValidator,
                 graphMapper,
                 validatorRunner,
-                new WorkflowTaskPatcher(providerAccessor))
+                new WorkflowTaskPatcher(providerAccessor, outcomeRules))
         {
+            _classRules = classRules ?? throw new ArgumentNullException(nameof(classRules));
+            _documentRules = documentRules ?? throw new ArgumentNullException(nameof(documentRules));
+            _outcomeRules = outcomeRules ?? throw new ArgumentNullException(nameof(outcomeRules));
         }
 
         protected override IReadOnlyList<ValidationIssue> ValidateReferences(
@@ -200,16 +213,16 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
         {
             var issues = new List<ValidationIssue>();
 
-            WorkflowReferenceHelpers.ValidateDocumentClass(provider, candidate.Document, "Document", issues);
+            _classRules.ValidateDocumentClass(provider, candidate.Document, "Document", issues);
             WorkflowReferenceHelpers.ValidateOptionalDisplayMenuItem(provider, candidate.DocumentMenuItem, "DocumentMenuItem", issues);
             WorkflowReferenceHelpers.ValidateOptionalActionMenuItem(provider, candidate.DelegateMenuItem, "DelegateMenuItem", issues);
             WorkflowReferenceHelpers.ValidateOptionalActionMenuItem(provider, candidate.ResubmitMenuItem, "ResubmitMenuItem", issues);
             WorkflowReferenceHelpers.ValidateOptionalConfigKey(provider, candidate.ConfigurationKey, "ConfigurationKey", issues);
-            WorkflowReferenceHelpers.ValidatePreviewFieldGroup(provider, candidate.Document, candidate.DocumentPreviewFieldGroup, "DocumentPreviewFieldGroup", issues);
+            _documentRules.ValidatePreviewFieldGroup(provider, candidate.Document, candidate.DocumentPreviewFieldGroup, "DocumentPreviewFieldGroup", issues);
 
-            WorkflowReferenceHelpers.ValidateClassImplements(provider, candidate.StartedEventHandler, "WorkflowElementStartedEventHandler", "StartedEventHandler", issues);
-            WorkflowReferenceHelpers.ValidateClassImplements(provider, candidate.CanceledEventHandler, "WorkflowElementCanceledEventHandler", "CanceledEventHandler", issues);
-            WorkflowReferenceHelpers.ValidateClassImplements(provider, candidate.WorkItemsCreatedEventHandler, "WorkflowWorkItemsCreatedEventHandler", "WorkItemsCreatedEventHandler", issues);
+            _classRules.ValidateClassImplements(provider, candidate.StartedEventHandler, "WorkflowElementStartedEventHandler", "StartedEventHandler", issues);
+            _classRules.ValidateClassImplements(provider, candidate.CanceledEventHandler, "WorkflowElementCanceledEventHandler", "CanceledEventHandler", issues);
+            _classRules.ValidateClassImplements(provider, candidate.WorkItemsCreatedEventHandler, "WorkflowWorkItemsCreatedEventHandler", "WorkItemsCreatedEventHandler", issues);
 
             if (candidate.WorkflowOutcomes != null)
             {
@@ -220,8 +233,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
                     string p = "WorkflowOutcomes[" + i + "]";
                     if (o != null && !string.IsNullOrWhiteSpace(o.Name) && !seen.Add(o.Name))
                         issues.Add(new ValidationIssue(p + ".Name", "Duplicate outcome '" + o.Name + "' on AxWorkflowTask."));
-                    WorkflowReferenceHelpers.ValidateOutcome(provider, o, p, issues);
-                    WorkflowReferenceHelpers.ValidateEnabledOutcomeHasMenuItem(o, p, issues);
+                    _outcomeRules.ValidateOutcome(provider, o, p, issues);
+                    _outcomeRules.ValidateEnabledOutcomeHasMenuItem(o, p, issues);
                 }
             }
 

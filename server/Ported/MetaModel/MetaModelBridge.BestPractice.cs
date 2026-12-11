@@ -248,7 +248,7 @@ namespace XppVsCode.Server.MetaModel
                 .ToDictionary(g => g.Key, g => g.First().Table, StringComparer.OrdinalIgnoreCase);
             foreach (var ds in form.DataSources.Where(d => !string.IsNullOrEmpty(d.JoinSource) && d.DataSourceLinks.Count == 0))
                 if (tables.TryGetValue(ds.JoinSource, out string parentTable)
-                    && !UiForms.TablesRelated(MetadataProvider, ds.Table, parentTable))
+                    && !_queryJoins.TablesRelated(MetadataProvider, ds.Table, parentTable))
                     warnings.Add("Data source " + ds.Name + " (" + ds.Table + ") joins " + ds.JoinSource + " (" + parentTable + "), but neither table has a relation to the other: "
                         + "the join cannot be built at run time. Join through a table with a relation, or add the relation to your table.");
 

@@ -17,10 +17,20 @@ namespace XppVsCode.Server.ElementTypes
     public sealed class SchemaValidator : ISchemaValidator
     {
         private readonly IMetadataSchemaProvider _schemaProvider;
+        private readonly IRequestKeyUsage _keyUsage;
 
-        public SchemaValidator(IMetadataSchemaProvider schemaProvider)
+        public SchemaValidator(IMetadataSchemaProvider schemaProvider, IRequestKeyUsage keyUsage)
         {
             _schemaProvider = schemaProvider ?? throw new ArgumentNullException(nameof(schemaProvider));
+            _keyUsage = keyUsage ?? throw new ArgumentNullException(nameof(keyUsage));
+        }
+
+        public bool IgnoredKeysAreErrors => _keyUsage.IgnoredKeysAreErrors;
+
+        public string IgnoredKeysReport(IReadOnlyDictionary<string, object> request, bool isCreate)
+        {
+            string report = _keyUsage.Report(_keyUsage.FindIgnored(request, isCreate));
+            return report.Length == 0 ? null : report;
         }
 
         public SchemaValidationResult ValidateRequest(string objectType, string rawJson, bool isCreate)

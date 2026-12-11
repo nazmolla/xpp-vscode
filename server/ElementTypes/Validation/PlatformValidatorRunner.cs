@@ -55,6 +55,7 @@ namespace XppVsCode.Server.ElementTypes
         }
 
         private readonly IElementTypeRegistry _registry;
+        private readonly IPlatformDiagnosticPolicy _diagnosticPolicy;
         private readonly IReadOnlyList<ValidatorDescriptor> _allValidators;
         private readonly ConcurrentDictionary<Type, IReadOnlyList<ValidatorDescriptor>> _validatorsByElementType =
             new ConcurrentDictionary<Type, IReadOnlyList<ValidatorDescriptor>>();
@@ -62,11 +63,14 @@ namespace XppVsCode.Server.ElementTypes
         private readonly object _formExtCacheLock = new object();
         private volatile object _cachedTableExtendedByList;
 
-        public PlatformValidatorRunner(IElementTypeRegistry registry = null)
+        public PlatformValidatorRunner(IPlatformDiagnosticPolicy diagnosticPolicy, IElementTypeRegistry registry = null)
         {
+            _diagnosticPolicy = diagnosticPolicy ?? throw new ArgumentNullException(nameof(diagnosticPolicy));
             _registry = registry ?? new ElementTypeRegistry();
             _allValidators = DiscoverValidators();
         }
+
+        public string DescribeDiagnostic(DiagnosticItem diagnostic, bool blocking) => _diagnosticPolicy.Describe(diagnostic, blocking);
 
         public void InvalidateCache()
         {
@@ -114,7 +118,7 @@ namespace XppVsCode.Server.ElementTypes
                 foreach (var entry in baselineDiagnostics)
                 {
                     var diag = entry.Value;
-                    if (PlatformDiagnosticPolicy.IsBlocking(entry.Key, diag, existingOrNull, provider))
+                    if (_diagnosticPolicy.IsBlocking(entry.Key, diag, existingOrNull, provider))
                     {
                         baselineErrors.Add(diag);
                         baselineErrorKeys.Add(DiagnosticSignature(diag));
@@ -150,7 +154,7 @@ namespace XppVsCode.Server.ElementTypes
             foreach (var entry in candidateDiagnostics)
             {
                 var diag = entry.Value;
-                if (PlatformDiagnosticPolicy.IsBlocking(entry.Key, diag, candidate, overlayProvider))
+                if (_diagnosticPolicy.IsBlocking(entry.Key, diag, candidate, overlayProvider))
                 {
                     if (!baselineErrorKeys.Contains(DiagnosticSignature(diag)))
                         newErrors.Add(diag);

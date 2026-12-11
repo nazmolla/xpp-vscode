@@ -11,6 +11,8 @@ using Microsoft.Dynamics.AX.Metadata.Core.MetaModel;
 using Microsoft.Dynamics.AX.Metadata.Providers;
 using Microsoft.Dynamics.AX.Metadata.Service;
 using XppVsCode.Server.ElementTypes;
+using XppVsCode.Server.ElementTypes.Handlers.DataModel;
+using XppVsCode.Server.ElementTypes.Handlers.SecurityAndConfig;
 using XppVsCode.Server.Host;
 using XppVsCode.Server.Ownership;
 
@@ -21,19 +23,26 @@ namespace XppVsCode.Server.MetaModel
     /// All metadata operations use strongly-typed APIs — no raw XML manipulation.
     /// Calls are serialized by <see cref="MetaModelBridgeServer"/>.
     /// </summary>
-    public sealed partial class MetaModelBridge : IObjectStore, IMetadataDiscovery, IElementDesigner, IProjectService
+    public sealed partial class MetaModelBridge : IObjectStore, IMetadataDiscovery, IElementDesigner, IProjectService, IFormPatternApplier
     {
         private readonly MetadataHost _host;
         private readonly LabelStore _labels;
+        private readonly ISecurityGrantPolicy _grants;
+        private readonly IQueryJoinRules _queryJoins;
+        private readonly XppVsCode.Server.ElementTypes.Handlers.UserInterface.IFormFieldRules _formFields;
         private string _projectFile;
         private readonly string _projectStateFile;
         private readonly string[] _workspaceFolders;
         private DateTime _lastProjectStateWrite;
 
-        internal MetaModelBridge(MetadataHost host, LabelStore labels, string projectFile, string projectStateFile = null, string[] workspaceFolders = null)
+        internal MetaModelBridge(MetadataHost host, LabelStore labels, ISecurityGrantPolicy grants, IQueryJoinRules queryJoins,
+            XppVsCode.Server.ElementTypes.Handlers.UserInterface.IFormFieldRules formFields, string projectFile, string projectStateFile = null, string[] workspaceFolders = null)
         {
             _host = host;
             _labels = labels;
+            _grants = grants ?? throw new ArgumentNullException(nameof(grants));
+            _queryJoins = queryJoins ?? throw new ArgumentNullException(nameof(queryJoins));
+            _formFields = formFields ?? throw new ArgumentNullException(nameof(formFields));
             _projectFile = projectFile;
             _projectStateFile = projectStateFile;
             _workspaceFolders = workspaceFolders ?? new string[0];

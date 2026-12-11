@@ -16,8 +16,27 @@ namespace XppVsCode.Server.ElementTypes
     /// compiles them without complaint (metadata audit 2026-12-11, section 2). An agent has no such design-time state:
     /// an element saved without its provider class or with a class that lacks <c>main</c> never works.
     /// </summary>
-    public static class PlatformDiagnosticPolicy
+    public interface IPlatformDiagnosticPolicy
     {
+        /// <summary>True when an error, or a warning that means the element is broken.</summary>
+        bool IsBlocking(string validatorName, DiagnosticItem diagnostic, object element, IMetadataProvider provider);
+
+        /// <summary>Short reason appended to a blocking warning, or null.</summary>
+        string BlockingReason(DiagnosticItem diagnostic);
+
+        /// <summary>"[Moniker] path: message" (first line, bounded), plus why a warning blocks when <paramref name="blocking"/> is set.</summary>
+        string Describe(DiagnosticItem d, bool blocking);
+    }
+
+    public sealed class PlatformDiagnosticPolicy : IPlatformDiagnosticPolicy
+    {
+        private readonly IClassHierarchy _classes;
+
+        public PlatformDiagnosticPolicy(IClassHierarchy classes)
+        {
+            _classes = classes ?? throw new ArgumentNullException(nameof(classes));
+        }
+
         /// <summary>Warning monikers that block, with the reason given to the agent.</summary>
         private static readonly Dictionary<string, string> BlockingMonikers = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -45,11 +64,8 @@ namespace XppVsCode.Server.ElementTypes
             "AxFormValidator", "AxFormExtensionValidator", "AxTableCollectionValidator"
         };
 
-        /// <summary>The warning monikers that block (for documentation and tests).</summary>
-        public static IReadOnlyCollection<string> BlockingWarningMonikers => BlockingMonikers.Keys.ToList();
-
         /// <summary>True when an error, or a warning that means the element is broken.</summary>
-        public static bool IsBlocking(string validatorName, DiagnosticItem diagnostic, object element, IMetadataProvider provider)
+        public bool IsBlocking(string validatorName, DiagnosticItem diagnostic, object element, IMetadataProvider provider)
         {
             // A validator that crashed (e.g. a report validator that needs a business logic DLL from a build) says nothing
             // about the element.
@@ -67,7 +83,7 @@ namespace XppVsCode.Server.ElementTypes
         }
 
         /// <summary>Short reason appended to a blocking warning, or null.</summary>
-        public static string BlockingReason(DiagnosticItem diagnostic)
+        public string BlockingReason(DiagnosticItem diagnostic)
         {
             if (diagnostic == null || !PlatformValidationResult.IsWarningSeverity(diagnostic)) return null;
             string moniker = diagnostic.Moniker ?? "";
@@ -76,7 +92,7 @@ namespace XppVsCode.Server.ElementTypes
         }
 
         /// <summary>"[Moniker] path: message" (first line, bounded), plus why a warning blocks when <paramref name="blocking"/> is set.</summary>
-        public static string Describe(DiagnosticItem d, bool blocking)
+        public string Describe(DiagnosticItem d, bool blocking)
         {
             string message = (d.Message ?? "").Split(new[] { '\r', '\n' }, 2)[0].Trim();
             if (message.Length > 300) message = message.Substring(0, 300) + "...";
@@ -92,26 +108,23 @@ namespace XppVsCode.Server.ElementTypes
         /// Standard: of 4,498 class action items 4,357 have main on the class, 63 are custom API or Copilot action classes,
         /// 11 have neither.
         /// </summary>
-        private static bool IsFrameworkRunClass(string className, IMetadataProvider provider)
+        private bool IsFrameworkRunClass(string className, IMetadataProvider provider)
         {
             if (string.IsNullOrEmpty(className) || provider?.Classes == null) return false;
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            string current = className;
-            while (!string.IsNullOrEmpty(current) && seen.Add(current))
+            var chain = _classes.MetadataChain(provider, className, out bool complete);
+            foreach (AxClass cls in chain)
             {
-                if (string.Equals(current, "SysCopilotChatAction", StringComparison.OrdinalIgnoreCase)) return true;
-                AxClass cls;
-                try { cls = provider.Classes.Read(current); } catch { cls = null; }
-                if (cls == null) return false;
+                if (string.Equals(cls.Name, "SysCopilotChatAction", StringComparison.OrdinalIgnoreCase)) return true;
                 if (cls.Methods != null && cls.Methods.Contains("main")) return true;
                 if (cls.Implements != null && cls.Implements.Any(i => string.Equals(i, "ICustomAPI", StringComparison.OrdinalIgnoreCase)))
                     return true;
                 if (cls.Attributes != null && cls.Attributes.Any(a => a?.Name != null
                         && (a.Name.StartsWith("CustomAPI", StringComparison.OrdinalIgnoreCase) || a.Name.StartsWith("SysCopilotChat", StringComparison.OrdinalIgnoreCase))))
                     return true;
-                current = cls.Extends;
             }
-            return false;
+            // The chain stops at a class that can't be read; SysCopilotChatAction counts by name.
+            string unread = complete ? null : chain.Count == 0 ? className : chain[chain.Count - 1].Extends;
+            return string.Equals(unread, "SysCopilotChatAction", StringComparison.OrdinalIgnoreCase);
         }
     }
 }

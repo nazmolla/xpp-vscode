@@ -15,9 +15,12 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
     /// </summary>
     public sealed class WorkflowTaskExtensionRuleSet : IExtensionRuleSet<AxWorkflowTaskExtension, AxWorkflowTask>
     {
-        public WorkflowTaskExtensionRuleSet(ExtensionModificationCatalog catalog)
+        private readonly IWorkflowOutcomeRules _outcomeRules;
+
+        public WorkflowTaskExtensionRuleSet(ExtensionModificationCatalog catalog, IWorkflowOutcomeRules outcomeRules)
         {
             if (catalog == null) throw new ArgumentNullException(nameof(catalog));
+            _outcomeRules = outcomeRules ?? throw new ArgumentNullException(nameof(outcomeRules));
             AllowedPropertyModifications = catalog.GetAllowedRootModifications("AxWorkflowTaskExtension");
         }
 
@@ -84,7 +87,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
                             issues.Add(new ValidationIssue(path + ".Name", "Outcome '" + o.Name + "' already exists on base AxWorkflowTask '" + baseElement.Name + "'."));
                     }
                     if (provider != null)
-                        WorkflowReferenceHelpers.ValidateOutcome(provider, o, path, issues);
+                        _outcomeRules.ValidateOutcome(provider, o, path, issues);
                 }
             }
 
@@ -154,6 +157,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
             IPlatformValidatorRunner validatorRunner,
+            IWorkflowOutcomeRules outcomeRules,
             ExtensionModificationCatalog modificationCatalog = null)
             : base(
                 "AxWorkflowTaskExtension",
@@ -162,8 +166,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.Workflow
                 schemaValidator,
                 graphMapper,
                 validatorRunner,
-                new WorkflowTaskPatcher<AxWorkflowTaskExtension>(providerAccessor, ext => ext.WorkflowOutcomes),
-                new WorkflowTaskExtensionRuleSet(modificationCatalog ?? new ExtensionModificationCatalog()))
+                new WorkflowTaskPatcher<AxWorkflowTaskExtension>(providerAccessor, ext => ext.WorkflowOutcomes, outcomeRules),
+                new WorkflowTaskExtensionRuleSet(modificationCatalog ?? new ExtensionModificationCatalog(), outcomeRules))
         {
         }
     }

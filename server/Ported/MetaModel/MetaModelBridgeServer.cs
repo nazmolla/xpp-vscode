@@ -68,6 +68,7 @@ namespace XppVsCode.Server.MetaModel
             _ownershipPolicy = services.OwnershipPolicy;
             _codeExtensionValidator = services.CodeExtensionValidator;
             _schemaProvider = services.SchemaProvider;
+            _requestKeyUsage = services.RequestKeyUsage;
             RegisterActions();
         }
 
@@ -79,6 +80,7 @@ namespace XppVsCode.Server.MetaModel
         private readonly IOwnershipPolicy _ownershipPolicy;
         private readonly ICodeExtensionValidator _codeExtensionValidator;
         private readonly IMetadataSchemaProvider _schemaProvider;
+        private readonly ElementTypes.IRequestKeyUsage _requestKeyUsage;
 
         /// <summary>Every action the bridge serves. Other components add theirs (the cross-reference queries, see ToolRouter).</summary>
         public BridgeActionRegistry Actions { get; } = new BridgeActionRegistry();
@@ -446,7 +448,7 @@ namespace XppVsCode.Server.MetaModel
 
             PopulateParsedRequestEnvelope(body, out string rawIfInvalid, out var parsedDict);
             req.RawBodyJson = rawIfInvalid;
-            req.ParsedRequest = parsedDict;
+            req.ParsedRequest = _requestKeyUsage != null ? _requestKeyUsage.Track(parsedDict) : parsedDict;
 
             BridgeLog("create_object type=" + req.ObjectType + " name=" + req.ObjectName
                 + " props=" + (req.Properties?.Count ?? 0)
@@ -615,7 +617,7 @@ namespace XppVsCode.Server.MetaModel
 
             PopulateParsedRequestEnvelope(body, out string rawIfInvalid, out var parsedDict);
             req.RawBodyJson = rawIfInvalid;
-            req.ParsedRequest = parsedDict;
+            req.ParsedRequest = _requestKeyUsage != null ? _requestKeyUsage.Track(parsedDict) : parsedDict;
 
             var result = _objects.UpdateObject(req);
             result.Message += MetaModelBridge.IgnoredPropertiesReport();

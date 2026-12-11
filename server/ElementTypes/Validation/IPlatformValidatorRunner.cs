@@ -58,6 +58,9 @@ namespace XppVsCode.Server.ElementTypes
             IEnumerable<OverlayEntry> additionalOverlays = null)
             where TAx : class;
 
+        /// <summary>A diagnostic for the agent, saying why a warning blocks when <paramref name="blocking"/> is set (see <see cref="IPlatformDiagnosticPolicy"/>).</summary>
+        string DescribeDiagnostic(DiagnosticItem diagnostic, bool blocking);
+
         void InvalidateCache();
     }
 }

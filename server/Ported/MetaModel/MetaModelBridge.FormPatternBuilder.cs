@@ -12,6 +12,7 @@ using Microsoft.Dynamics.AX.Metadata.Validation;
 using Microsoft.Dynamics.AX.Metadata.XppCompiler;
 using FormControlType = Microsoft.Dynamics.AX.Metadata.Core.MetaModel.FormControlType;
 using UiForms = XppVsCode.Server.ElementTypes.Handlers.UserInterface.FormAuthoringSupport;
+using XppVsCode.Server.ElementTypes.Handlers.UserInterface;
 
 namespace XppVsCode.Server.MetaModel
 {
@@ -188,7 +189,7 @@ namespace XppVsCode.Server.MetaModel
             if (fields == null) return "dataSource '" + dataSource + "' is neither a data source of the form nor a table.";
             var table = MetaService.GetTable(dataSource);
             var root = new AxFormDataSourceRoot { Name = table?.Name ?? dataSource, Table = table?.Name ?? dataSource };
-            foreach (string field in UiForms.DataSourceFieldNames(MetadataProvider, root.Table) ?? fields.Keys.ToList())
+            foreach (string field in _formFields.DataSourceFieldNames(MetadataProvider, root.Table) ?? fields.Keys.ToList())
                 root.Fields.Add(new AxFormDataSourceField { DataField = field });
             form.DataSources.Add(root);
             build.DataSource = root.Name;
@@ -444,7 +445,7 @@ namespace XppVsCode.Server.MetaModel
             build.Analyzed != null && build.Analyzed.ContainsKey(control) ? 0
             : node.SubPatterns != null && !string.IsNullOrEmpty((control as IPatternable)?.Pattern) ? 1 : 2;
 
-        private static AxFormControl CreatePatternControl(PatternBuild build, PatternNode node)
+        private AxFormControl CreatePatternControl(PatternBuild build, PatternNode node)
         {
             string type = node.Type ?? "";
             AxFormControl control;
@@ -461,7 +462,7 @@ namespace XppVsCode.Server.MetaModel
                 return null;   // a control type without a metadata class
             else
             {
-                control = UiForms.CustomControlKernels.TryGetValue(type, out Type kernel) ? (AxFormControl)Activator.CreateInstance(kernel) : new AxFormControl();
+                control = _formFields.TryGetCustomControlKernel(type, out Type kernel) ? (AxFormControl)Activator.CreateInstance(kernel) : new AxFormControl();
                 control.FormControlExtension = new AxFormControlExtension { Name = type };
             }
 
@@ -528,13 +529,13 @@ namespace XppVsCode.Server.MetaModel
         {
             if (!fields.TryGetValue(field, out var tableField)) { errors.Add("field '" + field + "' not found on the data source " + dataSource + "."); return null; }
             // As standard forms: a RecId foreign key shows as a ReferenceGroup, financial dimensions get the dimension controls.
-            var kind = UiForms.ClassifyBoundField(MetadataProvider, table, tableField);
-            if (kind == UiForms.BoundFieldKind.DimensionSet || kind == UiForms.BoundFieldKind.LedgerDimension)
+            var kind = _formFields.ClassifyBoundField(MetadataProvider, table, tableField);
+            if (kind == BoundFieldKind.DimensionSet || kind == BoundFieldKind.LedgerDimension)
             {
-                errors.Add(UiForms.DimensionHint(kind, dataSource, tableField.Name));
+                errors.Add(_formFields.DimensionHint(kind, dataSource, tableField.Name));
                 return null;
             }
-            string type = kind == UiForms.BoundFieldKind.RecIdReference ? "ReferenceGroup" : InferControlType(tableField) ?? "String";
+            string type = kind == BoundFieldKind.RecIdReference ? "ReferenceGroup" : InferControlType(tableField) ?? "String";
             var control = (AxFormControl)Activator.CreateInstance(FormControlClasses[type]);
             string baseName = prefix + "_" + tableField.Name, name = baseName;
             for (int i = 2; build.Names.Contains(name); i++) name = baseName + i;

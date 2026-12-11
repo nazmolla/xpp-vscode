@@ -18,12 +18,17 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
     /// </summary>
     public abstract class AxMenuItemHandler<TAx> : ElementHandler<TAx> where TAx : AxMenuItem
     {
+        private readonly IMenuItemLicenseRules _licenses;
+        private readonly IClassHierarchy _classes;
+
         protected AxMenuItemHandler(
             string objectType,
             Func<IMetadataProvider> providerAccessor,
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
             IPlatformValidatorRunner validatorRunner,
+            IMenuItemLicenseRules licenses,
+            IClassHierarchy classes,
             IElementTemplate<TAx> template = null)
             : base(
                 objectType,
@@ -33,6 +38,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
                 graphMapper,
                 validatorRunner)
         {
+            _licenses = licenses ?? throw new ArgumentNullException(nameof(licenses));
+            _classes = classes ?? throw new ArgumentNullException(nameof(classes));
         }
 
         // Notes about defaults filled in during validation, reported after the save. Writes run one at a time (bridge lock).
@@ -108,8 +115,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
             // 6. Licenses: only the values standard menu items use.
             foreach (string prop in new[] { "ViewUserLicense", "MaintainUserLicense" })
             {
-                string err = MenuItemRules.LicenseValueError(prop, MenuItemRules.Read(candidate, prop));
-                if (err != null) issues.Add(new ValidationIssue(prop, err, allowedValues: MenuItemRules.StandardLicenses));
+                string err = _licenses.LicenseValueError(prop, _licenses.Read(candidate, prop));
+                if (err != null) issues.Add(new ValidationIssue(prop, err, allowedValues: _licenses.StandardLicenses));
             }
 
             return issues;
@@ -161,29 +168,23 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
             }
         }
 
-        private static bool HasMain(IMetadataProvider provider, string className)
+        private bool HasMain(IMetadataProvider provider, string className)
         {
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            for (string name = className; !string.IsNullOrWhiteSpace(name) && seen.Add(name);)
-            {
-                AxClass cls = provider.Classes.Read(name);
-                if (cls == null) return true; // a kernel or unreadable base class: leave it to the compiler
-                if (cls.Methods != null && cls.Methods.Any(m => string.Equals(m?.Name, "main", StringComparison.OrdinalIgnoreCase)))
-                    return true;
-                name = cls.Extends;
-            }
-            return false;
+            var chain = _classes.MetadataChain(provider, className, out bool complete);
+            if (chain.Any(cls => cls.Methods != null && cls.Methods.Any(m => string.Equals(m?.Name, "main", StringComparison.OrdinalIgnoreCase))))
+                return true;
+            return !complete; // a kernel or unreadable base class: leave it to the compiler
         }
 
         protected override void OnAfterCommit(TAx committed, IMetadataProvider provider, ElementWriteInput input, bool isCreate, List<string> reportLines)
         {
             reportLines.AddRange(_notes);
             _notes.Clear();
-            string order = MenuItemRules.LicenseOrderWarning(MenuItemRules.Read(committed, "ViewUserLicense"), MenuItemRules.Read(committed, "MaintainUserLicense"));
+            string order = _licenses.LicenseOrderWarning(_licenses.Read(committed, "ViewUserLicense"), _licenses.Read(committed, "MaintainUserLicense"));
             if (order != null) reportLines.Add("WARNING: " + order);
             if (!(committed is AxMenuItemDisplay))
             {
-                var set = MenuItemRules.SetPermissions(committed).ToList();
+                var set = _licenses.SetPermissions(committed).ToList();
                 if (set.Count > 0)
                     reportLines.Add("WARNING: " + string.Join(", ", set) + " on an " + (committed is AxMenuItemAction ? "action" : "output")
                         + " menu item: standard action and output items leave the *Permissions properties at Auto; control access with the privilege grant instead.");
@@ -441,8 +442,10 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
             IPlatformValidatorRunner validatorRunner,
+            IMenuItemLicenseRules licenses,
+            IClassHierarchy classes,
             IElementTemplate<AxMenuItemDisplay> template = null)
-            : base("AxMenuItemDisplay", providerAccessor, schemaValidator, graphMapper, validatorRunner, template)
+            : base("AxMenuItemDisplay", providerAccessor, schemaValidator, graphMapper, validatorRunner, licenses, classes, template)
         {
         }
     }
@@ -455,8 +458,10 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
             IPlatformValidatorRunner validatorRunner,
+            IMenuItemLicenseRules licenses,
+            IClassHierarchy classes,
             IElementTemplate<AxMenuItemAction> template = null)
-            : base("AxMenuItemAction", providerAccessor, schemaValidator, graphMapper, validatorRunner, template)
+            : base("AxMenuItemAction", providerAccessor, schemaValidator, graphMapper, validatorRunner, licenses, classes, template)
         {
         }
     }
@@ -469,8 +474,10 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
             IPlatformValidatorRunner validatorRunner,
+            IMenuItemLicenseRules licenses,
+            IClassHierarchy classes,
             IElementTemplate<AxMenuItemOutput> template = null)
-            : base("AxMenuItemOutput", providerAccessor, schemaValidator, graphMapper, validatorRunner, template)
+            : base("AxMenuItemOutput", providerAccessor, schemaValidator, graphMapper, validatorRunner, licenses, classes, template)
         {
         }
     }

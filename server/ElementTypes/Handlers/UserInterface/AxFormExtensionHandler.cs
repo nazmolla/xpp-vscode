@@ -707,6 +707,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
             IPlatformValidatorRunner validatorRunner,
+            IReadOutputWriter readOutput,
             ExtensionModificationCatalog extensionCatalog = null,
             FormAuthoringSupport support = null,
             FormExtensionPatcher patcher = null,
@@ -723,7 +724,10 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
                 extensionRules: ruleSet ?? new FormExtensionRuleSet(schemaProvider, graphMapper, extensionCatalog, support ?? new FormAuthoringSupport(schemaProvider, graphMapper)))
         {
             _support = support ?? new FormAuthoringSupport(schemaProvider, graphMapper);
+            _readOutput = readOutput ?? throw new ArgumentNullException(nameof(readOutput));
         }
+
+        private readonly IReadOutputWriter _readOutput;
 
         protected override IReadOnlyList<ValidationIssue> ValidateReferences(
             AxFormExtension candidate,
@@ -767,7 +771,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
                     Table = ds.Table,
                     ParentDataSource = ds.JoinSource,
                     LinkType = string.IsNullOrEmpty(ds.JoinSource) ? null : ds.LinkType.ToString(),
-                    Properties = NullIfEmpty(FormAuthoringSupport.NonDefaultScalarProperties(ds, "Table", "JoinSource", "LinkType"))
+                    Properties = NullIfEmpty(_readOutput.NonDefaultScalars(ds, "Name", "Type", "ElementPosition", "Table", "JoinSource", "LinkType"))
                 }).ToList();
 
             result.Controls = (element.Controls ?? Enumerable.Empty<AxFormExtensionControl>())
@@ -794,7 +798,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
         private static Dictionary<string, string> NullIfEmpty(Dictionary<string, string> d) => d == null || d.Count == 0 ? null : d;
 
         // Everything the control has set, in the shape the 'controls' input takes, so the read output round-trips.
-        private static FormControlDto ExtractControlDto(AxFormControl ctl)
+        private FormControlDto ExtractControlDto(AxFormControl ctl)
         {
             var dto = new FormControlDto
             {
@@ -805,7 +809,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
                 DataGroup = ctl.GetType().GetProperty("DataGroup")?.GetValue(ctl) as string,
                 Label = (ctl.GetType().GetProperty("Label")?.GetValue(ctl) as string)
                         ?? (ctl.GetType().GetProperty("Caption")?.GetValue(ctl) as string),
-                Properties = NullIfEmpty(FormAuthoringSupport.NonDefaultScalarProperties(ctl, "DataSource", "DataField", "DataGroup", "Label", "Caption")),
+                Properties = NullIfEmpty(_readOutput.NonDefaultScalars(ctl, "Name", "Type", "ElementPosition", "DataSource", "DataField", "DataGroup", "Label", "Caption")),
                 Extension = ctl.FormControlExtension?.Name,
                 ExtensionProperties = NullIfEmpty(ctl.FormControlExtension?.ExtensionProperties?.Cast<AxFormControlExtensionProperty>()
                     .Where(p => !string.IsNullOrEmpty(p?.Name) && !string.IsNullOrEmpty(p.Value))

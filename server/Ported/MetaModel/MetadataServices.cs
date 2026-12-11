@@ -206,5 +206,7 @@ namespace XppVsCode.Server.MetaModel
         public IOwnershipPolicy OwnershipPolicy { get; set; }
         public ICodeExtensionValidator CodeExtensionValidator { get; set; }
         public IMetadataSchemaProvider SchemaProvider { get; set; }
+        /// <summary>Tracks which request keys the element handlers read (ignored keys are reported).</summary>
+        public ElementTypes.IRequestKeyUsage RequestKeyUsage { get; set; }
     }
 }

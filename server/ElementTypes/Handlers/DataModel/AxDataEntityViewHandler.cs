@@ -72,12 +72,14 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
 
         private readonly Func<IMetadataProvider> _providerAccessor;
         private readonly IMetadataGraphMapper _graphMapper;
+        private readonly IEntityFieldMappingRules _fieldMapping;
 
-        public DataEntityIncrementalPatcher(Func<IMetadataProvider> providerAccessor, IMetadataGraphMapper graphMapper)
+        public DataEntityIncrementalPatcher(Func<IMetadataProvider> providerAccessor, IMetadataGraphMapper graphMapper, IEntityFieldMappingRules fieldMapping)
             : base(CreateKeys, UpdateKeys)
         {
             _providerAccessor = providerAccessor ?? throw new ArgumentNullException(nameof(providerAccessor));
             _graphMapper = graphMapper ?? throw new ArgumentNullException(nameof(graphMapper));
+            _fieldMapping = fieldMapping ?? throw new ArgumentNullException(nameof(fieldMapping));
         }
 
         public override PatchPlan<DataEntityPatch> BindAndValidate(
@@ -122,7 +124,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                     .Select(f => new KeyValuePair<AxDataEntityViewMappedField, string>(f, null));
                 var added = patch.Fields.Where(f => f.IsMapped)
                     .Select(f => new AxDataEntityViewMappedField { Name = f.Name, DataSource = f.DataSource, DataField = f.DataField });
-                warnings.AddRange(DataEntityRules.DuplicateMappingWarnings(added, kept));
+                warnings.AddRange(_fieldMapping.DuplicateMappingWarnings(added, kept));
             }
 
             return new PatchPlan<DataEntityPatch>(patch, errors, warnings);
@@ -503,6 +505,11 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
     public sealed class AxDataEntityViewHandler : ElementHandler<AxDataEntityView>
     {
         private readonly Action<string, string> _onCompanionElementCreated;
+        private readonly IDataEntityPublicNames _publicNames;
+        private readonly IDataEntityStagingTableBuilder _stagingBuilder;
+        private readonly IReadOutputWriter _readOutput;
+        private readonly IDataModelReadShapes _readShapes;
+        private readonly IQueryJoinRules _joins;
 
         // Staging table generated for the entity being saved (planned in ValidateReferences, created after the entity).
         private readonly System.Runtime.CompilerServices.ConditionalWeakTable<AxDataEntityView, StagingPlan> _staging =
@@ -519,6 +526,12 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
             IPlatformValidatorRunner validatorRunner,
+            IDataEntityPublicNames publicNames,
+            IDataEntityStagingTableBuilder stagingBuilder,
+            IEntityFieldMappingRules fieldMapping,
+            IReadOutputWriter readOutput,
+            IDataModelReadShapes readShapes,
+            IQueryJoinRules joins,
             DataEntityIncrementalPatcher patcher = null,
             IElementTemplate<AxDataEntityView> template = null,
             Action<string, string> onCompanionElementCreated = null)
@@ -529,9 +542,14 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 schemaValidator,
                 graphMapper,
                 validatorRunner,
-                patcher: patcher ?? new DataEntityIncrementalPatcher(providerAccessor, graphMapper))
+                patcher: patcher ?? new DataEntityIncrementalPatcher(providerAccessor, graphMapper, fieldMapping))
         {
             _onCompanionElementCreated = onCompanionElementCreated;
+            _publicNames = publicNames ?? throw new ArgumentNullException(nameof(publicNames));
+            _stagingBuilder = stagingBuilder ?? throw new ArgumentNullException(nameof(stagingBuilder));
+            _readOutput = readOutput ?? throw new ArgumentNullException(nameof(readOutput));
+            _readShapes = readShapes ?? throw new ArgumentNullException(nameof(readShapes));
+            _joins = joins ?? throw new ArgumentNullException(nameof(joins));
         }
 
         protected override IReadOnlyList<ValidationIssue> ValidateReferences(AxDataEntityView candidate, IMetadataProvider provider, bool isCreate)
@@ -548,7 +566,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             foreach (bool collection in new[] { false, true })
             {
                 string publicName = collection ? candidate.PublicCollectionName : candidate.PublicEntityName;
-                string owner = DataEntityRules.FindPublicNameOwner(provider, candidate.Name, publicName, collection);
+                string owner = _publicNames.FindOwner(provider, candidate.Name, publicName, collection);
                 if (owner != null)
                 {
                     string prop = collection ? "PublicCollectionName" : "PublicEntityName";
@@ -561,11 +579,11 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             if (candidate.DataManagementEnabled == NoYes.Yes)
             {
                 if (string.IsNullOrWhiteSpace(candidate.DataManagementStagingTable))
-                    candidate.DataManagementStagingTable = DataEntityRules.DefaultStagingName(candidate.Name);
+                    candidate.DataManagementStagingTable = _stagingBuilder.DefaultStagingName(candidate.Name);
                 if (!provider.Tables.Exists(candidate.DataManagementStagingTable))
                 {
                     var plan = new StagingPlan();
-                    plan.Table = DataEntityRules.BuildStagingTable(candidate, candidate.DataManagementStagingTable, provider, plan.NotStaged, out string stagingError);
+                    plan.Table = _stagingBuilder.BuildStagingTable(candidate, candidate.DataManagementStagingTable, provider, plan.NotStaged, out string stagingError);
                     if (plan.Table == null)
                         issues.Add(new ValidationIssue("DataManagementStagingTable", stagingError));
                     else
@@ -678,8 +696,6 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
 
         protected override void OnAfterCommit(AxDataEntityView committed, IMetadataProvider provider, ElementWriteInput input, bool isCreate, List<string> reportLines)
         {
-            DataEntityRules.RecordPublicNames(committed);
-
             if (_staging.TryGetValue(committed, out var plan) && plan.Table != null)
             {
                 _staging.Remove(committed);
@@ -692,7 +708,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                     + (plan.NotStaged.Count > 0 ? " Not staged (Int64/RecId reference or container): " + string.Join(", ", plan.NotStaged) + "." : ""));
             }
 
-            foreach (string w in QueryMetadataBuilder.UnrelatedJoinWarnings(
+            foreach (string w in _joins.UnrelatedJoinWarnings(
                 committed.ViewMetadata, provider, QueryMetadataBuilder.RequestedDataSourceNames(input.ParsedRequest)))
                 reportLines.Add("WARNING: " + w);
         }
@@ -700,11 +716,11 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
         protected override void EnrichReadResult(AxDataEntityView element, IMetadataProvider provider, ReadObjectResult result)
         {
             if (element.ViewMetadata != null)
-                DataEntityRules.AddReadArray(result, "dataSources", DataEntityRules.QueryDataSourcesForRead(element.ViewMetadata));
-            DataEntityRules.AddReadArray(result, "entityFields", DataEntityRules.EntityFieldsForRead(element.Fields));
-            DataEntityRules.AddReadArray(result, "keys", DataEntityRules.EntityKeysForRead(element.Keys));
-            DataEntityRules.AddReadArray(result, "ranges", DataEntityRules.EntityRangesForRead(element.Ranges));
-            DataEntityRules.AddReadArray(result, "relations", DataEntityRules.EntityRelationsForRead(element.Relations));
+                _readOutput.AddReadArray(result, "dataSources", _readShapes.QueryDataSourcesForRead(element.ViewMetadata));
+            _readOutput.AddReadArray(result, "entityFields", _readShapes.EntityFieldsForRead(element.Fields));
+            _readOutput.AddReadArray(result, "keys", _readShapes.EntityKeysForRead(element.Keys));
+            _readOutput.AddReadArray(result, "ranges", _readShapes.EntityRangesForRead(element.Ranges));
+            _readOutput.AddReadArray(result, "relations", _readShapes.EntityRelationsForRead(element.Relations));
         }
 
         internal static void ValidateEntityRelationsCollection(

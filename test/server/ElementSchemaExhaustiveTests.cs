@@ -41,9 +41,9 @@ namespace XppVsCode.Server.Tests
 
                 EmptyRegistry = new ElementTypeRegistry();
                 SchemaProvider = new MetadataSchemaProvider(EmptyRegistry);
-                Validator = new SchemaValidator(SchemaProvider);
+                Validator = new SchemaValidator(SchemaProvider, new RequestKeyUsage(() => "{\"tools\":[]}"));
                 GraphMapper = new MetadataGraphMapper(SchemaProvider);
-                PlatformValidators = new PlatformValidatorRunner(EmptyRegistry);
+                PlatformValidators = new PlatformValidatorRunner(new PlatformDiagnosticPolicy(new ClassHierarchy()), EmptyRegistry);
 
                 MetadataAssembly = typeof(AxTable).Assembly;
                 CoreAssembly = AppDomain.CurrentDomain.GetAssemblies()

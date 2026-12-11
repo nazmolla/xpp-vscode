@@ -138,12 +138,12 @@ namespace XppVsCode.Server.ElementTypes
             if (!validation.IsValid)
                 return FailWithIgnoredKeys("Platform validation failed: " + string.Join("; ", validation.NewErrors.Select(FormatBlocking)) + " Nothing was saved.", input, isCreate: true);
 
-            if (InputKeyUsage.IgnoredKeysAreErrors && IgnoredKeysReport(input, isCreate: true) is string unknownKeys)
+            if (_schemaValidator.IgnoredKeysAreErrors && IgnoredKeysReport(input, isCreate: true) is string unknownKeys)
                 return Fail(unknownKeys + " Nothing was saved.");
 
             subProvider.Create(candidate, input.SaveInfo);
             OnAfterCommit(candidate, provider, input, isCreate: true, reportLines);
-            if (!InputKeyUsage.IgnoredKeysAreErrors && IgnoredKeysReport(input, isCreate: true) is string ignoredKeys)
+            if (!_schemaValidator.IgnoredKeysAreErrors && IgnoredKeysReport(input, isCreate: true) is string ignoredKeys)
                 reportLines.Add(ignoredKeys);
 
             string message = "Created " + ObjectType + " '" + input.ObjectName + "'.";
@@ -205,12 +205,12 @@ namespace XppVsCode.Server.ElementTypes
             if (!validation.IsValid)
                 return FailWithIgnoredKeys("Platform validation failed: " + string.Join("; ", validation.NewErrors.Select(FormatBlocking)) + " Nothing was saved.", input, isCreate: false);
 
-            if (InputKeyUsage.IgnoredKeysAreErrors && IgnoredKeysReport(input, isCreate: false) is string unknownKeys)
+            if (_schemaValidator.IgnoredKeysAreErrors && IgnoredKeysReport(input, isCreate: false) is string unknownKeys)
                 return Fail(unknownKeys + " Nothing was saved.");
 
             subProvider.Update(candidate, input.SaveInfo);
             OnAfterCommit(candidate, provider, input, isCreate: false, reportLines);
-            if (!InputKeyUsage.IgnoredKeysAreErrors && IgnoredKeysReport(input, isCreate: false) is string ignoredKeys)
+            if (!_schemaValidator.IgnoredKeysAreErrors && IgnoredKeysReport(input, isCreate: false) is string ignoredKeys)
                 reportLines.Add(ignoredKeys);
 
             string message = "Updated " + ObjectType + " '" + input.ObjectName + "'.";
@@ -779,20 +779,17 @@ namespace XppVsCode.Server.ElementTypes
             return new ReadOnlyCollection<string>(set.OrderBy(k => k, StringComparer.Ordinal).ToList());
         }
 
-        private static string FormatDiagnostic(DiagnosticItem d) => PlatformDiagnosticPolicy.Describe(d, blocking: false);
+        private string FormatDiagnostic(DiagnosticItem d) => _validatorRunner.DescribeDiagnostic(d, blocking: false);
 
         /// <summary>The report of request keys this handler ignored, or null when it read them all.</summary>
-        private static string IgnoredKeysReport(ElementWriteInput input, bool isCreate)
-        {
-            string report = InputKeyUsage.Report(InputKeyUsage.FindIgnored(input.ParsedRequest, isCreate));
-            return report.Length == 0 ? null : report;
-        }
+        private string IgnoredKeysReport(ElementWriteInput input, bool isCreate) =>
+            _schemaValidator.IgnoredKeysReport(input.ParsedRequest, isCreate);
 
         /// <summary>A failure, with the ignored keys appended: a misspelled key often explains why the request failed.</summary>
-        private static MetaModelResult FailWithIgnoredKeys(string message, ElementWriteInput input, bool isCreate) =>
+        private MetaModelResult FailWithIgnoredKeys(string message, ElementWriteInput input, bool isCreate) =>
             Fail(IgnoredKeysReport(input, isCreate) is string keys ? message + "\n" + keys : message);
 
-        private static string FormatBlocking(DiagnosticItem d) => PlatformDiagnosticPolicy.Describe(d, blocking: true);
+        private string FormatBlocking(DiagnosticItem d) => _validatorRunner.DescribeDiagnostic(d, blocking: true);
 
         private static MetaModelResult Fail(string message) =>
             new MetaModelResult { Success = false, Message = message };

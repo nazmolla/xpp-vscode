@@ -24,6 +24,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.CodeAndResources
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
             IPlatformValidatorRunner validatorRunner,
+            ElementRuleServices rules,
             ExtensionModificationCatalog modificationCatalog = null,
             ICodeExtensionValidator codeExtensionValidator = null,
             Func<string> customMetadataFolderAccessor = null,
@@ -35,6 +36,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.CodeAndResources
             if (schemaValidator == null) throw new ArgumentNullException(nameof(schemaValidator));
             if (graphMapper == null) throw new ArgumentNullException(nameof(graphMapper));
             if (validatorRunner == null) throw new ArgumentNullException(nameof(validatorRunner));
+            if (rules == null) throw new ArgumentNullException(nameof(rules));
 
             var catalog = modificationCatalog ?? new ExtensionModificationCatalog();
 
@@ -51,7 +53,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.CodeAndResources
                 new AxLabelFileHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, customMetadataFolderAccessor, onCompanionElementCreated),
 
                 // 2. Security & Configuration (10 types: 8 root + 2 extensions)
-                new AxSecurityPrivilegeHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner),
+                new AxSecurityPrivilegeHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, rules.GrantPolicy),
                 new AxSecurityDutyHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner),
                 new AxSecurityDutyExtensionHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, catalog),
                 new AxSecurityRoleHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner),
@@ -68,17 +70,17 @@ namespace XppVsCode.Server.ElementTypes.Handlers.CodeAndResources
 
                 // 4. Workflow (12 types: 9 root + 3 extensions)
                 new AxWorkflowCategoryHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner),
-                new AxWorkflowTemplateHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner),
+                new AxWorkflowTemplateHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, rules.WorkflowClasses, rules.WorkflowDocuments),
                 new AxWorkflowTemplateExtensionHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, catalog),
-                new AxWorkflowApprovalHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner),
+                new AxWorkflowApprovalHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, rules.WorkflowClasses, rules.WorkflowDocuments, rules.WorkflowOutcomes),
                 new AxWorkflowApprovalExtensionHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, catalog),
-                new AxWorkflowTaskHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner),
-                new AxWorkflowTaskExtensionHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, catalog),
-                new AxWorkflowAutomatedTaskHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner),
-                new AxWorkflowDueDateCalculationProviderHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner),
-                new AxWorkflowHierarchyAssignmentProviderHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner),
-                new AxWorkflowParticipantAssignmentProviderHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner),
-                new AxWorkflowQueueAssignmentProviderHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner),
+                new AxWorkflowTaskHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, rules.WorkflowClasses, rules.WorkflowDocuments, rules.WorkflowOutcomes),
+                new AxWorkflowTaskExtensionHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, rules.WorkflowOutcomes, catalog),
+                new AxWorkflowAutomatedTaskHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, rules.WorkflowClasses),
+                new AxWorkflowDueDateCalculationProviderHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, rules.WorkflowClasses),
+                new AxWorkflowHierarchyAssignmentProviderHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, rules.WorkflowClasses),
+                new AxWorkflowParticipantAssignmentProviderHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, rules.WorkflowClasses),
+                new AxWorkflowQueueAssignmentProviderHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, rules.WorkflowClasses),
 
                 // 5. Analytics & BI (6 types)
                 new AxKpiHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner),

@@ -109,12 +109,18 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
         private readonly IMetadataSchemaProvider _schemaProvider;
         private readonly IMetadataGraphMapper _graphMapper;
         private readonly Lazy<PatternFactory> _patternFactory = new Lazy<PatternFactory>(() => new PatternFactory(true));
+        private readonly IFormFieldRules _fieldRules;
 
-        public FormAuthoringSupport(IMetadataSchemaProvider schemaProvider, IMetadataGraphMapper graphMapper)
+        /// <param name="fieldRules">The shared binding rules; the composition root passes its instance (the default is for handlers built standalone).</param>
+        public FormAuthoringSupport(IMetadataSchemaProvider schemaProvider, IMetadataGraphMapper graphMapper, IFormFieldRules fieldRules = null)
         {
             _schemaProvider = schemaProvider ?? throw new ArgumentNullException(nameof(schemaProvider));
             _graphMapper = graphMapper ?? throw new ArgumentNullException(nameof(graphMapper));
+            _fieldRules = fieldRules ?? new FormFieldRules();
         }
+
+        /// <summary>The field list Visual Studio writes on a new form data source (see <see cref="IFormFieldRules"/>).</summary>
+        internal List<string> DataSourceFieldNames(IMetadataProvider provider, string tableName) => _fieldRules.DataSourceFieldNames(provider, tableName);
 
         public IReadOnlyDictionary<string, Type> ControlClasses => _schemaProvider.FormControlClasses;
 
@@ -333,10 +339,10 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
                         {
                             AxTableField tf = null;
                             tableFields?.TryGetValue(gf, out tf);
-                            var kind = ClassifyBoundField(provider, groupTable, tf);
+                            var kind = _fieldRules.ClassifyBoundField(provider, groupTable, tf);
                             if (kind == BoundFieldKind.DimensionSet || kind == BoundFieldKind.LedgerDimension)
                             {
-                                warnings?.Add(path + ": field " + gf + " of field group " + dto.DataGroup + " left out: " + DimensionHint(kind, dto.DataSource, gf));
+                                warnings?.Add(path + ": field " + gf + " of field group " + dto.DataGroup + " left out: " + _fieldRules.DimensionHint(kind, dto.DataSource, gf));
                                 continue;
                             }
                             dto.Controls.Add(new FormControlPatchNode
@@ -375,7 +381,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
                     var res = DataModelReferenceLookup.ResolveSourceField(provider, dsTable, referenceField);
                     if (!res.Found)
                         issues.Add(new ValidationIssue(path + ".dataField", "Field '" + referenceField + "' not found on '" + dsTable + "' (dataSource '" + dto.DataSource + "') or its extensions."));
-                    else if (res.UnderlyingTableField != null && ClassifyBoundField(provider, dsTable, res.UnderlyingTableField) != BoundFieldKind.RecIdReference)
+                    else if (res.UnderlyingTableField != null && _fieldRules.ClassifyBoundField(provider, dsTable, res.UnderlyingTableField) != BoundFieldKind.RecIdReference)
                         issues.Add(new ValidationIssue(path + ".dataField", "A ReferenceGroup shows a RecId foreign key (an Int64 field with a relation to the RecId of another table); '"
                             + dsTable + "." + referenceField + "' is not one. Bind it with a control of its own type instead (omit controlType and give dataField; e.g. a String control for a natural key)."));
                 }
@@ -393,10 +399,10 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
             {
                 // Standard forms show RecId foreign keys as a ReferenceGroup (the referenced record's natural key), and edit
                 // financial dimensions with the dimension controls, never as a raw Int64.
-                var kind = ClassifyBoundField(provider, boundTable, boundTableField);
+                var kind = _fieldRules.ClassifyBoundField(provider, boundTable, boundTableField);
                 if (kind == BoundFieldKind.DimensionSet || kind == BoundFieldKind.LedgerDimension)
                 {
-                    issues.Add(new ValidationIssue(path + ".dataField", DimensionHint(kind, dto.DataSource, dto.DataField)));
+                    issues.Add(new ValidationIssue(path + ".dataField", _fieldRules.DimensionHint(kind, dto.DataSource, dto.DataField)));
                     return;
                 }
                 if (kind == BoundFieldKind.RecIdReference)
@@ -549,7 +555,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
         public AxFormControl BuildFormControl(FormControlPatchNode dto)
         {
             var control = string.Equals(dto.ControlType, "Custom", StringComparison.OrdinalIgnoreCase)
-                && !string.IsNullOrWhiteSpace(dto.Extension) && CustomControlKernels.TryGetValue(dto.Extension.Trim(), out Type kernel)
+                && !string.IsNullOrWhiteSpace(dto.Extension) && _fieldRules.TryGetCustomControlKernel(dto.Extension.Trim(), out Type kernel)
                 ? (AxFormControl)Activator.CreateInstance(kernel)
                 : (AxFormControl)Activator.CreateInstance(ControlClasses[dto.ControlType]);
             control.Name = dto.Name;
@@ -619,7 +625,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
             if (props.Count > 0)
                 _graphMapper.ApplyScalarProperties(ds, props);
 
-            var fieldNames = DataSourceFieldNames(provider, dto.Table);
+            var fieldNames = _fieldRules.DataSourceFieldNames(provider, dto.Table);
             if (fieldNames != null)
             {
                 foreach (string fName in fieldNames)
@@ -1065,140 +1071,6 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
 
         // ── Standard binding rules ──
 
-        /// <summary>Extension controls whose kernel control is not the plain form control (as standard forms declare them).</summary>
-        internal static readonly IReadOnlyDictionary<string, Type> CustomControlKernels = new Dictionary<string, Type>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["FormPartControl"] = typeof(AxFormContainerControl),
-            ["SysChart"] = typeof(AxFormContainerControl),
-            ["DimensionEntryControl"] = typeof(AxFormContainerControl),
-            ["DimensionExpressionBuilder"] = typeof(AxFormContainerControl),
-            ["TileButtonControl"] = typeof(AxFormMenuFunctionButtonControl),
-        };
-
-        internal enum BoundFieldKind { Plain, RecIdReference, DimensionSet, LedgerDimension }
-
-        private const string DimensionSetTable = "DimensionAttributeValueSet";
-        private const string LedgerDimensionTable = "DimensionAttributeValueCombination";
-
-        /// <summary>
-        /// How standard forms show an Int64 field: a RecId foreign key (relation to another table's RecId) as a ReferenceGroup,
-        /// a default dimension (DimensionAttributeValueSet) with a DimensionEntryControl, a ledger dimension
-        /// (DimensionAttributeValueCombination) with a segmented entry control. Anything else is Plain.
-        /// </summary>
-        internal static BoundFieldKind ClassifyBoundField(IMetadataProvider provider, string tableName, AxTableField field)
-        {
-            if (!(field is AxTableFieldInt64) || provider == null) return BoundFieldKind.Plain;
-            var targets = new List<string>();
-            foreach (var table in TableChain(provider, tableName))
-            {
-                var relations = table.Relations.Cast<AxTableRelation>().ToList();
-                foreach (string extKey in DataModelReferenceLookup.GetExtensionKeys(provider.TableExtensions.GetPrimaryKeys(), table.Name))
-                    relations.AddRange(provider.TableExtensions.Read(extKey)?.Relations?.Cast<AxTableRelation>() ?? Enumerable.Empty<AxTableRelation>());
-                foreach (var rel in relations.Where(r => r != null))
-                {
-                    var constraint = rel.Constraints.OfType<AxTableRelationConstraintField>()
-                        .FirstOrDefault(c => string.Equals(c.Field, field.Name, StringComparison.OrdinalIgnoreCase));
-                    if (constraint != null && string.Equals(constraint.RelatedField, "RecId", StringComparison.OrdinalIgnoreCase))
-                        targets.Add(rel.RelatedTable);
-                }
-            }
-            string edtName = field.ExtendedDataType;
-            for (int depth = 0; depth < 12 && !string.IsNullOrEmpty(edtName); depth++)
-            {
-                var edt = provider.Edts.Read(edtName);
-                if (edt == null) break;
-                if (!string.IsNullOrEmpty(edt.ReferenceTable)) targets.Add(edt.ReferenceTable);
-                targets.AddRange(edt.TableReferences.Cast<AxEdtTableReference>()
-                    .Where(r => string.Equals(r.RelatedField, "RecId", StringComparison.OrdinalIgnoreCase)).Select(r => r.Table));
-                targets.AddRange(edt.Relations.Cast<AxEdtRelation>()
-                    .Where(r => string.Equals(r.RelatedField, "RecId", StringComparison.OrdinalIgnoreCase)).Select(r => r.Table));
-                edtName = edt.Extends;
-            }
-            if (targets.Contains(DimensionSetTable, StringComparer.OrdinalIgnoreCase)) return BoundFieldKind.DimensionSet;
-            if (targets.Contains(LedgerDimensionTable, StringComparer.OrdinalIgnoreCase)) return BoundFieldKind.LedgerDimension;
-            return targets.Count > 0 && provider.Tables.Exists(tableName) ? BoundFieldKind.RecIdReference : BoundFieldKind.Plain;
-        }
-
-        internal static string DimensionHint(BoundFieldKind kind, string dataSource, string field) =>
-            kind == BoundFieldKind.DimensionSet
-                ? "'" + field + "' is a financial dimension set (DimensionAttributeValueSet); standard forms never show it as a field. Edit it with a "
-                  + "DimensionEntryControl on its own tab page: {\"name\":\"TabFinancialDimensions\",\"controlType\":\"TabPage\",\"label\":\"@SYS101181\","
-                  + "\"properties\":{\"Pattern\":\"DimensionEntryControl\"},\"controls\":[{\"name\":\"DimensionEntryControl\",\"controlType\":\"Custom\","
-                  + "\"extension\":\"DimensionEntryControl\",\"extensionProperties\":{\"parmDataSourceName\":\"" + dataSource + "\",\"parmValueSetReferenceField\":\""
-                  + field + "\",\"parmControlLabelText\":\"@SYS138487\"}}]}."
-                : "'" + field + "' is a ledger dimension (DimensionAttributeValueCombination); standard forms edit it with a segmented entry control "
-                  + "(controlType 'Custom', extension 'SegmentedEntryControl'), never as a raw Int64. Copy the control from a standard form that shows the same EDT (xpp_find_examples).";
-
-        private static IEnumerable<AxTable> TableChain(IMetadataProvider provider, string tableName)
-        {
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            for (var table = string.IsNullOrEmpty(tableName) ? null : provider.Tables.Read(tableName);
-                 table != null && seen.Add(table.Name) && seen.Count <= 12;
-                 table = string.IsNullOrEmpty(table.Extends) ? null : provider.Tables.Read(table.Extends))
-                yield return table;
-        }
-
-        /// <summary>
-        /// The field list Visual Studio writes on a new form data source: the table's own fields (and its base tables') plus
-        /// the system fields it carries, sorted by name (standard: RecId listed on 1,938 of 1,942 SimpleList data sources).
-        /// Fields that other models add through table extensions are left out. Null when the source is not a table.
-        /// </summary>
-        internal static List<string> DataSourceFieldNames(IMetadataProvider provider, string tableName)
-        {
-            if (provider == null || string.IsNullOrWhiteSpace(tableName)) return null;
-            var chain = TableChain(provider, tableName.Trim()).ToList();
-            if (chain.Count == 0) return null;
-            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var table in chain)
-                foreach (var f in table.Fields.Cast<AxTableField>())
-                    if (!string.IsNullOrEmpty(f?.Name)) names.Add(f.Name);
-            var top = chain[chain.Count - 1];
-            names.Add("RecId");
-            names.Add("TableId");
-            if (top.SaveDataPerPartition != NoYes.No) names.Add("Partition");
-            if (top.SaveDataPerCompany != NoYes.No) names.Add("dataAreaId");
-            if (top.CreatedBy == NoYes.Yes) names.Add("CreatedBy");
-            if (top.CreatedDateTime == NoYes.Yes) names.Add("CreatedDateTime");
-            if (top.ModifiedBy == NoYes.Yes) names.Add("ModifiedBy");
-            if (top.ModifiedDateTime == NoYes.Yes) names.Add("ModifiedDateTime");
-            return names.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
-        }
-
-        /// <summary>Whether a relation joins the two tables (either direction, table or EDT relation, base tables included).
-        /// True when either is not a table (views and entities are not checked).</summary>
-        internal static bool TablesRelated(IMetadataProvider provider, string first, string second)
-        {
-            if (provider == null || !provider.Tables.Exists(first ?? "") || !provider.Tables.Exists(second ?? "")) return true;
-            return HasRelationTo(provider, first, second) || HasRelationTo(provider, second, first);
-        }
-
-        private static bool HasRelationTo(IMetadataProvider provider, string from, string to)
-        {
-            var targets = new HashSet<string>(TableChain(provider, to).Select(t => t.Name), StringComparer.OrdinalIgnoreCase);
-            foreach (var table in TableChain(provider, from))
-            {
-                if (table.Relations.Cast<AxTableRelation>().Any(r => r != null && targets.Contains(r.RelatedTable ?? ""))) return true;
-                foreach (string extKey in DataModelReferenceLookup.GetExtensionKeys(provider.TableExtensions.GetPrimaryKeys(), table.Name))
-                    if (provider.TableExtensions.Read(extKey)?.Relations?.Cast<AxTableRelation>().Any(r => r != null && targets.Contains(r.RelatedTable ?? "")) == true)
-                        return true;
-                foreach (var f in table.Fields.Cast<AxTableField>())
-                {
-                    string edtName = f?.ExtendedDataType;
-                    for (int depth = 0; depth < 12 && !string.IsNullOrEmpty(edtName); depth++)
-                    {
-                        var edt = provider.Edts.Read(edtName);
-                        if (edt == null) break;
-                        if (targets.Contains(edt.ReferenceTable ?? "")
-                            || edt.TableReferences.Cast<AxEdtTableReference>().Any(r => targets.Contains(r.Table ?? ""))
-                            || edt.Relations.Cast<AxEdtRelation>().Any(r => targets.Contains(r.Table ?? "")))
-                            return true;
-                        edtName = edt.Extends;
-                    }
-                }
-            }
-            return false;
-        }
-
         /// <summary>A quick filter filters a list (standard: always a grid of the form): targetControlName must name one, and
         /// defaultColumnName one of its columns. Checked after all added controls are in the view (the grid may follow the filter).</summary>
         internal static void ValidateQuickFilterTargets(
@@ -1243,28 +1115,6 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
                     if (p == container) return true;
                 return false;
             }
-        }
-
-        /// <summary>Scalar properties whose value differs from a new instance's (what an agent set), for read output that round-trips.</summary>
-        internal static Dictionary<string, string> NonDefaultScalarProperties(object node, params string[] skip)
-        {
-            var dict = new Dictionary<string, string>(StringComparer.Ordinal);
-            if (node == null) return dict;
-            object blank = null;
-            try { blank = Activator.CreateInstance(node.GetType()); } catch { }
-            var skipped = new HashSet<string>(skip ?? new string[0], StringComparer.OrdinalIgnoreCase) { "Name", "Type", "ElementPosition" };
-            foreach (var prop in node.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))
-            {
-                if (!prop.CanRead || !prop.CanWrite || prop.GetIndexParameters().Length > 0 || skipped.Contains(prop.Name)) continue;
-                Type pt = Nullable.GetUnderlyingType(prop.PropertyType) ?? prop.PropertyType;
-                if (pt != typeof(string) && !pt.IsPrimitive && !pt.IsEnum) continue;
-                object val;
-                try { val = prop.GetValue(node); } catch { continue; }
-                if (val == null || (val is string s && s.Length == 0)) continue;
-                if (blank != null && Equals(val, prop.GetValue(blank))) continue;
-                dict[prop.Name] = Convert.ToString(val, CultureInfo.InvariantCulture);
-            }
-            return dict;
         }
 
         private static string TakeProperty(FormControlPatchNode dto, string name)

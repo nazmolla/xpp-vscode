@@ -227,9 +227,11 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
     public sealed class DataEntityExtensionRuleSet : IExtensionRuleSet<AxDataEntityViewExtension, AxDataEntityView>
     {
         private readonly ExtensionModificationCatalog _catalog;
+        private readonly IEntityFieldMappingRules _fieldMapping;
 
-        public DataEntityExtensionRuleSet(ExtensionModificationCatalog catalog = null)
+        public DataEntityExtensionRuleSet(IEntityFieldMappingRules fieldMapping, ExtensionModificationCatalog catalog = null)
         {
+            _fieldMapping = fieldMapping ?? throw new ArgumentNullException(nameof(fieldMapping));
             _catalog = catalog ?? new ExtensionModificationCatalog();
         }
 
@@ -291,7 +293,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 else
                     newFields.Add(f);
             }
-            return DataEntityRules.DuplicateMappingWarnings(newFields, others);
+            return _fieldMapping.DuplicateMappingWarnings(newFields, others);
         }
 
         public IReadOnlyList<ValidationIssue> ValidateExtension(
@@ -476,12 +478,17 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
         private readonly DataEntityExtensionRuleSet _ruleSet;
         private readonly IElementTemplate<AxDataEntityViewExtension> _template;
         private readonly Action<string, string> _onCompanionElementCreated;
+        private readonly IReadOutputWriter _readOutput;
+        private readonly IDataModelReadShapes _readShapes;
 
         public AxDataEntityViewExtensionHandler(
             Func<IMetadataProvider> providerAccessor,
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
             IPlatformValidatorRunner validatorRunner,
+            IEntityFieldMappingRules fieldMapping,
+            IReadOutputWriter readOutput,
+            IDataModelReadShapes readShapes,
             ExtensionModificationCatalog extensionCatalog = null,
             DataEntityExtensionPatcher patcher = null,
             DataEntityExtensionRuleSet ruleSet = null,
@@ -495,16 +502,18 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 graphMapper,
                 validatorRunner,
                 patcher: patcher ?? new DataEntityExtensionPatcher(providerAccessor, graphMapper),
-                extensionRules: ruleSet ?? new DataEntityExtensionRuleSet(extensionCatalog))
+                extensionRules: ruleSet ?? new DataEntityExtensionRuleSet(fieldMapping, extensionCatalog))
         {
             _providerAccessor = providerAccessor ?? throw new ArgumentNullException(nameof(providerAccessor));
             _schemaValidator = schemaValidator ?? throw new ArgumentNullException(nameof(schemaValidator));
             _graphMapper = graphMapper ?? throw new ArgumentNullException(nameof(graphMapper));
             _validatorRunner = validatorRunner ?? throw new ArgumentNullException(nameof(validatorRunner));
             _patcher = patcher ?? new DataEntityExtensionPatcher(providerAccessor, graphMapper);
-            _ruleSet = ruleSet ?? new DataEntityExtensionRuleSet(extensionCatalog);
+            _ruleSet = ruleSet ?? new DataEntityExtensionRuleSet(fieldMapping, extensionCatalog);
             _template = template ?? VsTemplateDefaults.ForType<AxDataEntityViewExtension>("AxDataEntityViewExtension");
             _onCompanionElementCreated = onCompanionElementCreated;
+            _readOutput = readOutput ?? throw new ArgumentNullException(nameof(readOutput));
+            _readShapes = readShapes ?? throw new ArgumentNullException(nameof(readShapes));
         }
 
         public override MetaModelResult Create(ElementWriteInput input) =>
@@ -516,11 +525,11 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
         protected override void EnrichReadResult(AxDataEntityViewExtension element, IMetadataProvider provider, ReadObjectResult result)
         {
             result.Properties = DataModelReferenceLookup.ExtractPropertyModifications(element.PropertyModifications);
-            DataEntityRules.AddReadArray(result, "entityFields", DataEntityRules.EntityFieldsForRead(element.Fields));
-            DataEntityRules.AddReadArray(result, "dataSources", (element.DataSources ?? Enumerable.Empty<AxQueryExtensionEmbeddedDataSource>())
-                .Where(d => d?.DataSource != null).Select(d => DataEntityRules.DataSourceForRead(d.DataSource, d.Parent)).ToList());
-            DataEntityRules.AddReadArray(result, "relations", DataEntityRules.EntityRelationsForRead(element.Relations));
-            DataEntityRules.AddReadArray(result, "fieldModifications", (element.FieldModifications ?? Enumerable.Empty<AxExtensionModification>())
+            _readOutput.AddReadArray(result, "entityFields", _readShapes.EntityFieldsForRead(element.Fields));
+            _readOutput.AddReadArray(result, "dataSources", (element.DataSources ?? Enumerable.Empty<AxQueryExtensionEmbeddedDataSource>())
+                .Where(d => d?.DataSource != null).Select(d => _readShapes.DataSourceForRead(d.DataSource, d.Parent)).ToList());
+            _readOutput.AddReadArray(result, "relations", _readShapes.EntityRelationsForRead(element.Relations));
+            _readOutput.AddReadArray(result, "fieldModifications", (element.FieldModifications ?? Enumerable.Empty<AxExtensionModification>())
                 .Where(m => m != null).Select(m => new Dictionary<string, object>
                 {
                     ["name"] = m.Name,
