@@ -7,6 +7,7 @@ import { DataPanel, PanelMode } from './dataPanel';
 import { registerPanelSerializer } from '../webviewState';
 import { DataService } from './dataService';
 import { registerQueryTool } from './queryTool';
+import { registerCredentialsTool } from './credentialsTool';
 import { registerReconcileTool, runReconciliationSuiteCommand } from './reconcileTool';
 import { openInSsms } from './ssms';
 import { Insights } from './insights';
@@ -19,6 +20,7 @@ export function registerDatabase(context: vscode.ExtensionContext, command: Comm
     const data = new DataService(server, access);
     context.subscriptions.push(access);
     registerQueryTool(context, access, data);
+    registerCredentialsTool(context, access);
     registerReconcileTool(context, access, data);
     registerPanelSerializer<PanelMode>(context, 'xppData', (panel, mode) => DataPanel.revive(context, server, data, access, panel, mode));
 

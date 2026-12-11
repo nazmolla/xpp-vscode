@@ -9,7 +9,7 @@ interface QueryDataInput {
     maxRows?: number;
 }
 
-const NoAccess = 'NO DATABASE ACCESS: the environment\'s database needs temporary credentials. Ask the user to run "F&O Studio: Request Database Credentials", then try again.';
+const NoAccess = 'NO DATABASE ACCESS: the environment\'s database needs temporary credentials. Call xpp_request_database_credentials (reason, role Reader) first, then run this again.';
 
 /**
  * xpp_query_data: read-only SQL against the environment's business database for the agent. SELECT only, rolled back,

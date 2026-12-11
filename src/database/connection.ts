@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { onDidChangeEnvironment, readActiveEnvironment, XppEnvironment } from '../environment';
 import { DatabaseTarget } from '../core';
-import { CredentialStore, requestCredentials } from './credentials';
+import { CredentialStore, CredentialsRequest, DatabaseCredentials, requestCredentials, requestCredentialsWith } from './credentials';
 
 export { connectionOf } from '../core';
 export type { DatabaseTarget } from '../core';
@@ -56,9 +56,16 @@ export class DatabaseAccess implements vscode.Disposable {
         const env = await this.unifiedEnvironment();
         const existing = await this.store.get(env.name);
         const credentials = await requestCredentials(env.name, !!existing);
-        if (!credentials) {
-            return undefined;
-        }
+        return credentials && this.keep(env, credentials);
+    }
+
+    /** Requests credentials with answers the user already confirmed (the agent's tool). */
+    async requestWith(request: CredentialsRequest): Promise<DatabaseTarget> {
+        const env = await this.unifiedEnvironment();
+        return this.keep(env, await requestCredentialsWith(env.name, request));
+    }
+
+    private async keep(env: XppEnvironment, credentials: DatabaseCredentials): Promise<DatabaseTarget> {
         await this.store.set(env.name, credentials);
         const until = credentials.expiresAt ? ` until ${new Date(credentials.expiresAt).toLocaleString()}` : '';
         vscode.window.showInformationMessage(`Database credentials (${credentials.role}) for ${env.name}${until}. They are kept in VS Code's secret storage.`);

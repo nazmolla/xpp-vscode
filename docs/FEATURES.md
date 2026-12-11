@@ -549,7 +549,7 @@ The tools are registered automatically. Copilot can:
 - **Analyze:** security and licenses (`xpp_analyze_security`), messages (`xpp_find_message_source`), traces (`xpp_analyze_trace`), and upgrades and collisions (`xpp_find_deprecations`).
 - **Design reports:** read a report's designs, datasets and item positions in mm (`xpp_get_report_design`), save a precision design, generate one from an auto design or copy a standard report into your model (`xpp_set_report_design`), render it with Microsoft's report engine and see the pages (`xpp_render_report`), measure a scanned form (`xpp_measure_image`: scale, deskew, boxes, rules, text positions with Windows' local OCR, a mm grid picture) and compare a rendered page with the scan (`xpp_compare_layout`: overlay and offset per field).
 - **Test and release:** run tests on the environment (`xpp_run_tests`), list branch changes (`xpp_diff_changes`) and create a deployment package (`xpp_package`).
-- **Read data:** `xpp_query_data` runs one read-only, row-limited SELECT after your confirmation. The agent never sees credentials.
+- **Read data:** `xpp_query_data` runs one read-only, row-limited SELECT after your confirmation. The agent never sees credentials. On a unified environment without credentials, the agent requests them with `xpp_request_database_credentials` (reason and role, which you confirm; this machine's public address only).
 - **Read documentation:** search Microsoft Learn, and load the full development guide on demand (`xpp_get_guide`), including Acceptance Test Library tests.
 
 ## Compared with Visual Studio

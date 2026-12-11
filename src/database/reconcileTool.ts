@@ -8,7 +8,7 @@ interface ReconcileToolInput {
     checks: ReconcileCheck[];
 }
 
-const NoAccess = 'NO DATABASE ACCESS: the environment\'s database needs temporary credentials. Ask the user to run "F&O Studio: Request Database Credentials", then try again.';
+const NoAccess = 'NO DATABASE ACCESS: the environment\'s database needs temporary credentials. Call xpp_request_database_credentials (reason, role Reader) first, then run this again.';
 
 /**
  * xpp_reconcile_data: compares BI / Power BI / Fabric measure values against authoritative read-only AxDB queries

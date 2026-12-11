@@ -76,9 +76,22 @@ export async function requestCredentials(environment: string, hasValidCredential
         return undefined;
     }
 
+    return requestCredentialsWith(environment, { reason, addresses, role: role.label });
+}
+
+/** The answers of the credentials request; the agent's tool supplies them after the user confirms. */
+export interface CredentialsRequest {
+    reason: string;
+    addresses: string;
+    role: SqlRole;
+}
+
+/** Requests credentials with the given answers, showing progress. */
+export function requestCredentialsWith(environment: string, request: CredentialsRequest): Thenable<DatabaseCredentials> {
     return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Requesting database credentials for ${environment}…`, cancellable: true },
         async (_progress, token) => {
             const dataverse = await selectedDataverse();
-            return withAbortSignal(token, signal => requestSqlCredentials(dataverse, { reason, addresses, role: role.label }, signal));
+            return withAbortSignal(token, signal => requestSqlCredentials(dataverse, request, signal));
         });
 }
+

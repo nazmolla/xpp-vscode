@@ -167,12 +167,40 @@
         }
       },
       {
+        "name": "xpp_request_database_credentials",
+        "displayName": "Request F&O database credentials",
+        "toolReferenceName": "xppRequestDatabaseCredentials",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(key)",
+        "modelDescription": "Requests just-in-time SQL credentials for the business database (AxDB) of the active unified developer environment, the same request as 'F&O Studio: Request Database Credentials'. Prerequisite of xpp_query_data and xpp_reconcile_data: call it when they answer NO DATABASE ACCESS. The user confirms the reason and role; access is allowed from this machine's public IPv4 address only; the credentials stay in VS Code's secret storage until they expire (hours). Use role Reader unless the user explicitly asked to change data in SQL. Not needed for local (VHD/cloud-hosted) environments.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string",
+              "description": "Why the access is needed, in a few words (recorded with the request), e.g. \"Check securitization setup records for ADO 3193\"."
+            },
+            "role": {
+              "type": "string",
+              "enum": [
+                "Reader",
+                "Writer"
+              ],
+              "description": "'Reader' (default) or 'Writer' (only when the user explicitly asked to change data; SQL changes skip X++ business logic)."
+            }
+          },
+          "required": [
+            "reason"
+          ]
+        }
+      },
+      {
         "name": "xpp_query_data",
         "displayName": "Query F&O data",
         "toolReferenceName": "xppQueryData",
         "canBeReferencedInPrompt": true,
         "icon": "$(database)",
-        "modelDescription": "Runs ONE read-only T-SQL SELECT (or WITH ... SELECT) against the business database (AxDB) of the active environment and returns tab-separated rows. Use it to look at actual data while investigating behaviour (why a record does not post, which setup a company has). Rules: SELECT only (no INSERT/UPDATE/DELETE/EXEC/INTO; the batch is rolled back anyway); one statement; SQL names are the table and field names (e.g. CUSTTABLE.ACCOUNTNUM); filter per company with DATAAREAID = 'usmf' (lower case); always add TOP or WHERE and select only the columns you need. Enum fields hold integers; RecId/RefRecId values come back as text. If it answers NO DATABASE ACCESS, ask the user to run 'F&O Studio: Request Database Credentials'.",
+        "modelDescription": "Runs ONE read-only T-SQL SELECT (or WITH ... SELECT) against the business database (AxDB) of the active environment and returns tab-separated rows. Use it to look at actual data while investigating behaviour (why a record does not post, which setup a company has). Rules: SELECT only (no INSERT/UPDATE/DELETE/EXEC/INTO; the batch is rolled back anyway); one statement; SQL names are the table and field names (e.g. CUSTTABLE.ACCOUNTNUM); filter per company with DATAAREAID = 'usmf' (lower case); always add TOP or WHERE and select only the columns you need. Enum fields hold integers; RecId/RefRecId values come back as text. Requires database credentials on a unified environment: if it answers NO DATABASE ACCESS, call xpp_request_database_credentials first, then run the query again.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -196,7 +224,7 @@
         "toolReferenceName": "xppReconcileData",
         "canBeReferencedInPrompt": true,
         "icon": "$(beaker)",
-        "modelDescription": "Compares one or more BI / Power BI / Fabric measure values against authoritative read-only T-SQL SELECT queries on the active F&O environment's AxDB, computes absolute and percentage variances, and diagnoses F&O-specific causes of differences (missing DATAAREAID, 1:N join fan-out, AmountCur vs AmountMST currency mismatch, UTC timezone cutoffs, ValidTimeState, Fabric Link IsDelete/duplicates). Every query runs SELECT-only and rolled back.",
+        "modelDescription": "Compares one or more BI / Power BI / Fabric measure values against authoritative read-only T-SQL SELECT queries on the active F&O environment's AxDB, computes absolute and percentage variances, and diagnoses F&O-specific causes of differences (missing DATAAREAID, 1:N join fan-out, AmountCur vs AmountMST currency mismatch, UTC timezone cutoffs, ValidTimeState, Fabric Link IsDelete/duplicates). Every query runs SELECT-only and rolled back. Requires database credentials on a unified environment: if it answers NO DATABASE ACCESS, call xpp_request_database_credentials first.",
         "inputSchema": {
           "type": "object",
           "properties": {
