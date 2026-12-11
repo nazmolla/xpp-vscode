@@ -23,6 +23,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
 
         private readonly Func<IMetadataProvider> _providerAccessor;
         private readonly IMetadataGraphMapper _graphMapper;
+        // Report line for the current save (table reference added, or a warning), appended to the result message.
+        private readonly System.Threading.AsyncLocal<string> _notes = new System.Threading.AsyncLocal<string>();
 
         public AxEdtHandler(
             Func<IMetadataProvider> providerAccessor,
@@ -79,9 +81,19 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             // Ensure EdtType is propagated in Properties so VsTemplateDefaults.CreateEdt instantiates the exact concrete subtype
             // (including Extends="TimeOfDay" on AxEdtTime when Extends is unset).
             var enrichedInput = EnsureEdtTypeInInput(input, resolvedKind);
+            _notes.Value = null;
             var res = base.Create(enrichedInput);
             if (res.Success && string.Equals(res.Message, "Created AxEdt '" + input.ObjectName + "'.", StringComparison.Ordinal))
                 res.Message = "Created AxEdt '" + input.ObjectName + "' (" + resolvedKind + ").";
+            return AppendNotes(res);
+        }
+
+        private MetaModelResult AppendNotes(MetaModelResult res)
+        {
+            string notes = _notes.Value;
+            _notes.Value = null;
+            if (res.Success && !string.IsNullOrEmpty(notes))
+                res.Message += "\n" + notes;
             return res;
         }
 
@@ -128,7 +140,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 input = EnsureEdtTypeInInput(input, currentKind);
             }
 
-            return base.Update(input);
+            _notes.Value = null;
+            return AppendNotes(base.Update(input));
         }
 
         protected override IReadOnlyList<ValidationIssue> ValidateReferences(AxEdt candidate, IMetadataProvider provider, bool isCreate)
@@ -174,17 +187,31 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 }
             }
 
-            // 2. EnumType on AxEdtEnum
-            if (candidate is AxEdtEnum edtEnum && !string.IsNullOrWhiteSpace(edtEnum.EnumType))
+            // 2. EnumType on AxEdtEnum (4,764 of 4,767 standard enum EDTs set it; the rest inherit it through Extends)
+            if (candidate is AxEdtEnum edtEnum)
             {
-                if (!DataModelReferenceLookup.EnumExists(provider, edtEnum.EnumType))
-                    issues.Add(new ValidationIssue("EnumType", "Enum '" + edtEnum.EnumType + "' not found."));
+                if (!string.IsNullOrWhiteSpace(edtEnum.EnumType))
+                {
+                    if (!DataModelReferenceLookup.EnumExists(provider, edtEnum.EnumType))
+                        issues.Add(new ValidationIssue("EnumType", "Enum '" + edtEnum.EnumType + "' not found."));
+                }
+                else if (string.IsNullOrWhiteSpace(candidate.Extends))
+                {
+                    issues.Add(new ValidationIssue(
+                        "EnumType",
+                        "An enum EDT needs EnumType (the enum it holds), or Extends with another enum EDT. Pass properties.EnumType."));
+                }
             }
 
             // 3. ReferenceTable
             if (!string.IsNullOrWhiteSpace(candidate.ReferenceTable) && !DataModelReferenceLookup.TableLikeExists(provider, candidate.ReferenceTable))
             {
                 issues.Add(new ValidationIssue("ReferenceTable", "ReferenceTable '" + candidate.ReferenceTable + "' not found."));
+            }
+            else if (candidate is AxEdtString && !string.IsNullOrWhiteSpace(candidate.ReferenceTable)
+                && (candidate.TableReferences == null || candidate.TableReferences.Count == 0))
+            {
+                AddTableReferenceFromKey(candidate, provider);
             }
 
             // 4. TableReferences
@@ -236,6 +263,36 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             }
 
             return issues;
+        }
+
+        /// <summary>
+        /// A string EDT with ReferenceTable gets its table reference (629 of 845 standard ones have it) from the table's single-field
+        /// key (PrimaryIndex, else ReplacementKey); otherwise the save reports a warning.
+        /// </summary>
+        private void AddTableReferenceFromKey(AxEdt candidate, IMetadataProvider provider)
+        {
+            AxTable table = provider?.Tables?.Read(candidate.ReferenceTable);
+            AxTableIndex key = null;
+            foreach (string indexName in new[] { table?.PrimaryIndex, table?.ReplacementKey })
+            {
+                if (string.IsNullOrWhiteSpace(indexName)) continue;
+                key = (table.Indexes ?? Enumerable.Empty<AxTableIndex>()).FirstOrDefault(ix => string.Equals(ix?.Name, indexName, StringComparison.OrdinalIgnoreCase));
+                if (key != null) break;
+            }
+            string keyField = key?.Fields != null && key.Fields.Count == 1 ? (key.Fields[0].DataField ?? key.Fields[0].Name) : null;
+            AxTableField field = keyField == null ? null : (table.Fields ?? Enumerable.Empty<AxTableField>())
+                .FirstOrDefault(f => string.Equals(f?.Name, keyField, StringComparison.OrdinalIgnoreCase));
+            if (field is AxTableFieldString && candidate.TableReferences != null)
+            {
+                candidate.TableReferences.Add(new AxEdtTableReference { Table = table.Name, RelatedField = field.Name });
+                _notes.Value = "Table reference added: " + table.Name + "." + field.Name + " (the key of '" + table.Name + "').";
+            }
+            else
+            {
+                _notes.Value = "WARNING: ReferenceTable '" + candidate.ReferenceTable + "' has no table reference: lookups and relations of fields using '"
+                    + candidate.Name + "' need one. '" + candidate.ReferenceTable + "' has no single string key field to use; add it with typedMetadata "
+                    + "TableReferences [{\"Table\":\"" + candidate.ReferenceTable + "\",\"RelatedField\":\"<key field>\"}].";
+            }
         }
 
         protected override void EnrichReadResult(AxEdt element, IMetadataProvider provider, ReadObjectResult result)

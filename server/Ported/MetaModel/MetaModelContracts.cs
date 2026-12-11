@@ -51,6 +51,13 @@ namespace XppVsCode.Server.MetaModel
     {
         public string Name { get; set; }
         public string RelatedTable { get; set; }
+        // Read output only (tables): relation properties, so resending the read JSON keeps them.
+        public string Cardinality { get; set; }
+        public string RelatedTableCardinality { get; set; }
+        public string RelationshipType { get; set; }
+        public string OnDelete { get; set; }
+        public string Kind { get; set; }
+        public string Index { get; set; }
         public List<RelationConstraintDto> Constraints { get; set; } = new List<RelationConstraintDto>();
     }
 

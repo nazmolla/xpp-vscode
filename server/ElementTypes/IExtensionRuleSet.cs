@@ -44,6 +44,11 @@ namespace XppVsCode.Server.ElementTypes
     /// </summary>
     public sealed class ExtensionModificationCatalog
     {
+        // Display string and target (with its arguments) of a menu item, plus country/region codes; never the licenses,
+        // which would change the license of every standard role that grants the item.
+        private static readonly string[] MenuItemExtensionProperties =
+            { "Label", "HelpText", "Object", "ReportDesign", "EnumTypeParameter", "EnumParameter", "CountryRegionCodes" };
+
         private readonly IReadOnlyDictionary<string, IReadOnlyCollection<string>> _rootPropertyModifications;
         private readonly IReadOnlyCollection<string> _formControlModifications;
         private readonly IReadOnlyCollection<string> _formDataSourceModifications;
@@ -84,33 +89,34 @@ namespace XppVsCode.Server.ElementTypes
                 validationAsm, "Microsoft.Dynamics.AX.Metadata.Validation.AxWorkflowTemplateExtensionValidator", "supportedPropertyModification",
                 new[] { "CompletedEventHandler", "CanceledEventHandler", "StartedEventHandler" });
 
-            // Root-level PropertyModifications allowed per extension type (verified against Metadata.Validation IL).
+            // Root-level PropertyModifications allowed per extension type. Microsoft's validators expose only the
+            // field/control lists above, so these follow Microsoft Learn and what standard extensions do
+            // (PackagesLocalDirectory 10.0.2790.108 survey):
+            // - tables: https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/extensibility/modify-properties
+            // - EDTs: https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/extensibility/modify-edt
+            //   (NoOfDecimals only where the base sets NoOfDecimalsIsExtensible, see EdtExtensionRuleSet)
+            // - forms, enums, views, queries, menu items: "Customize through extension and overlayering"
+            //   https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/extensibility/customization-overlayering-extensions
+            //   (forms: caption; enums and views: country/region codes; queries: ranges, data sources and fields only) and
+            //   https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/analytics/extend-report-menu-items (menu items:
+            //   display string and target). Standard form extensions also change Pattern/UseCaptionFromMenuItem.
             var rootMods = new Dictionary<string, IReadOnlyCollection<string>>(StringComparer.OrdinalIgnoreCase)
             {
                 ["AxTableExtension"] = WrapSet(new[]
                 {
-                    "Label", "SingularLabel", "HelpText", "DeveloperDocumentation", "TitleField1", "TitleField2",
-                    "CacheLookup", "TableGroup", "ClusteredIndex", "PrimaryIndex", "ReplacementKey", "SaveDataPerCompany",
-                    "SaveDataPerPartition", "CreatedBy", "CreatedDateTime", "CreatedTransactionId", "ModifiedBy",
-                    "ModifiedDateTime", "ModifiedTransactionId", "CountryRegionCodes", "CreateRecIdIndex",
-                    "FormRef", "ListPageRef", "PreviewPartRef", "ReportRef", "AnalysisVisibility", "AllowRowVersionChangeTracking"
+                    "CountryRegionCodes", "CreatedBy", "CreatedDateTime", "FormRef", "ModifiedBy", "ModifiedDateTime",
+                    "PreviewPartRef", "Tags", "TitleField1", "TitleField2"
                 }),
-                ["AxEdtExtension"] = WrapSet(new[]
-                {
-                    "Label", "HelpText", "CollectionLabel", "FormHelp", "DisplayLength", "Alignment", "DisplayHeight",
-                    "NoOfDecimals", "ShowZero", "SignDisplay", "StringSize", "DatabaseStringSize", "CountryRegionCodes",
-                    "ButtonImage", "TimeFormat", "TimeHours", "TimeMinute", "TimeSeconds", "TimeSeparator",
-                    "DateDay", "DateFormat", "DateMonth", "DateSeparator", "DateYear"
-                }),
-                ["AxEnumExtension"] = WrapSet(new[] { "Label", "Help", "CountryRegionCodes", "DisplayLength", "Style" }),
-                ["AxFormExtension"] = WrapSet(new[] { "Caption", "Pattern", "PatternVersion", "Style", "TitleDataSource", "DataSource" }),
-                ["AxViewExtension"] = WrapSet(new[] { "Label", "SingularLabel", "DeveloperDocumentation", "TitleField1", "TitleField2", "FormRef" }),
-                ["AxDataEntityViewExtension"] = WrapSet(new[] { "Label", "DeveloperDocumentation", "FormRef", "PrimaryCompanyContext" }),
+                ["AxEdtExtension"] = WrapSet(new[] { "Label", "HelpText", "FormHelp", "CountryRegionCodes", "StringSize", "NoOfDecimals" }),
+                ["AxEnumExtension"] = WrapSet(new[] { "CountryRegionCodes" }),
+                ["AxFormExtension"] = WrapSet(new[] { "Caption", "Pattern", "PatternVersion", "UseCaptionFromMenuItem" }),
+                ["AxViewExtension"] = WrapSet(new[] { "CountryRegionCodes" }),
+                ["AxDataEntityViewExtension"] = WrapSet(new[] { "Label", "DeveloperDocumentation", "FormRef", "PrimaryCompanyContext", "SupportsSetBasedSqlOperations" }),
                 ["AxMenuExtension"] = WrapSet(new[] { "Label", "SetCompany" }),
-                ["AxMenuItemDisplayExtension"] = WrapSet(new[] { "Label", "HelpText", "Object", "ReportDesign", "CountryRegionCodes", "SubscriberAccessLevel", "MaintainUserLicense", "ViewUserLicense", "MultiSelect", "EnumTypeParameter", "EnumParameter", "NormalImage" }),
-                ["AxMenuItemActionExtension"] = WrapSet(new[] { "Label", "HelpText", "Object", "ReportDesign", "CountryRegionCodes", "SubscriberAccessLevel", "MaintainUserLicense", "ViewUserLicense", "MultiSelect", "EnumTypeParameter", "EnumParameter", "NormalImage" }),
-                ["AxMenuItemOutputExtension"] = WrapSet(new[] { "Label", "HelpText", "Object", "ReportDesign", "CountryRegionCodes", "SubscriberAccessLevel", "MaintainUserLicense", "ViewUserLicense", "MultiSelect", "EnumTypeParameter", "EnumParameter", "NormalImage" }),
-                ["AxQuerySimpleExtension"] = WrapSet(new[] { "Title", "Description", "Form" }),
+                ["AxMenuItemDisplayExtension"] = WrapSet(MenuItemExtensionProperties),
+                ["AxMenuItemActionExtension"] = WrapSet(MenuItemExtensionProperties),
+                ["AxMenuItemOutputExtension"] = WrapSet(MenuItemExtensionProperties),
+                ["AxQuerySimpleExtension"] = WrapSet(Array.Empty<string>()),
                 ["AxSecurityDutyExtension"] = WrapSet(new[] { "Label", "Description" }),
                 ["AxSecurityRoleExtension"] = WrapSet(new[] { "Label", "Description" }),
                 ["AxSkillExtension"] = WrapSet(new[] { "Description" }),

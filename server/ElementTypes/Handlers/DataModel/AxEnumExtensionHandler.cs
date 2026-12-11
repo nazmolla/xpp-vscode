@@ -78,6 +78,10 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                     errors.Add(new ValidationIssue("updateEnumValues[" + i + "].name", "Enum value '" + upd.Name + "' is not defined by this extension."));
             }
 
+            if (patch.AddValues.Concat(patch.UpdateValues).Any(v => v.Value.HasValue))
+                warnings.Add("Integer values of enum extension values are not stored: Microsoft assigns them during database synchronization "
+                    + "(\"Add values to enums through extension\"), so code must not depend on them. The given 'value's were ignored.");
+
             return new PatchPlan<EnumPatch>(patch, errors, warnings);
         }
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Microsoft.Dynamics.AX.Metadata.Core.MetaModel;
 using Microsoft.Dynamics.AX.Metadata.MetaModel;
 using Microsoft.Dynamics.AX.Metadata.Providers;
 using XppVsCode.Server.ElementTypes.Templates;
@@ -139,7 +140,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                     issues.Add(new ValidationIssue("FieldGroups[" + fg.Name + "]", "Field group '" + fg.Name + "' already exists on " + owner + "."));
             }
 
-            // Validate allowed root PropertyModifications.
+            // Validate allowed root PropertyModifications (Learn "Modify table properties through extension").
             var allowedRoot = new HashSet<string>(AllowedPropertyModifications, StringComparer.OrdinalIgnoreCase);
             foreach (var mod in candidate.PropertyModifications ?? Enumerable.Empty<AxPropertyModification>())
             {
@@ -148,8 +149,26 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 {
                     issues.Add(new ValidationIssue(
                         "PropertyModifications[" + mod.Name + "]",
-                        "Property '" + mod.Name + "' cannot be modified by AxTableExtension.",
+                        "Property '" + mod.Name + "' of a table cannot be modified by a table extension (Microsoft allows only the listed properties; "
+                        + "standard extensions change only CreatedBy/CreatedDateTime/ModifiedBy/ModifiedDateTime).",
                         allowedValues: allowedRoot.OrderBy(x => x, StringComparer.Ordinal).ToList()));
+                    continue;
+                }
+
+                string value = mod.Value?.Trim();
+                if (TrackingFieldOnBase(baseElement, mod.Name) && string.Equals(value, "No", StringComparison.OrdinalIgnoreCase))
+                {
+                    issues.Add(new ValidationIssue(
+                        "PropertyModifications[" + mod.Name + "]",
+                        mod.Name + " is Yes on '" + baseName + "'; an extension can set it to Yes but not back to No."));
+                }
+                else if ((string.Equals(mod.Name, "TitleField1", StringComparison.OrdinalIgnoreCase) || string.Equals(mod.Name, "TitleField2", StringComparison.OrdinalIgnoreCase))
+                    && !string.IsNullOrEmpty(value)
+                    && !takenFields.ContainsKey(value)
+                    && !(candidate.Fields ?? Enumerable.Empty<AxTableField>()).Any(f => string.Equals(f?.Name, value, StringComparison.OrdinalIgnoreCase))
+                    && !DataModelReferenceLookup.IsSystemField(value, out _))
+                {
+                    issues.Add(new ValidationIssue("PropertyModifications[" + mod.Name + "]", "Field '" + value + "' not found on '" + baseName + "' or its extensions."));
                 }
             }
 
@@ -185,6 +204,18 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             }
 
             return issues;
+        }
+
+        private static bool TrackingFieldOnBase(AxTable baseTable, string property)
+        {
+            switch (property?.ToLowerInvariant())
+            {
+                case "createdby": return baseTable.CreatedBy == NoYes.Yes;
+                case "createddatetime": return baseTable.CreatedDateTime == NoYes.Yes;
+                case "modifiedby": return baseTable.ModifiedBy == NoYes.Yes;
+                case "modifieddatetime": return baseTable.ModifiedDateTime == NoYes.Yes;
+                default: return false;
+            }
         }
     }
 
@@ -271,6 +302,9 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                     else if (!string.Equals(edtKind, fieldKind, StringComparison.OrdinalIgnoreCase))
                         issues.Add(new ValidationIssue(fPath + ".ExtendedDataType", "EDT '" + edt + "' (" + edtKind + ") does not match field base type '" + fieldKind + "'."));
                 }
+
+                if (field is AxTableFieldEnum efEdt && string.IsNullOrWhiteSpace(efEdt.EnumType) && !string.IsNullOrWhiteSpace(efEdt.ExtendedDataType))
+                    efEdt.EnumType = TableIncrementalPatcher.ResolveEdtEnumType(provider, efEdt.ExtendedDataType);
 
                 if (field is AxTableFieldEnum ef && !string.IsNullOrWhiteSpace(ef.EnumType) && !DataModelReferenceLookup.EnumExists(provider, ef.EnumType))
                     issues.Add(new ValidationIssue(fPath + ".EnumType", "Enum '" + ef.EnumType + "' not found."));

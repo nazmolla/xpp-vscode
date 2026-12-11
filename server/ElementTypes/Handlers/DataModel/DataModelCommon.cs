@@ -1047,7 +1047,17 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             foreach (var rel in relations)
             {
                 if (rel == null) continue;
-                var dto = new RelationDto { Name = rel.Name, RelatedTable = rel.RelatedTable };
+                var dto = new RelationDto
+                {
+                    Name = rel.Name,
+                    RelatedTable = rel.RelatedTable,
+                    Cardinality = rel.Cardinality.ToString(),
+                    RelatedTableCardinality = rel.RelatedTableCardinality.ToString(),
+                    RelationshipType = rel.RelationshipType.ToString(),
+                    OnDelete = rel.OnDelete.ToString(),
+                    Kind = rel is AxTableRelationForeignKey ? "ForeignKey" : null,
+                    Index = (rel as AxTableRelationForeignKey)?.Index
+                };
                 if (rel.Constraints != null)
                 {
                     foreach (var c in rel.Constraints.OfType<AxTableRelationConstraintField>())

@@ -53,6 +53,14 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
         public string Name { get; set; }
         public string RelatedTable { get; set; }
         public Dictionary<string, string> Properties { get; set; }
+        public Cardinality? Cardinality { get; set; }
+        public RelatedTableCardinality? RelatedTableCardinality { get; set; }
+        public RelationshipType? RelationshipType { get; set; }
+        public DeleteAction? OnDelete { get; set; }
+        /// <summary>"ForeignKey", "Normal" or null (decided from the constraints).</summary>
+        public string Kind { get; set; }
+        /// <summary>Index of the related table a foreign-key relation uses (resolved during validation).</summary>
+        public string Index { get; set; }
         public List<TableRelationConstraintPatchEntry> Constraints { get; set; } = new List<TableRelationConstraintPatchEntry>();
     }
 
@@ -86,6 +94,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
         public List<TableIndexPatchEntry> Indexes { get; } = new List<TableIndexPatchEntry>();
         public List<string> RemoveIndexes { get; } = new List<string>();
         public List<TableFieldGroupPatchEntry> FieldGroups { get; } = new List<TableFieldGroupPatchEntry>();
+        /// <summary>Table extensions: fields added to a field group of the base table or another extension.</summary>
+        public List<TableFieldGroupPatchEntry> FieldGroupExtensions { get; } = new List<TableFieldGroupPatchEntry>();
         public List<string> RemoveFieldGroups { get; } = new List<string>();
         public List<TableRelationPatchEntry> Relations { get; } = new List<TableRelationPatchEntry>();
         public List<string> RemoveRelations { get; } = new List<string>();
@@ -175,7 +185,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 ownRelations: current?.Relations,
                 ownMappings: current?.Mappings,
                 ownDeleteActions: current?.DeleteActions,
-                ownFieldMods: null);
+                ownFieldMods: null,
+                ownFieldGroupExtensions: null);
 
         public PatchPlan<TablePatch> BindAndValidate(IReadOnlyDictionary<string, object> rawRequest, AxTableExtension current, bool isCreate)
         {
@@ -193,7 +204,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 ownRelations: current?.Relations,
                 ownMappings: current?.Mappings,
                 ownDeleteActions: null,
-                ownFieldMods: current?.FieldModifications);
+                ownFieldMods: current?.FieldModifications,
+                ownFieldGroupExtensions: current?.FieldGroupExtensions);
         }
 
         public IReadOnlyList<string> Apply(AxTable target, TablePatch patch) =>
@@ -205,6 +217,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 target.Mappings,
                 target.DeleteActions,
                 ownFieldMods: null,
+                fieldGroupExtensions: null,
                 patch: patch);
 
         public IReadOnlyList<string> Apply(AxTableExtension target, TablePatch patch) =>
@@ -216,6 +229,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 target.Mappings,
                 ownDeleteActions: null,
                 ownFieldMods: target.FieldModifications,
+                fieldGroupExtensions: target.FieldGroupExtensions,
                 patch: patch);
 
         public IReadOnlyList<ValidationIssue> ValidateAndApply(
@@ -276,7 +290,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             KeyedObjectCollection<AxTableRelation> ownRelations,
             KeyedObjectCollection<AxTableMapping> ownMappings,
             KeyedObjectCollection<AxTableDeleteAction> ownDeleteActions,
-            KeyedObjectCollection<AxExtensionModification> ownFieldMods)
+            KeyedObjectCollection<AxExtensionModification> ownFieldMods,
+            KeyedObjectCollection<AxTableFieldGroupExtension> ownFieldGroupExtensions)
         {
             var errors = new List<ValidationIssue>();
             var warnings = new List<string>();
@@ -453,7 +468,12 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             if (!isCreate)
             {
                 CheckOwnCollectionRemoval(ownIndexes, patch.RemoveIndexes, "removeIndexes", errors);
-                CheckOwnCollectionRemoval(ownFieldGroups, patch.RemoveFieldGroups, "removeFieldGroups", errors);
+                CheckOwnCollectionRemoval(
+                    (ownFieldGroups ?? Enumerable.Empty<AxTableFieldGroup>()).Select(g => g?.Name)
+                        .Concat((ownFieldGroupExtensions ?? Enumerable.Empty<AxTableFieldGroupExtension>()).Select(g => g?.Name))
+                        .Where(n => n != null)
+                        .Select(n => new AxTableFieldGroup { Name = n }),
+                    patch.RemoveFieldGroups, "removeFieldGroups", errors);
                 CheckOwnCollectionRemoval(ownRelations, patch.RemoveRelations, "removeRelations", errors);
                 CheckOwnCollectionRemoval(ownMappings, patch.RemoveMappings, "removeMappings", errors);
                 if (!isExtension)
@@ -495,7 +515,196 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 }
             }
 
+            ValidateIndexes(patch, errors);
+            if (isExtension)
+                SplitFieldGroupExtensions(patch, provider, objectName, baseTableName, ownFieldGroups, ownFieldGroupExtensions, errors);
+            ResolveRelations(patch, provider, errors);
+            if (!isExtension)
+                ResolveDeleteActionRelations(patch, provider, objectName, errors, warnings);
+
             return new PatchPlan<TablePatch>(patch, errors, warnings);
+        }
+
+        // Standard: 0 of 12,224 alternate keys allow duplicates (an alternate key is a unique natural key).
+        private static void ValidateIndexes(TablePatch patch, List<ValidationIssue> errors)
+        {
+            for (int i = 0; i < patch.Indexes.Count; i++)
+            {
+                var ix = patch.Indexes[i];
+                if (ix.AlternateKey && ix.AllowDuplicates)
+                {
+                    errors.Add(new ValidationIssue(
+                        "indexes[" + i + "]",
+                        "Index '" + ix.Name + "' cannot be an alternate key and allow duplicates: an alternate key is unique. "
+                        + "Use allowDuplicates false for a key, or alternateKey false for a non-unique index."));
+                }
+            }
+        }
+
+        /// <summary>
+        /// A table extension adds fields to a field group of the base table (or of another extension) through an
+        /// AxTableFieldGroupExtension; a second AxTableFieldGroup with the same name would be a duplicate.
+        /// </summary>
+        private static void SplitFieldGroupExtensions(
+            TablePatch patch,
+            IMetadataProvider provider,
+            string objectName,
+            string baseTableName,
+            KeyedObjectCollection<AxTableFieldGroup> ownFieldGroups,
+            KeyedObjectCollection<AxTableFieldGroupExtension> ownFieldGroupExtensions,
+            List<ValidationIssue> errors)
+        {
+            if (patch.FieldGroups.Count == 0) return;
+            var foreignGroups = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var baseTable = provider?.Tables?.Read(baseTableName);
+            foreach (var fg in baseTable?.FieldGroups ?? Enumerable.Empty<AxTableFieldGroup>())
+                if (!string.IsNullOrEmpty(fg?.Name)) foreignGroups.Add(fg.Name);
+            if (provider?.TableExtensions != null)
+            {
+                foreach (string extKey in DataModelReferenceLookup.GetExtensionKeys(provider.TableExtensions.GetPrimaryKeys(), baseTableName))
+                {
+                    if (string.Equals(extKey, objectName, StringComparison.OrdinalIgnoreCase)) continue;
+                    foreach (var fg in provider.TableExtensions.Read(extKey)?.FieldGroups ?? Enumerable.Empty<AxTableFieldGroup>())
+                        if (!string.IsNullOrEmpty(fg?.Name)) foreignGroups.Add(fg.Name);
+                }
+            }
+            foreach (var fge in ownFieldGroupExtensions ?? Enumerable.Empty<AxTableFieldGroupExtension>())
+                if (!string.IsNullOrEmpty(fge?.Name)) foreignGroups.Add(fge.Name);
+
+            for (int i = patch.FieldGroups.Count - 1; i >= 0; i--)
+            {
+                var fg = patch.FieldGroups[i];
+                if (!foreignGroups.Contains(fg.Name) || FindNamed(ownFieldGroups, fg.Name) != null) continue;
+                if (!string.IsNullOrEmpty(fg.Label) || fg.AutoPopulate.HasValue)
+                {
+                    errors.Add(new ValidationIssue(
+                        "fieldGroups[" + i + "]",
+                        "Field group '" + fg.Name + "' belongs to '" + baseTableName + "' (or another extension): an extension can only add fields to it, "
+                        + "not change its label or AutoPopulate. Pass only 'name' and 'fields'."));
+                    continue;
+                }
+                patch.FieldGroups.RemoveAt(i);
+                patch.FieldGroupExtensions.Insert(0, fg);
+            }
+        }
+
+        /// <summary>
+        /// Resolves the relation kind (foreign key on the related table's primary key, an alternate key or RecId, as 27,760 of
+        /// 46,626 standard relations are) and checks the related index.
+        /// </summary>
+        private static void ResolveRelations(
+            TablePatch patch,
+            IMetadataProvider provider,
+            List<ValidationIssue> errors)
+        {
+            for (int i = 0; i < patch.Relations.Count; i++)
+            {
+                var rel = patch.Relations[i];
+                string rPath = "relations[" + i + "]";
+                if (string.Equals(rel.Kind, "Normal", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!string.IsNullOrEmpty(rel.Index))
+                        errors.Add(new ValidationIssue(rPath + ".index", "'index' applies to foreign-key relations only (kind 'ForeignKey')."));
+                    continue;
+                }
+
+                bool explicitFk = string.Equals(rel.Kind, "ForeignKey", StringComparison.OrdinalIgnoreCase) || !string.IsNullOrEmpty(rel.Index);
+                bool onlyFieldConstraints = rel.Constraints.Count > 0
+                    && rel.Constraints.All(c => string.IsNullOrEmpty(c.ConstraintKind) || "Field".Equals(c.ConstraintKind, StringComparison.OrdinalIgnoreCase));
+                string relatedName = rel.RelatedTable;
+                AxTable related = string.IsNullOrEmpty(relatedName) || provider?.Tables == null ? null : provider.Tables.Read(relatedName);
+
+                string keyIndex = onlyFieldConstraints ? FindKeyIndex(related, rel.Constraints.Select(c => c.RelatedField).ToList()) : null;
+                if (!string.IsNullOrEmpty(rel.Index))
+                {
+                    bool known = string.Equals(rel.Index, "RecId", StringComparison.OrdinalIgnoreCase)
+                        || (related?.Indexes ?? Enumerable.Empty<AxTableIndex>()).Any(ix => string.Equals(ix?.Name, rel.Index, StringComparison.OrdinalIgnoreCase));
+                    if (!known && related != null)
+                        errors.Add(new ValidationIssue(rPath + ".index", "Index '" + rel.Index + "' not found on '" + relatedName + "'."));
+                    rel.Kind = "ForeignKey";
+                }
+                else if (keyIndex != null)
+                {
+                    rel.Kind = "ForeignKey";
+                    rel.Index = keyIndex;
+                }
+                else if (explicitFk)
+                {
+                    errors.Add(new ValidationIssue(
+                        rPath + ".kind",
+                        "A foreign-key relation must relate the fields of a unique key of '" + relatedName + "' (its primary index, an alternate key, or RecId)"
+                        + "; pass 'index' with the related key's name, or use kind 'Normal'."));
+                }
+                else
+                {
+                    rel.Kind = "Normal";
+                }
+            }
+        }
+
+        /// <summary>The related table's unique index whose fields are exactly <paramref name="relatedFields"/>: RecId, the primary index, then alternate keys.</summary>
+        private static string FindKeyIndex(AxTable related, List<string> relatedFields)
+        {
+            if (relatedFields.Count == 0 || relatedFields.Any(string.IsNullOrEmpty)) return null;
+            if (relatedFields.Count == 1 && string.Equals(relatedFields[0], "RecId", StringComparison.OrdinalIgnoreCase))
+                return "RecId";
+            if (related == null) return null;
+            var wanted = new HashSet<string>(relatedFields, StringComparer.OrdinalIgnoreCase);
+            bool Matches(AxTableIndex ix) =>
+                ix != null && ix.AllowDuplicates != NoYes.Yes && ix.Fields != null && ix.Fields.Count == wanted.Count
+                && ix.Fields.All(f => wanted.Contains(f?.DataField ?? f?.Name ?? ""));
+            var indexes = related.Indexes ?? Enumerable.Empty<AxTableIndex>();
+            var primary = indexes.FirstOrDefault(ix => string.Equals(ix?.Name, related.PrimaryIndex, StringComparison.OrdinalIgnoreCase));
+            if (Matches(primary)) return primary.Name;
+            return indexes.FirstOrDefault(ix => ix?.AlternateKey == NoYes.Yes && Matches(ix))?.Name;
+        }
+
+        /// <summary>
+        /// Fills a delete action's Relation with the child table's relation to this table (standard delete actions that name a
+        /// relation name that one, 193 of 194) and checks a given one.
+        /// </summary>
+        private static void ResolveDeleteActionRelations(
+            TablePatch patch,
+            IMetadataProvider provider,
+            string tableName,
+            List<ValidationIssue> errors,
+            List<string> warnings)
+        {
+            for (int i = 0; i < patch.DeleteActions.Count; i++)
+            {
+                var da = patch.DeleteActions[i];
+                var child = provider?.Tables?.Read(da.Table);
+                if (child == null)
+                {
+                    errors.Add(new ValidationIssue("deleteActions[" + i + "].table", "Table '" + da.Table + "' not found."));
+                    continue;
+                }
+                var toThis = (child.Relations ?? Enumerable.Empty<AxTableRelation>())
+                    .Where(r => r != null && string.Equals(r.RelatedTable, tableName, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                if (!string.IsNullOrEmpty(da.Relation))
+                {
+                    if (!toThis.Any(r => string.Equals(r.Name, da.Relation, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        errors.Add(new ValidationIssue(
+                            "deleteActions[" + i + "].relation",
+                            "'" + da.Table + "' has no relation '" + da.Relation + "' to '" + tableName + "'."
+                            + (toThis.Count > 0 ? " Its relations to '" + tableName + "': " + string.Join(", ", toThis.Select(r => r.Name)) + "." : "")));
+                    }
+                    continue;
+                }
+                if (toThis.Count == 1)
+                {
+                    da.Relation = toThis[0].Name;
+                }
+                else
+                {
+                    da.Relation = "";
+                    warnings.Add(toThis.Count == 0
+                        ? "Delete action on '" + da.Table + "': it has no relation to '" + tableName + "'; add one (relation onDelete on '" + da.Table + "' is the modern way to cascade or restrict deletes)."
+                        : "Delete action on '" + da.Table + "': it has " + toThis.Count + " relations to '" + tableName + "' (" + string.Join(", ", toThis.Select(r => r.Name)) + "); pass 'relation' to say which one.");
+                }
+            }
         }
 
         private IReadOnlyList<string> ApplyCore(
@@ -506,6 +715,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             KeyedObjectCollection<AxTableMapping> mappings,
             KeyedObjectCollection<AxTableDeleteAction> ownDeleteActions,
             KeyedObjectCollection<AxExtensionModification> ownFieldMods,
+            KeyedObjectCollection<AxTableFieldGroupExtension> fieldGroupExtensions,
             TablePatch patch)
         {
             var report = new List<string>();
@@ -522,6 +732,9 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 var existing = FindNamed(fieldGroups, name);
                 if (existing != null && fieldGroups.Remove(existing.Name))
                     report.Add("Field group removed: " + existing.Name);
+                var existingExt = FindNamed(fieldGroupExtensions, name);
+                if (existingExt != null && fieldGroupExtensions.Remove(existingExt.Name))
+                    report.Add("Field group extension removed: " + existingExt.Name);
             }
             foreach (string name in patch.RemoveIndexes)
             {
@@ -572,6 +785,13 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                                 report.Add("  removed from field group " + grp.Name);
                         }
                     }
+                    foreach (var grp in fieldGroupExtensions ?? Enumerable.Empty<AxTableFieldGroupExtension>())
+                    {
+                        var member = grp?.Fields?.FirstOrDefault(m =>
+                            string.Equals(m.DataField ?? m.Name, f.Name, StringComparison.OrdinalIgnoreCase));
+                        if (member != null && grp.Fields.Remove(member.Name))
+                            report.Add("  removed from field group extension " + grp.Name);
+                    }
                 }
             }
 
@@ -612,25 +832,55 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             foreach (var fg in patch.FieldGroups)
             {
                 var prev = FindNamed(fieldGroups, fg.Name);
+                int position = prev != null ? fieldGroups.IndexOf(prev) : -1;
                 if (prev != null) fieldGroups.Remove(prev.Name);
                 var axFg = new AxTableFieldGroup { Name = fg.Name };
                 if (!string.IsNullOrEmpty(fg.Label)) axFg.Label = fg.Label;
+                // Replacing a group keeps its AutoPopulate (18,146 of 18,533 standard AutoIdentification groups have Yes).
                 if (fg.AutoPopulate.HasValue) axFg.AutoPopulate = fg.AutoPopulate.Value ? NoYes.Yes : NoYes.No;
+                else if (prev != null) axFg.AutoPopulate = prev.AutoPopulate;
+                else if (string.Equals(fg.Name, "AutoIdentification", StringComparison.OrdinalIgnoreCase)) axFg.AutoPopulate = NoYes.Yes;
                 foreach (string fn in fg.Fields)
                     axFg.Fields.Add(new AxTableFieldGroupField { Name = fn, DataField = fn });
-                fieldGroups.Add(axFg);
+                if (position >= 0 && position <= fieldGroups.Count) fieldGroups.Insert(position, axFg);
+                else fieldGroups.Add(axFg);
                 report.Add((prev != null ? "Field group replaced: " : "Field group added: ") + fg.Name);
+            }
+
+            if (fieldGroupExtensions != null)
+            {
+                foreach (var fg in patch.FieldGroupExtensions)
+                {
+                    var ext = FindNamed(fieldGroupExtensions, fg.Name);
+                    if (ext == null)
+                    {
+                        ext = new AxTableFieldGroupExtension { Name = fg.Name };
+                        fieldGroupExtensions.Add(ext);
+                    }
+                    foreach (string fn in fg.Fields)
+                    {
+                        if (ext.Fields.Any(m => string.Equals(m.DataField ?? m.Name, fn, StringComparison.OrdinalIgnoreCase))) continue;
+                        ext.Fields.Add(new AxTableFieldGroupField { Name = fn, DataField = fn });
+                    }
+                    report.Add("Fields added to field group " + fg.Name + " (field group extension): " + string.Join(", ", fg.Fields));
+                }
             }
 
             foreach (var rel in patch.Relations)
             {
                 var prev = FindNamed(relations, rel.Name);
                 if (prev != null) relations.Remove(prev.Name);
-                var axRel = new AxTableRelation
-                {
-                    Name = rel.Name,
-                    RelatedTable = rel.RelatedTable
-                };
+                AxTableRelation axRel = string.Equals(rel.Kind, "ForeignKey", StringComparison.OrdinalIgnoreCase)
+                    ? new AxTableRelationForeignKey { Index = rel.Index }
+                    : new AxTableRelation();
+                axRel.Name = rel.Name;
+                axRel.RelatedTable = rel.RelatedTable;
+                // Standard: 98% of 46,626 relations set these; ZeroMore/ZeroOne/Association are the usual foreign-key values.
+                axRel.Cardinality = rel.Cardinality ?? Cardinality.ZeroMore;
+                axRel.RelatedTableCardinality = rel.RelatedTableCardinality
+                    ?? (ConstraintFieldsMandatory(rel, fields, patch.BaseTableName) ? RelatedTableCardinality.ExactlyOne : RelatedTableCardinality.ZeroOne);
+                axRel.RelationshipType = rel.RelationshipType ?? RelationshipType.Association;
+                if (rel.OnDelete.HasValue) axRel.OnDelete = rel.OnDelete.Value;
                 if (rel.Properties != null && rel.Properties.Count > 0)
                     _graphMapper.ApplyScalarProperties(axRel, rel.Properties);
 
@@ -662,7 +912,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                     {
                         axRel.Constraints.Add(new AxTableRelationConstraintField
                         {
-                            Name = !string.IsNullOrEmpty(c.Name) ? c.Name : (c.Field ?? "") + "_" + (c.RelatedField ?? ""),
+                            // Standard names a field constraint after its field (42,677 of 47,700; none Field_RelatedField).
+                            Name = !string.IsNullOrEmpty(c.Name) ? c.Name : (c.Field ?? c.RelatedField ?? ""),
                             Field = c.Field,
                             RelatedField = c.RelatedField
                         });
@@ -740,12 +991,52 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             return report;
         }
 
+        /// <summary>EnumType of an enum EDT, following its Extends chain; null when the EDT is not an enum EDT.</summary>
+        internal static string ResolveEdtEnumType(IMetadataProvider provider, string edtName)
+        {
+            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string current = edtName;
+            while (provider != null && !string.IsNullOrWhiteSpace(current) && visited.Add(current))
+            {
+                AxEdt edt = DataModelReferenceLookup.ReadEdt(provider, current);
+                if (!(edt is AxEdtEnum edtEnum)) return null;
+                if (!string.IsNullOrWhiteSpace(edtEnum.EnumType)) return edtEnum.EnumType;
+                current = edt.Extends;
+            }
+            return null;
+        }
+
+        /// <summary>True when every field of the relation's field constraints is mandatory (the related record then always exists).</summary>
+        private bool ConstraintFieldsMandatory(TableRelationPatchEntry rel, KeyedObjectCollection<AxTableField> ownFields, string baseTableName)
+        {
+            var names = rel.Constraints
+                .Where(c => string.IsNullOrEmpty(c.ConstraintKind) || "Field".Equals(c.ConstraintKind, StringComparison.OrdinalIgnoreCase))
+                .Select(c => c.Field)
+                .ToList();
+            if (names.Count == 0 || names.Any(string.IsNullOrEmpty)) return false;
+            Dictionary<string, AxTableField> others = null;
+            foreach (string n in names)
+            {
+                var f = FindNamed(ownFields, n);
+                if (f == null)
+                {
+                    others = others ?? DataModelReferenceLookup.GetEffectiveTableFields(_providerAccessor(), baseTableName);
+                    if (others == null || !others.TryGetValue(n, out f)) return false;
+                }
+                if (f.Mandatory != NoYes.Yes) return false;
+            }
+            return true;
+        }
+
         private void ApplyFieldValues(AxTableField target, TableFieldPatchEntry entry)
         {
             if (!string.IsNullOrEmpty(entry.ExtendedDataType))
                 target.GetType().GetProperty("ExtendedDataType")?.SetValue(target, entry.ExtendedDataType);
             if (target is AxTableFieldEnum ef && !string.IsNullOrEmpty(entry.EnumType))
                 ef.EnumType = entry.EnumType;
+            // An enum field typed by an enum EDT also carries the enum (50,542 of 50,791 standard enum fields have EnumType).
+            if (target is AxTableFieldEnum ef2 && string.IsNullOrEmpty(ef2.EnumType) && !string.IsNullOrEmpty(ef2.ExtendedDataType))
+                ef2.EnumType = ResolveEdtEnumType(_providerAccessor(), ef2.ExtendedDataType);
             if (entry.Label != null)
                 target.Label = entry.Label;
             if (entry.HelpText != null)
@@ -813,6 +1104,30 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             }
         }
 
+        private static readonly string[] FieldItemKeys = { "name", "fieldType", "$type", "extendedDataType", "enumType", "label", "helpText", "properties" };
+        private static readonly string[] IndexItemKeys = { "name", "allowDuplicates", "alternateKey", "fields" };
+        private static readonly string[] FieldGroupItemKeys = { "name", "label", "autoPopulate", "fields" };
+        private static readonly string[] RelationItemKeys =
+            { "name", "relatedTable", "constraints", "cardinality", "relatedTableCardinality", "relationshipType", "onDelete", "kind", "index", "properties" };
+        private static readonly string[] ConstraintItemKeys = { "$type", "constraintType", "type", "name", "field", "relatedField", "value", "valueStr" };
+        private static readonly string[] MappingItemKeys = { "name", "mappingTable", "map", "connections" };
+        private static readonly string[] ConnectionItemKeys = { "mapField", "mapFieldTo" };
+        private static readonly string[] DeleteActionItemKeys = { "name", "table", "deleteAction", "action", "relation" };
+        private static readonly string[] FieldModificationItemKeys = { "name", "properties" };
+
+        /// <summary>Reports keys the item does not know instead of dropping them silently (a dropped key loses what the caller asked for).</summary>
+        private static void CheckItemKeys(IReadOnlyDictionary<string, object> item, string path, string[] allowed, List<ValidationIssue> errors, string hint = null)
+        {
+            if (item == null) return;
+            foreach (string key in item.Keys)
+            {
+                if (allowed.Any(a => string.Equals(a, key, StringComparison.OrdinalIgnoreCase))) continue;
+                errors.Add(new ValidationIssue(
+                    path + "." + key,
+                    "Unknown key '" + key + "'. Allowed keys: " + string.Join(", ", allowed) + "." + (hint != null ? " " + hint : "")));
+            }
+        }
+
         private static void ParseRemovals(
             IReadOnlyDictionary<string, object> req,
             string key,
@@ -844,6 +1159,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             {
                 var d = objs[i];
                 string itemPath = key + "[" + i + "]";
+                CheckItemKeys(d, itemPath, FieldItemKeys, errors,
+                    "Set other field properties in 'properties', e.g. {\"Mandatory\":\"Yes\",\"AllowEdit\":\"No\"}.");
                 string name = PatchJsonReader.ReadString(d, "name", "Name")?.Trim();
                 if (string.IsNullOrWhiteSpace(name))
                 {
@@ -908,6 +1225,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             {
                 var d = objs[i];
                 string itemPath = "indexes[" + i + "]";
+                CheckItemKeys(d, itemPath, IndexItemKeys, errors);
                 string name = PatchJsonReader.ReadString(d, "name", "Name")?.Trim();
                 if (string.IsNullOrWhiteSpace(name))
                 {
@@ -941,6 +1259,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             {
                 var d = objs[i];
                 string itemPath = "fieldGroups[" + i + "]";
+                CheckItemKeys(d, itemPath, FieldGroupItemKeys, errors);
                 string name = PatchJsonReader.ReadString(d, "name", "Name")?.Trim();
                 if (string.IsNullOrWhiteSpace(name))
                 {
@@ -970,6 +1289,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             {
                 var d = objs[i];
                 string itemPath = "relations[" + i + "]";
+                CheckItemKeys(d, itemPath, RelationItemKeys, errors);
                 string name = PatchJsonReader.ReadString(d, "name", "Name")?.Trim();
                 if (string.IsNullOrWhiteSpace(name))
                 {
@@ -981,8 +1301,24 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 {
                     Name = name,
                     RelatedTable = PatchJsonReader.ReadString(d, "relatedTable", "RelatedTable")?.Trim(),
-                    Properties = PatchJsonReader.ReadStringDictionary(d, "properties", itemPath, errors)
+                    Properties = PatchJsonReader.ReadStringDictionary(d, "properties", itemPath, errors),
+                    Cardinality = ReadEnumKey<Cardinality>(d, "cardinality", itemPath, errors),
+                    RelatedTableCardinality = ReadEnumKey<RelatedTableCardinality>(d, "relatedTableCardinality", itemPath, errors),
+                    RelationshipType = ReadEnumKey<RelationshipType>(d, "relationshipType", itemPath, errors),
+                    OnDelete = ReadEnumKey<DeleteAction>(d, "onDelete", itemPath, errors),
+                    Index = PatchJsonReader.ReadString(d, "index", "Index")?.Trim()
                 };
+
+                string kind = PatchJsonReader.ReadString(d, "kind", "Kind")?.Trim();
+                if (!string.IsNullOrEmpty(kind))
+                {
+                    if (kind.StartsWith("AxTableRelation", StringComparison.OrdinalIgnoreCase))
+                        kind = kind.Substring("AxTableRelation".Length);
+                    if (kind.Length == 0) kind = "Normal";
+                    if (!"ForeignKey".Equals(kind, StringComparison.OrdinalIgnoreCase) && !"Normal".Equals(kind, StringComparison.OrdinalIgnoreCase))
+                        errors.Add(new ValidationIssue(itemPath + ".kind", "Unknown relation kind '" + kind + "'.", allowedValues: new[] { "ForeignKey", "Normal" }));
+                    rel.Kind = kind;
+                }
 
                 var cObjs = PatchJsonReader.ReadObjectArray(d, "constraints", itemPath + ".constraints", errors);
                 if (cObjs != null)
@@ -991,6 +1327,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                     {
                         var cd = cObjs[cIdx];
                         string cPath = itemPath + ".constraints[" + cIdx + "]";
+                        CheckItemKeys(cd, cPath, ConstraintItemKeys, errors);
                         string cType = PatchJsonReader.ReadString(cd, "$type", "constraintType", "type") ?? "Field";
                         if (cType.StartsWith("AxTableRelationConstraint", StringComparison.OrdinalIgnoreCase))
                             cType = cType.Substring("AxTableRelationConstraint".Length);
@@ -1011,6 +1348,17 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             }
         }
 
+        private static TEnum? ReadEnumKey<TEnum>(IReadOnlyDictionary<string, object> d, string key, string itemPath, List<ValidationIssue> errors)
+            where TEnum : struct
+        {
+            string raw = PatchJsonReader.ReadString(d, key)?.Trim();
+            if (string.IsNullOrEmpty(raw)) return null;
+            if (Enum.TryParse(raw, ignoreCase: true, out TEnum value) && Enum.IsDefined(typeof(TEnum), value) && !int.TryParse(raw, out _))
+                return value;
+            errors.Add(new ValidationIssue(itemPath + "." + key, "Invalid " + key + " '" + raw + "'.", allowedValues: Enum.GetNames(typeof(TEnum))));
+            return null;
+        }
+
         private static void ParseMappings(
             IReadOnlyDictionary<string, object> req,
             List<TableMappingPatchEntry> target,
@@ -1023,6 +1371,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             {
                 var d = objs[i];
                 string itemPath = "mappings[" + i + "]";
+                CheckItemKeys(d, itemPath, MappingItemKeys, errors);
                 string mappingTable = PatchJsonReader.ReadString(d, "mappingTable", "MappingTable", "map", "name", "Name")?.Trim();
                 string name = PatchJsonReader.ReadString(d, "name", "Name")?.Trim() ?? mappingTable;
                 if (string.IsNullOrWhiteSpace(mappingTable))
@@ -1043,6 +1392,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                     for (int cIdx = 0; cIdx < cObjs.Count; cIdx++)
                     {
                         var cd = cObjs[cIdx];
+                        CheckItemKeys(cd, itemPath + ".connections[" + cIdx + "]", ConnectionItemKeys, errors);
                         string mapField = PatchJsonReader.ReadString(cd, "mapField", "MapField")?.Trim();
                         string mapFieldTo = PatchJsonReader.ReadString(cd, "mapFieldTo", "MapFieldTo")?.Trim();
                         if (string.IsNullOrWhiteSpace(mapField) || string.IsNullOrWhiteSpace(mapFieldTo))
@@ -1069,6 +1419,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             {
                 var d = objs[i];
                 string itemPath = "deleteActions[" + i + "]";
+                CheckItemKeys(d, itemPath, DeleteActionItemKeys, errors);
                 string table = PatchJsonReader.ReadString(d, "table", "Table")?.Trim();
                 string name = PatchJsonReader.ReadString(d, "name", "Name")?.Trim() ?? table;
                 if (string.IsNullOrWhiteSpace(table))
@@ -1113,6 +1464,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             {
                 var d = objs[i];
                 string itemPath = "fieldModifications[" + i + "]";
+                CheckItemKeys(d, itemPath, FieldModificationItemKeys, errors);
                 string name = PatchJsonReader.ReadString(d, "name", "Name")?.Trim();
                 if (string.IsNullOrWhiteSpace(name))
                 {

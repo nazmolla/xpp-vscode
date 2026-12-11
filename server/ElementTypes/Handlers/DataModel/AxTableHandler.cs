@@ -178,6 +178,9 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                             issues.Add(new ValidationIssue(fPath + ".ExtendedDataType", "EDT '" + edt + "' (" + edtKind + ") does not match field base type '" + fieldKind + "'."));
                     }
 
+                    if (field is AxTableFieldEnum edtEnumField && string.IsNullOrWhiteSpace(edtEnumField.EnumType) && !string.IsNullOrWhiteSpace(edtEnumField.ExtendedDataType))
+                        edtEnumField.EnumType = TableIncrementalPatcher.ResolveEdtEnumType(provider, edtEnumField.ExtendedDataType);
+
                     if (field is AxTableFieldEnum enumField && !string.IsNullOrWhiteSpace(enumField.EnumType)
                         && !DataModelReferenceLookup.EnumExists(provider, enumField.EnumType))
                     {
@@ -213,6 +216,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 {
                     if (idx == null) continue;
                     knownIndexes.Add(idx.Name);
+                    if (idx.AlternateKey == NoYes.Yes && idx.AllowDuplicates == NoYes.Yes)
+                        issues.Add(new ValidationIssue("Indexes[" + idx.Name + "]", "Index '" + idx.Name + "' cannot be an alternate key and allow duplicates: an alternate key is unique."));
                     foreach (var ixField in idx.Fields ?? Enumerable.Empty<AxTableIndexField>())
                     {
                         string df = ixField?.DataField ?? ixField?.Name;
