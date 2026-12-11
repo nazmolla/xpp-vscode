@@ -94,6 +94,9 @@ namespace XppVsCode.Server
                 });
 
             elementSystem.Registry.VerifyPlatformCoverage(provider: null, throwOnMissing: true);
+            if (elementSystem.Registry.TryGet("AxForm", out var formHandler)
+                && formHandler is XppVsCode.Server.ElementTypes.Handlers.UserInterface.AxFormHandler axFormHandler)
+                axFormHandler.PatternApplier = bridge.ApplyFormPatternJson;
 
             var schemaProvider = elementSystem.SchemaProvider;
             bridge.ConfigurePhase2Services(

@@ -159,6 +159,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
             bool isCreate)
         {
             var issues = new List<ValidationIssue>();
+            if (isCreate && string.IsNullOrWhiteSpace(candidate.Label))
+                issues.Add(new ValidationIssue("Label", "AxPartCueGroup '" + candidate.Name + "' requires 'Label' (a label id such as @MyLabels:Summary): every standard cue group has one; it is the group's caption."));
             if (candidate.Cues == null)
                 return issues;
 

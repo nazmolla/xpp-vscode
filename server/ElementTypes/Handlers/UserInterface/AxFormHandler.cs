@@ -225,10 +225,11 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
                     errors.Add(new ValidationIssue(cPath + ".previousSibling", "Base-form control '" + cDto.Name + "' cannot anchor after extension control '" + sibNode.Name + "' (" + sibNode.AddedByExtension + ")."));
                 }
                 string inheritedDs = parentNode?.Control?.GetType().GetProperty("DataSource")?.GetValue(parentNode.Control) as string;
-                _support.ValidateControlDefinition(cDto, inheritedDs, before, dsTables, provider, newNames, cPath, errors);
+                _support.ValidateControlDefinition(cDto, inheritedDs, before, dsTables, provider, newNames, cPath, errors, warnings);
                 if (errors.Count == errBefore)
                     _support.RegisterValidatedControlInView(controlsView, parentNode, cDto, addedByExtension: null);
             }
+            FormAuthoringSupport.ValidateQuickFilterTargets(patch.Controls, controlsView, "controls", errors, warnings);
 
             if (errors.Count > 0)
                 return new PatchPlan<FormPatch>(patch, errors, warnings);
@@ -954,14 +955,93 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
             if (guardErr != null)
                 return new MetaModelResult { Success = false, Message = guardErr + " Nothing was saved." };
 
+            // A pattern is more than the Design property: its controls and versioned property values. Save the form without it,
+            // then apply it with the pattern engine (as xpp_apply_form_pattern), so one call gives a form that passes the pattern check.
+            string pattern = TakeDesignPattern(ref input, out string patternVersion);
+            if (pattern != null)
+            {
+                string refusal = CheckPatternRequest(input.ObjectName, pattern, patternVersion);
+                if (refusal != null)
+                    return new MetaModelResult { Success = false, Message = refusal + " Nothing was saved." };
+            }
+
             _activeInput.Value = input;
             MetaModelResult res;
             try { res = base.Create(input); }
             finally { _activeInput.Value = null; }
 
             if (res.Success)
+            {
                 AppendDesignAliasReport(input, res);
+                if (pattern != null)
+                {
+                    string applied = ApplyRequestedPattern(input, pattern, patternVersion, res);
+                    res.Message += "\n" + applied;
+                }
+            }
             return res;
+        }
+
+        /// <summary>Applies a form pattern with the pattern engine: body as xpp_apply_form_pattern, result JSON. Set by the host.</summary>
+        public Func<string, string> PatternApplier { get; set; }
+
+        private static string TakeDesignPattern(ref ElementWriteInput input, out string version)
+        {
+            version = null;
+            if (input?.Properties == null) return null;
+            string patternKey = input.Properties.Keys.FirstOrDefault(k => string.Equals(k, "Pattern", StringComparison.OrdinalIgnoreCase));
+            if (patternKey == null || string.IsNullOrWhiteSpace(input.Properties[patternKey])) return null;
+            string pattern = input.Properties[patternKey].Trim();
+            if (string.Equals(pattern, "Custom", StringComparison.OrdinalIgnoreCase)) return null;
+            var rest = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var kv in input.Properties)
+            {
+                if (string.Equals(kv.Key, "PatternVersion", StringComparison.OrdinalIgnoreCase)) version = string.IsNullOrWhiteSpace(kv.Value) ? null : kv.Value.Trim();
+                else if (!string.Equals(kv.Key, patternKey, StringComparison.Ordinal)) rest[kv.Key] = kv.Value;
+            }
+            input = new ElementWriteInput(input.ObjectType, input.ObjectName, input.RawJson, input.ParsedRequest, input.SaveInfo, input.TargetModel,
+                input.TypedMetadataJson, rest, input.Declaration, input.Methods, input.RemoveMethodNames, input.FormatCode);
+            return pattern;
+        }
+
+        private string CheckPatternRequest(string formName, string pattern, string version)
+        {
+            if (PatternApplier == null)
+                return "'Pattern' cannot be set as a property: a pattern also needs its controls. Create the form without it, then apply the pattern with xpp_apply_form_pattern.";
+            var json = new JavaScriptSerializer();
+            var preview = json.DeserializeObject(PatternApplier(json.Serialize(new Dictionary<string, object>
+            {
+                ["objectName"] = formName, ["pattern"] = pattern, ["patternVersion"] = version, ["checkOnly"] = true,
+            }))) as Dictionary<string, object>;
+            return preview != null && preview.TryGetValue("success", out object ok) && ok is bool b && b ? null
+                : "Pattern '" + pattern + (version == null ? "" : " " + version) + "': "
+                  + ((preview?.TryGetValue("message", out object m) == true ? m as string : null) ?? "not a form pattern.")
+                      .Replace("List the patterns with list_form_patterns.", "").Trim()
+                  + " List the form patterns with xpp_apply_form_pattern (no objectName).";
+        }
+
+        private string ApplyRequestedPattern(ElementWriteInput input, string pattern, string version, MetaModelResult res)
+        {
+            string dataSource = input.Properties.FirstOrDefault(kv => string.Equals(kv.Key, "DataSource", StringComparison.OrdinalIgnoreCase)).Value;
+            var json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+            var body = new Dictionary<string, object> { ["objectName"] = input.ObjectName, ["pattern"] = pattern };
+            if (version != null) body["patternVersion"] = version;
+            if (!string.IsNullOrWhiteSpace(dataSource)) body["dataSource"] = dataSource;
+            var result = json.DeserializeObject(PatternApplier(json.Serialize(body))) as Dictionary<string, object>;
+            if (result == null || !(result.TryGetValue("success", out object ok) && ok is bool b && b))
+                return "WARNING: the form was saved without its pattern: " + (result?.TryGetValue("message", out object m) == true ? m : "the pattern could not be applied")
+                    + " Apply it with xpp_apply_form_pattern.";
+            // The save before the pattern reported the design as having none; it has one now.
+            res.Message = string.Join("\n", res.Message.Split('\n').Where(l => l.IndexOf("ErrorFormDesignPatternUnspecified", StringComparison.Ordinal) < 0));
+            var sb = new System.Text.StringBuilder(result.TryGetValue("message", out object msg) ? msg as string : "Pattern applied.");
+            if (result.TryGetValue("changes", out object changes) && changes is object[] list && list.Length > 0)
+                sb.Append("\nPattern changes: ").Append(string.Join("; ", list.Take(40))).Append(list.Length > 40 ? "; ..." : "");
+            if (result.TryGetValue("slots", out object slots) && slots is object[] slotList && slotList.Length > 0)
+                sb.Append("\nField slots (bind fields with xpp_apply_form_pattern bindings, or add controls with parent = the slot): ")
+                  .Append(string.Join(", ", slotList.OfType<Dictionary<string, object>>().Select(s => s["control"] + " (" + string.Join("/", (s["accepts"] as object[] ?? new object[0])) + ")")));
+            if (result.TryGetValue("remaining", out object remaining) && remaining is object[] rem && rem.Length > 0)
+                sb.Append("\nPattern check findings: ").Append(string.Join(" | ", rem.Take(5)));
+            return sb.ToString();
         }
 
         public override MetaModelResult Update(ElementWriteInput input)
@@ -976,15 +1056,35 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
                     return new MetaModelResult { Success = false, Message = guardErr + " Nothing was saved." };
             }
 
+            string pattern = TakeDesignPattern(ref input, out string patternVersion);
+            if (pattern != null && stored?.Design != null && string.Equals(stored.Design.Pattern, pattern, StringComparison.OrdinalIgnoreCase)
+                && (patternVersion == null || string.Equals(stored.Design.PatternVersion, patternVersion, StringComparison.OrdinalIgnoreCase)))
+                pattern = null;
+            if (pattern != null)
+            {
+                string refusal = CheckPatternRequest(input.ObjectName, pattern, patternVersion);
+                if (refusal != null)
+                    return new MetaModelResult { Success = false, Message = refusal + " Nothing was saved." };
+            }
+
             _activeInput.Value = input;
             MetaModelResult res;
             try { res = base.Update(input); }
             finally { _activeInput.Value = null; }
 
             if (res.Success)
+            {
                 AppendDesignAliasReport(input, res);
+                if (pattern != null)
+                {
+                    string applied = ApplyRequestedPattern(input, pattern, patternVersion, res);
+                    res.Message += "\n" + applied;
+                }
+            }
             return res;
         }
+
+        private static Dictionary<string, string> NullIfEmpty(Dictionary<string, string> d) => d == null || d.Count == 0 ? null : d;
 
         private void AppendDesignAliasReport(ElementWriteInput input, MetaModelResult res)
         {
@@ -1112,7 +1212,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
                     Name = ds.Name,
                     Table = ds.Table,
                     ParentDataSource = ds.JoinSource,
-                    LinkType = string.IsNullOrEmpty(ds.JoinSource) ? null : ds.LinkType.ToString()
+                    LinkType = string.IsNullOrEmpty(ds.JoinSource) ? null : ds.LinkType.ToString(),
+                    Properties = NullIfEmpty(FormAuthoringSupport.NonDefaultScalarProperties(ds, "Table", "JoinSource", "LinkType"))
                 }).ToList(),
                 TypedMetadataJson = serializer.Serialize(graph),
                 Message = "Form '" + objectName + "' has " + controlCount + " control(s). Design.Controls is omitted from read summary; call xpp_get_form_layout with formName='" + objectName + "' to inspect controls and design."
@@ -1283,13 +1384,13 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
                 else if (ds.Fields != null)
                 {
                     // Populate any missing table fields on data sources added via typedMetadata (matching VS designer behavior).
-                    var tableFields = DataModelReferenceLookup.GetEffectiveTableFields(provider, ds.Table);
+                    var tableFields = FormAuthoringSupport.DataSourceFieldNames(provider, ds.Table);
                     if (tableFields != null)
                     {
                         var present = new HashSet<string>(
                             ds.Fields.Select(f => f.DataField ?? f.Name).Where(n => !string.IsNullOrEmpty(n)),
                             StringComparer.OrdinalIgnoreCase);
-                        foreach (string tfName in tableFields.Keys)
+                        foreach (string tfName in tableFields)
                         {
                             if (present.Add(tfName))
                                 ds.Fields.Add(new AxFormDataSourceField { DataField = tfName });

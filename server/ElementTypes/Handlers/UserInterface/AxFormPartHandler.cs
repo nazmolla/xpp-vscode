@@ -37,6 +37,9 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
         {
             var issues = new List<ValidationIssue>();
 
+            if (isCreate && string.IsNullOrWhiteSpace(candidate.Caption))
+                issues.Add(new ValidationIssue("Caption", "AxFormPart '" + candidate.Name + "' requires 'Caption' (a label id such as @MyLabels:Statistics): every standard form part has one; it is the FactBox title."));
+
             if (string.IsNullOrWhiteSpace(candidate.Form))
             {
                 issues.Add(new ValidationIssue("Form", "AxFormPart '" + candidate.Name + "' requires 'Form' naming an existing AxForm."));

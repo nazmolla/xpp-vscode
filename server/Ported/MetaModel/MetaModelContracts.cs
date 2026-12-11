@@ -105,6 +105,8 @@ namespace XppVsCode.Server.MetaModel
         public List<string> Fields { get; set; }
         public bool? Relations { get; set; }
         public bool? FirstOnly { get; set; }
+        // Form data sources: the properties set on them (AllowEdit, InsertIfEmpty, ...), as the 'properties' input takes them.
+        public Dictionary<string, string> Properties { get; set; }
         public List<QueryRangeDto> Ranges { get; set; } = new List<QueryRangeDto>();
         public List<QueryDataSourceDto> ChildDataSources { get; set; } = new List<QueryDataSourceDto>();
     }

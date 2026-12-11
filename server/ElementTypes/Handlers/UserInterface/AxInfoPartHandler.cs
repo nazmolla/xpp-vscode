@@ -24,6 +24,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
         public string Caption { get; set; }
         public string DataSource { get; set; }
         public string DataGroup { get; set; }
+        public string Repeating { get; set; }
         public List<InfoPartFieldPatchEntry> Fields { get; } = new List<InfoPartFieldPatchEntry>();
     }
 
@@ -93,8 +94,11 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
                         Name = name,
                         Caption = PatchJsonReader.ReadString(d, "caption", "Caption", "label", "Label"),
                         DataSource = PatchJsonReader.ReadString(d, "dataSource", "DataSource")?.Trim(),
-                        DataGroup = PatchJsonReader.ReadString(d, "dataGroup", "DataGroup")?.Trim()
+                        DataGroup = PatchJsonReader.ReadString(d, "dataGroup", "DataGroup")?.Trim(),
+                        Repeating = PatchJsonReader.ReadString(d, "repeating", "Repeating")?.Trim()
                     };
+                    if (!string.IsNullOrEmpty(grp.Repeating) && !Enum.TryParse(grp.Repeating, ignoreCase: true, out NoYes _))
+                        errors.Add(new ValidationIssue(gPath + ".repeating", "Invalid value '" + grp.Repeating + "'.", allowedValues: new[] { "Yes", "No" }));
 
                     var fObjs = PatchJsonReader.ReadObjectArray(d, "fields", gPath + ".fields", errors);
                     if (fObjs != null)
@@ -179,12 +183,18 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
             {
                 var prev = target.LayoutGroups.FirstOrDefault(g => string.Equals(g.Name, grp.Name, StringComparison.OrdinalIgnoreCase));
                 if (prev != null) target.LayoutGroups.Remove(prev.Name);
+                // Standard layout groups show their labels with vertical spacing and 5 rows when small (ShowLabels 7/7,
+                // VerticalSpacing 6/7, RowCountWhenSmall 5 6/7); the class defaults (No, No, 0) hide the labels.
                 var axGrp = new AxInfoPartLayoutGroup
                 {
                     Name = grp.Name,
                     Caption = grp.Caption,
                     DataSource = grp.DataSource,
-                    DataGroup = grp.DataGroup
+                    DataGroup = grp.DataGroup,
+                    ShowLabels = prev?.ShowLabels ?? NoYes.Yes,
+                    VerticalSpacing = prev?.VerticalSpacing ?? NoYes.Yes,
+                    RowCountWhenSmall = prev?.RowCountWhenSmall ?? 5,
+                    Repeating = !string.IsNullOrEmpty(grp.Repeating) && Enum.TryParse(grp.Repeating, true, out NoYes rep) ? rep : prev?.Repeating ?? NoYes.No
                 };
                 foreach (var f in grp.Fields)
                 {
@@ -300,6 +310,13 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
                         if (f == null) continue;
                         string fPath = gPath + ".Fields[" + f.Name + "]";
                         string effectiveDs = !string.IsNullOrWhiteSpace(f.DataSource) ? f.DataSource : grp.DataSource;
+
+                        if (string.IsNullOrWhiteSpace(effectiveDs) && !string.IsNullOrWhiteSpace(f.DataField))
+                        {
+                            issues.Add(new ValidationIssue(fPath + ".DataSource", "Field '" + f.DataField + "' has no data source: give 'dataSource' (a data source of query '"
+                                + candidate.Query + "'" + (queryDsTables.Count > 0 ? ": " + string.Join(", ", queryDsTables.Keys.Take(10)) : "") + ") on the layout group or the field."));
+                            continue;
+                        }
 
                         if (!string.IsNullOrWhiteSpace(effectiveDs) && queryDsTables.Count > 0)
                         {
