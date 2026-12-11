@@ -26,8 +26,8 @@ namespace XppVsCode.Server.ElementTypes
             ["RequiredProperty"] = "the element does not work without this property",
             ["PropertyValueRequired"] = "the element does not work without this property value",
             ["WorkflowApprovalApproveOutcomeRequired"] = "an approval needs an enabled Approve outcome",
-            ["ClassDoesNotImplementInterface"] = "the framework calls the class through this interface",
-            ["ClassDoesNotInheritFrom"] = "the framework needs this base class",
+            // Not ClassDoesNotImplementInterface / ClassDoesNotInheritFrom: the validator reports them for every class that
+            // has not been compiled yet, even correct ones; the workflow handlers check those from metadata themselves.
             // Action menu items (AxMenuItemValidator reports their class checks as warnings, flag 'type != AxMenuItemAction').
             ["MethodDoesNotExistOnClass"] = "the menu item runs the class through its static main(Args)",
             ["MethodMustBeStatic"] = "the menu item runs the class through its static main(Args)",

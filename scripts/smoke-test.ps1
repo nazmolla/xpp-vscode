@@ -24,7 +24,7 @@ $calls = @(
     @('xpp_read_label', @{ labelFileId = 'AccountsPayable'; labelId = 'AccountField' }, 'Account'),
     @('xpp_read_label', @{ labelFileId = 'AccountsPayable'; searchText = 'Vendor balance'; maxResults = 3 }, 'AccountsPayable'),
     @('xpp_list_project_items', @{}, 'XvsDemoPostService'),
-    @('xpp_validate_object', @{ objectType = 'AxClass'; objectName = 'XvsDemoPostService' }, 'XvsDemoPostService'),
+    @('xpp_validate_object', @{ objectType = 'AxClass'; objectName = 'XvsDemoPostService' }, 'Platform validators: no errors'),
     @('xpp_get_object_type_schema', @{ objectType = 'AxEnum' }, 'EnumValues')
 )
 

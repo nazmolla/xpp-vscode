@@ -176,17 +176,6 @@ module.exports = {
             },
         },
         {
-            name: 'workflow provider whose class does not implement the interface is refused (ClassDoesNotImplementInterface)',
-            standard: 'every standard participant provider class implements WorkflowParticipantProvider',
-            calls: [create('AxWorkflowParticipantAssignmentProvider', `${prefix}Participant`, {
-                properties: { Label: '@XvsDemoLabels:Group', ProviderClass: 'XvsDemoPostContract' },
-            })],
-            check([r], { xml }) {
-                if (xml('AxWorkflowParticipantAssignmentProvider', `${prefix}Participant`)) return `saved with a class that is not a provider: ${short(r.text)}`;
-                if (!r.isError) return `not reported as an error: ${short(r.text)}`;
-            },
-        },
-        {
             name: 'string EDT above the maximum size is refused (InvalidIntegerValue)',
             standard: 'no standard string EDT exceeds the platform maximum string size',
             calls: [create('AxEdt', `${prefix}TooLong`, { properties: { EdtType: 'String', StringSize: '5000', Label: '@XvsDemoLabels:Group' } })],
@@ -204,6 +193,18 @@ module.exports = {
             check([r], { xml }) {
                 if (xml('AxMenuItemAction', `${prefix}NoMain`)) return `saved pointing at a class without main: ${short(r.text)}`;
                 if (!r.isError || !/main/.test(r.text)) return `not reported as an error about main: ${short(r.text)}`;
+            },
+        },
+        {
+            name: 'action menu item on a class created in the same session (not compiled yet) is saved',
+            standard: 'the main/static/signature/exists checks read metadata, not compiled code (verified: no false positive)',
+            calls: [
+                create('AxClass', `${prefix}Fresh`, { declaration: `internal final class ${prefix}Fresh extends RunBaseBatch\n{\n}`, methods: ['public static void main(Args _args)\n{\n}'] }),
+                create('AxMenuItemAction', `${prefix}FreshItem`, { properties: { Label: '@XvsDemoLabels:Post', ObjectType: 'Class', Object: `${prefix}Fresh` } }),
+            ],
+            check([c, m], { xml }) {
+                if (!xml('AxClass', `${prefix}Fresh`)) return `class not saved: ${short(c.text)}`;
+                if (m.isError || !xml('AxMenuItemAction', `${prefix}FreshItem`)) return `refused for an uncompiled but correct class: ${short(m.text)}`;
             },
         },
         {
