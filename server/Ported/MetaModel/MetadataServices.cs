@@ -208,5 +208,7 @@ namespace XppVsCode.Server.MetaModel
         public IMetadataSchemaProvider SchemaProvider { get; set; }
         /// <summary>Tracks which request keys the element handlers read (ignored keys are reported).</summary>
         public ElementTypes.IRequestKeyUsage RequestKeyUsage { get; set; }
+        /// <summary>Checks a model's elements against the standard and applies the safe fixes.</summary>
+        public XppVsCode.Server.Conformance.IModelConformanceChecker Conformance { get; set; }
     }
 }

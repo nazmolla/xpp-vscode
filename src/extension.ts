@@ -37,6 +37,7 @@ import { createTeamRules } from './teamRules';
 import { ChangeDecorations, changedElements } from './changes';
 import { reviewChanges } from './review';
 import { preDeployChecklist } from './checklist';
+import { checkModelConformance } from './conformance';
 import { newSysOperationJob } from './scaffolding/batch';
 import { newDataEntity, newReport, newService, newTableWithForm, newWorkflow } from './scaffolding/wizards';
 import { applyFormPattern, newFormFromPattern } from './scaffolding/formPattern';
@@ -301,6 +302,7 @@ export function activate(context: vscode.ExtensionContext): void {
     context.subscriptions.push(changeDecorations);
     command('xpp.reviewChanges', (base?: unknown) => reviewChanges(server, builder, results, typeof base === 'string' ? base : undefined));
     command('xpp.preDeployChecklist', () => preDeployChecklist(server, builder, results));
+    command('xpp.checkConformance', () => checkModelConformance(server, results));
     command('xpp.newSysOperationJob', () => newSysOperationJob(server).then(() => projectTree.refresh()));
     command('xpp.newReport', () => newReport(server).then(() => projectTree.refresh()));
     command('xpp.newWorkflow', () => newWorkflow(server).then(() => projectTree.refresh()));

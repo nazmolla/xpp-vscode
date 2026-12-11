@@ -3969,6 +3969,76 @@
       }
     },
     {
+      "name": "xpp_check_conformance",
+      "description": "Checks every element of a model against how Microsoft builds the same element types: the rules xpp_create_object/xpp_update_object apply today, Microsoft's metadata validators, and defects older F&O Studio versions saved (Invoke-only privilege grants, menu item licenses no standard item uses, *Permissions=No on action items, enabled workflow outcomes without menu items, extensible enums with every value 0, event subscriptions that subscribe nothing, invented assembly reference identities, data entities without a staging table). Returns counts by rule and type and a page of findings (error = broken or invalid, warning = differs from standard) with the standard statistic and the fix. fix: true applies only safe fixes, and only with select: 'safe' or fixes: [{ objectType, objectName, rule }]; ask the user first. Findings that change data meaning (stored enum values, table storage) are never fixed automatically.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "modelName": {
+            "type": "string"
+          },
+          "objectTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning"
+            ]
+          },
+          "rule": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "maxFindings": {
+            "type": "integer"
+          },
+          "platform": {
+            "type": "boolean",
+            "description": "Also run Microsoft's metadata validators (slow: seconds per form or data entity extension)."
+          },
+          "fix": {
+            "type": "boolean"
+          },
+          "select": {
+            "type": "string",
+            "enum": [
+              "safe"
+            ]
+          },
+          "fixes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "objectType": {
+                  "type": "string"
+                },
+                "objectName": {
+                  "type": "string"
+                },
+                "rule": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "objectName"
+              ]
+            }
+          }
+        },
+        "required": [
+          "modelName"
+        ]
+      }
+    },
+    {
       "name": "xpp_get_object_type_schema",
       "description": "Returns a generated JSON schema for a D365FO metadata object type based on reflective type inspection. Use this to discover full strongly-typed typedMetadata shape for create/update/validate payloads.",
       "inputSchema": {

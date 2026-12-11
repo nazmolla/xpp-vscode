@@ -11,6 +11,7 @@
 // Checks read saved objects only through the metadata API (scripts/conformance-lib/element.js), never from files:
 //   ctx.element(type, name) => tree of the saved element (dump_element), undefined when it does not exist
 //   ctx.exists(type, name)  => whether it exists;  ctx.dump(type, name) => the raw dump text;  ctx.prefix
+//   ctx.bridge(action, body) => a bridge action's parsed result (e.g. set_element_property to store a value the tools refuse)
 // Objects must be named with the area's prefix; the runner finds them through the metadata API and deletes every object
 // with that prefix afterwards (unless --keep), so cases never leave anything behind.
 // XPP_SERVER_EXE runs another build of the server (default server\bin\XppVsCode.Server.exe).
@@ -58,7 +59,7 @@ if (!fs.existsSync(exe)) { console.error(`Server not found: ${exe}`); process.ex
         await server.init();
         const objects = createObjects(server, model);
         objects.addTypes(typesOf(mod));
-        const ctx = { ...createReader(server), prefix: mod.prefix };
+        const ctx = { ...createReader(server), prefix: mod.prefix, bridge: (action, body) => server.bridge(action, body) };
         // Calls of run() cases: their object types join the cleanup.
         const call = (name, a) => { if (/^Ax\w+$/.test(a?.objectType || '')) objects.addTypes([a.objectType]); return server.call(name, a); };
         try {

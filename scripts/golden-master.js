@@ -184,6 +184,11 @@ const steps = [
         fields: [{ name: 'GroupId', extendedDataType: 'XvsDemoGroupId', mandatry: 'Yes' }] }),
     t('xpp_validate_object', { objectType: 'AxTable', objectName: 'XvsGmKeys' }),
     t('xpp_delete_object', { objectType: 'AxTable', objectName: 'XvsGmKeys' }),
+
+    // Model conformance: a read on one type, the refusal of fixes on a standard model and without a selection
+    b('check_conformance', { modelName: M, objectTypes: ['AxEnum'], maxFindings: 5 }),
+    b('fix_conformance', { modelName: 'Foundation', select: 'safe' }),
+    t('xpp_check_conformance', { modelName: M, objectTypes: ['AxEnum'] }), t('xpp_check_conformance', { modelName: M, fix: true }),
 ];
 
 const args = ['--config', config, '--project', project];

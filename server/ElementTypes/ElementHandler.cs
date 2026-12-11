@@ -256,6 +256,65 @@ namespace XppVsCode.Server.ElementTypes
         protected virtual IReadOnlyList<ValidationIssue> ValidateReferences(TAx candidate, IMetadataProvider provider, bool isCreate) =>
             Array.Empty<ValidationIssue>();
 
+        public IReadOnlyList<string> NamesInModel(string modelName)
+        {
+            var subProvider = GetTypedSubProvider(_providerAccessor());
+            if (subProvider == null || string.IsNullOrWhiteSpace(modelName)) return Array.Empty<string>();
+            return subProvider.ListObjectsForModel(modelName)?.ToList() ?? (IReadOnlyList<string>)Array.Empty<string>();
+        }
+
+        public object ReadStoredCopy(string objectName)
+        {
+            TAx stored = GetTypedSubProvider(_providerAccessor())?.Read(objectName);
+            return stored == null ? null : ObjectCloner.MakeCopy(stored);
+        }
+
+        public virtual StoredElementCheck CheckStored(object element, bool includePlatform)
+        {
+            if (!(element is TAx stored))
+                throw new ArgumentException(ObjectType + " expected.", nameof(element));
+            var provider = _providerAccessor();
+            if (provider == null) return StoredElementCheck.None;
+
+            TAx copy = ObjectCloner.MakeCopy(stored);
+            var issues = new List<ValidationIssue>();
+            try
+            {
+                if (_extensionRules != null)
+                    issues.AddRange(_extensionRules.ValidateExtension(copy, provider) ?? Array.Empty<ValidationIssue>());
+                issues.AddRange(ValidateReferences(copy, provider, isCreate: false) ?? Array.Empty<ValidationIssue>());
+            }
+            catch (Exception ex)
+            {
+                issues.Add(new ValidationIssue("$", "The save rules could not check this element: " + MetaModelBridge.Cause(ex)));
+            }
+
+            var platform = new List<string>();
+            if (includePlatform)
+            {
+                try
+                {
+                    var validation = _validatorRunner.ValidateStored(provider, ObjectType, copy.Name, copy);
+                    platform.AddRange(validation.NewErrors.Select(FormatBlocking));
+                }
+                catch (Exception ex)
+                {
+                    Log.Write("Platform validation of " + ObjectType + " '" + copy.Name + "' skipped: " + ex.Message);
+                }
+            }
+            return new StoredElementCheck(issues, platform, copy);
+        }
+
+        public void SaveStored(object element, ModelSaveInfo saveInfo)
+        {
+            if (!(element is TAx changed))
+                throw new ArgumentException(ObjectType + " expected.", nameof(element));
+            if (saveInfo == null) throw new ArgumentNullException(nameof(saveInfo));
+            var subProvider = GetTypedSubProvider(_providerAccessor())
+                ?? throw new InvalidOperationException("No metadata sub-provider found for " + ObjectType + ".");
+            subProvider.Update(changed, saveInfo);
+        }
+
         /// <summary>Override to supply additional overlaid elements or staged content streams to <see cref="IPlatformValidatorRunner"/>.</summary>
         protected virtual IEnumerable<OverlayEntry> GetAdditionalValidationOverlays(
             TAx candidate,

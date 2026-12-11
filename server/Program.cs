@@ -2,6 +2,8 @@ using System;
 using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using XppVsCode.Server.Conformance;
+using XppVsCode.Server.Conformance.Rules;
 using XppVsCode.Server.ElementTypes;
 using XppVsCode.Server.ElementTypes.Handlers;
 using XppVsCode.Server.ElementTypes.Handlers.DataModel;
@@ -117,6 +119,24 @@ namespace XppVsCode.Server
                 elementSystem.ValidatorRunner);
 
             var relations = new TableRelationsService(bridge);
+            var ruleServices = elementSystem.Rules;
+            var conformance = new ModelConformanceChecker(
+                elementSystem.Registry,
+                new IConformanceRule[]
+                {
+                    new SaveRulesConformanceRule(),
+                    new PrivilegeGrantConformanceRule(ruleServices.GrantPolicy),
+                    new MenuItemLicenseConformanceRule(ruleServices.MenuItemLicenses),
+                    new WorkflowOutcomeConformanceRule(ruleServices.WorkflowOutcomes),
+                    new ExtensibleEnumConformanceRule(),
+                    new EventSubscriptionConformanceRule(),
+                    new AssemblyReferenceConformanceRule(),
+                    new DataEntityStagingConformanceRule(ruleServices.StagingTableBuilder),
+                    new ServiceGroupConformanceRule(),
+                },
+                bridge,
+                bridge,
+                ActivityLog.Enabled ? bridge : null);
             var services = new BridgeServices
             {
                 Objects = bridge,
@@ -142,6 +162,7 @@ namespace XppVsCode.Server
                 CodeExtensionValidator = codeExtValidator,
                 SchemaProvider = schemaProvider,
                 RequestKeyUsage = elementSystem.RequestKeyUsage,
+                Conformance = conformance,
             };
             var bridgeServer = new MetaModelBridgeServer(services);
             var client = new BridgeClient(bridgeServer);

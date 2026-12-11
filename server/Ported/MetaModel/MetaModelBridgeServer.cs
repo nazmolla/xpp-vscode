@@ -69,8 +69,11 @@ namespace XppVsCode.Server.MetaModel
             _codeExtensionValidator = services.CodeExtensionValidator;
             _schemaProvider = services.SchemaProvider;
             _requestKeyUsage = services.RequestKeyUsage;
+            _conformance = services.Conformance;
             RegisterActions();
         }
+
+        private readonly XppVsCode.Server.Conformance.IModelConformanceChecker _conformance;
 
         private readonly IWritePolicy _policy;
         private readonly IAgentSession _agentWrites;
@@ -316,6 +319,10 @@ namespace XppVsCode.Server.MetaModel
             a.Add("extension_compatibility", b => _compatibility.ExtensionCompatibilityJson(Str(b, "modelName")));
             a.Add("wrapper_drift", b => _compatibility.WrapperDriftJson(Str(b, "modelName"), Str(b, "previousFolder")));
             a.Add("extension_collisions", b => _compatibility.ExtensionCollisionsJson(Str(b, "modelName")));
+            // Model conformance: the check reads; the fixes change elements of modelName, which must be a custom model (each
+            // element is checked again by the write policy and the agent's scope before it is saved).
+            a.Add("check_conformance", b => _conformance?.CheckJson(b) ?? NotAvailable);
+            a.Add("fix_conformance", WriteKind.Create, b => _conformance?.FixJson(b) ?? NotAvailable);
 
             // Reports: designs, precision design text (RDL) and the local preview
             a.Add("report_info", b => _reports.ReportInfoJson(Str(b, "reportName")));

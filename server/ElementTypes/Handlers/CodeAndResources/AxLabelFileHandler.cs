@@ -107,6 +107,13 @@ namespace XppVsCode.Server.ElementTypes.Handlers.CodeAndResources
         public IReadOnlyDictionary<string, Type> PropertyAliasTargets => EmptyAliases;
         public IReadOnlyCollection<string> AllowedPropertyModifications => Array.Empty<string>();
 
+        // Label files hold texts, not rules: the conformance check has nothing to read or fix on them.
+        public IReadOnlyList<string> NamesInModel(string modelName) => Array.Empty<string>();
+        public object ReadStoredCopy(string objectName) => null;
+        public StoredElementCheck CheckStored(object element, bool includePlatform) => StoredElementCheck.None;
+        public void SaveStored(object element, ModelSaveInfo saveInfo) =>
+            throw new NotSupportedException("Label files are saved through the label store.");
+
         public MetaModelResult Create(ElementWriteInput input)
         {
             if (input == null) throw new ArgumentNullException(nameof(input));

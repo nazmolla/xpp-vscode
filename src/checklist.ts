@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { XppBuilder } from './build';
+import { checkConformance } from './conformance';
 import { readActiveEnvironment } from './environment';
 import { readProject } from './project';
 import { ResultsView } from './results';
@@ -50,6 +51,19 @@ export async function preDeployChecklist(server: XppServerClient, builder: XppBu
             // Lines are "- <Error|Warning|Info> <kind> <type> <name>: <message>"; errors block a deployment.
             const blocking = /^- Error /m.test(gapText);
             steps.push({ name: 'Security', ok: !blocking, detail: gapText ? gapText.split('\n').slice(0, 12).join('\n') : 'Could not run.' });
+
+            progress.report({ message: 'conformance' });
+            const conformance = await checkConformance(server, model).catch(() => undefined);
+            steps.push({
+                name: 'Conformance', ok: !!conformance && conformance.errors === 0,
+                detail: !conformance ? 'Could not run.'
+                    : conformance.errors + conformance.warnings === 0 ? 'Every element matches how Microsoft builds the same element types.'
+                    : [`${conformance.errors} error(s), ${conformance.warnings} warning(s), ${conformance.safeFixes} with a safe fix: run Check Model Conformance to see and fix them.`,
+                        ...conformance.findings.slice(0, 10).map(f => `- ${f.severity === 'error' ? 'Error' : 'Warning'} ${f.rule} ${f.objectName}: ${f.message}`)].join('\n'),
+            });
+            if (token.isCancellationRequested) {
+                return true;
+            }
 
             const env = await readActiveEnvironment();
             const runner = `${model.replace(/\W/g, '')}ScratchRunner`;

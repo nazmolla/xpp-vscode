@@ -28,6 +28,12 @@ namespace XppVsCode.Server.ElementTypes.Handlers.SecurityAndConfig
         /// <summary>Null when the grant has a shape standard uses for <paramref name="target"/>, else what is wrong and what to use.</summary>
         string ValidateGrantShape(AccessGrant grant, GrantTarget target);
 
+        /// <summary>Invoke is the only allowed permission of the grant.</summary>
+        bool IsInvokeOnly(AccessGrant grant);
+
+        /// <summary>Read, Update, Create and Delete allowed without Correct: full control that misses Correct.</summary>
+        bool LacksCorrect(AccessGrant grant);
+
         /// <summary>Parses a grant (string or object) and checks its shape for the target.</summary>
         bool TryParseGrantFor(object raw, GrantTarget target, out AccessGrant grant, out string error);
 
@@ -98,13 +104,21 @@ namespace XppVsCode.Server.ElementTypes.Handlers.SecurityAndConfig
             if (grant.Read == AccessGrantPermission.Deny && Count(grant, AccessGrantPermission.Allow) > 0)
                 return "Grant mixes DenyRead with allowed permissions (" + SecurityGrantHelpers.GrantToString(grant) + "); without Read nothing else can be used. "
                     + "Use a full Deny (DenyRead,DenyUpdate,DenyCreate,DenyCorrect,DenyDelete) or only Allow permissions.";
-            if ((target == GrantTarget.MenuItem || target == GrantTarget.DataEntity)
-                && grant.Invoke == AccessGrantPermission.Allow && Count(grant, AccessGrantPermission.Allow) == 1)
+            if ((target == GrantTarget.MenuItem || target == GrantTarget.DataEntity) && IsInvokeOnly(grant))
                 return "Invoke alone is not a valid grant for a " + (target == GrantTarget.MenuItem ? "menu item entry point" : "data entity permission")
                     + ". Use Read (View privileges) or All = Read,Update,Create,Correct,Delete (Maintain/Process privileges). "
                     + "Invoke is used only inside a full grant, on service operations and on data entity method permissions.";
             return null;
         }
+
+        public bool IsInvokeOnly(AccessGrant grant) =>
+            grant != null && grant.Invoke == AccessGrantPermission.Allow && Count(grant, AccessGrantPermission.Allow) == 1;
+
+        /// <summary>0 of 30,285 standard entry points and 0 of 11,719 data entity permissions grant Read,Update,Create,Delete without Correct.</summary>
+        public bool LacksCorrect(AccessGrant grant) =>
+            grant != null && grant.Read == AccessGrantPermission.Allow && grant.Update == AccessGrantPermission.Allow
+            && grant.Create == AccessGrantPermission.Allow && grant.Delete == AccessGrantPermission.Allow
+            && grant.Correct == AccessGrantPermission.Unset;
 
         private static int Count(AccessGrant g, AccessGrantPermission p) =>
             (g.Read == p ? 1 : 0) + (g.Update == p ? 1 : 0) + (g.Create == p ? 1 : 0)

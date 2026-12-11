@@ -170,6 +170,8 @@ namespace XppVsCode.Server.Tools
             // Analysis
             t.Add("xpp_analyze_security", Read, HandleAnalyzeSecurity);
             t.Add("xpp_analyze_performance", Read, HandleAnalyzePerformance);
+            // Reads a model's elements; with fix: true it changes them (fix_conformance is a write action: custom models, scope, checkpoint).
+            t.Add("xpp_check_conformance", None, HandleCheckConformance);
             t.Add("xpp_find_deprecations", Read, HandleFindDeprecations);
             t.Add("xpp_analyze_trace", Read, HandleAnalyzeTrace);
             // Reports: precision designs, preview, and measuring scanned forms
@@ -589,6 +591,59 @@ namespace XppVsCode.Server.Tools
                 sb.Append("\n- ").Append(f["severity"]).Append(" ").Append(f["rule"]).Append(": ").Append(f["objectName"])
                     .Append(f["member"] is string member && member.Length > 0 ? "." + member : "").Append(": ").Append(f["message"]);
             return sb.ToString();
+        }
+
+        private string HandleCheckConformance(string idToken, string json)
+        {
+            if (!_bridge.IsAvailable())
+                return JsonHelpers.BuildToolResult(idToken, "MetaModel bridge is not available.", isError: true);
+            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+            var args = serializer.DeserializeObject(JsonHelpers.ExtractToolArgumentsObject(json) ?? "{}") as Dictionary<string, object> ?? new Dictionary<string, object>();
+            object Arg(string key) => args.TryGetValue(key, out object v) ? v : null;
+            bool fix = Arg("fix") is bool b ? b : string.Equals(Convert.ToString(Arg("fix")), "true", StringComparison.OrdinalIgnoreCase);
+            var filters = new Dictionary<string, object>
+            {
+                ["modelName"] = Arg("modelName"), ["objectTypes"] = Arg("objectTypes"), ["severity"] = Arg("severity"), ["rule"] = Arg("rule"),
+                ["platform"] = Arg("platform"),
+            };
+            var sb = new StringBuilder();
+            if (fix)
+            {
+                var fixBody = new Dictionary<string, object>(filters) { ["select"] = Arg("select"), ["fixes"] = Arg("fixes") };
+                var fixed_ = serializer.Deserialize<Dictionary<string, object>>(_bridge.Call("fix_conformance", serializer.Serialize(fixBody)));
+                if (!(fixed_.TryGetValue("success", out object fok) && fok is bool fsuccess && fsuccess))
+                    return JsonHelpers.BuildToolResult(idToken, fixed_.TryGetValue("message", out object fm) ? fm as string : "Fix failed.", isError: true);
+                sb.Append(fixed_["message"]);
+                foreach (var a in (fixed_["applied"] as System.Collections.ArrayList ?? new System.Collections.ArrayList()).OfType<Dictionary<string, object>>().Take(50))
+                    sb.Append("\n- fixed ").Append(a["objectType"]).Append(' ').Append(a["objectName"]).Append(": ")
+                      .Append(string.Join("; ", (a["changes"] as System.Collections.ArrayList ?? new System.Collections.ArrayList()).OfType<object>()));
+                foreach (var s in (fixed_["skipped"] as System.Collections.ArrayList ?? new System.Collections.ArrayList()).OfType<Dictionary<string, object>>().Take(50))
+                    sb.Append("\n- skipped ").Append(s["objectType"]).Append(' ').Append(s["objectName"]).Append(": ").Append(s["reason"]);
+                foreach (var m in (fixed_["manual"] as System.Collections.ArrayList ?? new System.Collections.ArrayList()).OfType<Dictionary<string, object>>().Take(50))
+                    sb.Append("\n- manual ").Append(m["objectType"]).Append(' ').Append(m["objectName"]).Append(' ').Append(m["rule"]).Append(": ").Append(m["fix"]);
+                sb.Append("\n\nAfter the fixes:\n");
+            }
+
+            var checkBody = new Dictionary<string, object>(filters) { ["offset"] = Arg("offset"), ["maxFindings"] = Arg("maxFindings") ?? 30 };
+            var result = serializer.Deserialize<Dictionary<string, object>>(_bridge.Call("check_conformance", serializer.Serialize(checkBody)));
+            if (!(result.TryGetValue("success", out object ok) && ok is bool success && success))
+                return JsonHelpers.BuildToolResult(idToken, result.TryGetValue("message", out object m2) ? m2 as string : "Check failed.", isError: true);
+            sb.Append(result["message"]);
+            if (result["summary"] is Dictionary<string, object> summary && summary["byRule"] is Dictionary<string, object> byRule && byRule.Count > 0)
+                sb.Append("\nBy rule: ").Append(string.Join(", ", byRule.Select(kv => kv.Key + " " + kv.Value))).Append('.');
+            var findings = (result["findings"] as System.Collections.ArrayList ?? new System.Collections.ArrayList()).OfType<Dictionary<string, object>>().ToList();
+            int offset = Convert.ToInt32(result["offset"]), total = Convert.ToInt32(result["total"]);
+            if (findings.Count > 0)
+                sb.Append("\nFindings ").Append(offset + 1).Append('-').Append(offset + findings.Count).Append(" of ").Append(total).Append(':');
+            foreach (var f in findings)
+                sb.Append("\n- [").Append(f["severity"]).Append("] ").Append(f["rule"]).Append(' ').Append(f["objectType"]).Append(' ').Append(f["objectName"])
+                  .Append(" (").Append(f["path"]).Append("): ").Append(f["message"])
+                  .Append("\n  Standard: ").Append(f["standard"]).Append("\n  Fix: ").Append(f["fix"]);
+            if (result["nextOffset"] != null)
+                sb.Append("\nMore findings: call again with offset ").Append(result["nextOffset"]).Append('.');
+            if (!fix && findings.Any(f => f["safeFix"] is bool safe && safe))
+                sb.Append("\nApply the safe fixes with fix: true and select: 'safe' (or fixes: [{ objectType, objectName, rule }]) after the user agrees.");
+            return JsonHelpers.BuildToolResult(idToken, sb.ToString());
         }
 
         private string HandleAnalyzePerformance(string idToken, string json)
