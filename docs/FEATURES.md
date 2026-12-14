@@ -1,6 +1,6 @@
 # F&O Studio for VS Code
 
-Develop Dynamics 365 Finance & Operations X++ code in VS Code, without Visual Studio. F&O Studio is for X++ developers on Windows who work on unified developer environments (UDE), cloud-hosted environments or VHD environments.
+Develop Dynamics 365 Finance and Operations (D365FO) X++ code in VS Code, without Visual Studio. F&O Studio is for X++ developers on Windows who work on unified developer environments (UDE), cloud-hosted environments or VHD environments.
 
 Documentation for every feature, with end-to-end scenarios: [nazmolla.github.io/xpp-vscode/docs](https://nazmolla.github.io/xpp-vscode/docs/).
 

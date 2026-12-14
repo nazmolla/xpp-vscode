@@ -1,5 +1,6 @@
 # Publishes the documentation site (https://nazmolla.github.io/xpp-vscode/docs/) from the wiki.
 # The wiki is the source: every wiki edit (gollum event) rebuilds the site; site/build.py converts the pages for MkDocs.
+# llms.txt, llms-full.txt and robots.txt (site/llms.py) go to the Pages root: https://nazmolla.github.io/xpp-vscode/llms.txt.
 name: Documentation site
 
 on:
@@ -7,7 +8,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['site/**', '.github/workflows/docs.yml']
+    paths: ['site/**', '.github/workflows/docs.yml', 'docs/FEATURES.md', 'server/Resources/Tools.json']
 
 permissions:
   contents: write
@@ -45,10 +46,11 @@ jobs:
         run: |
           rm -rf pages/docs
           cp -r out pages/docs
+          cp src/root/llms.txt src/root/llms-full.txt src/root/robots.txt pages/
           cd pages
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A docs
+          git add -A docs llms.txt llms-full.txt robots.txt
           if git diff --cached --quiet; then echo "No changes"; exit 0; fi
           git commit -m "Documentation site from wiki ${{ github.event_name }}"
           git push origin gh-pages

@@ -1,6 +1,6 @@
 # F&O Studio for VS Code
 
-A full Dynamics 365 Finance & Operations development environment in VS Code, with AI built in. It covers what the Visual Studio Dynamics 365 tools do: Application Explorer, designers, code editing, build, deploy, debugging, plus agent tools for Copilot.
+A full Dynamics 365 Finance and Operations (D365FO) development environment in VS Code, with AI built in: write, build, deploy and debug X++ in VS Code without Visual Studio. It covers what the Visual Studio Dynamics 365 tools do: Application Explorer, designers, code editing, build, deploy, debugging, plus agent tools for Copilot.
 
 It works against a unified developer environment (UDE), or on a cloud-hosted (CHE) or VHD environment, and uses the same metadata API, compiler and scripts as Visual Studio, so projects and models move freely between the two.
 

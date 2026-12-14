@@ -1,11 +1,14 @@
 # Builds the F&O Studio documentation site from the GitHub wiki.
 # Usage: python site/build.py <wiki checkout> <output folder for MkDocs sources>
 # The wiki is the single source; this converts its pages (wiki links, Home page, sidebar) into an MkDocs project
-# with a page description for search engines, then `mkdocs build -f <output>/mkdocs.yml` renders it.
+# with a page description for search engines, then `mkdocs build -f <output>/mkdocs.yml` renders it. It also writes llms.txt,
+# llms-full.txt and robots.txt to <output>/root for the root of the Pages site (llms.py).
 import os
 import re
 import shutil
 import sys
+
+import llms
 
 SITE_URL = 'https://nazmolla.github.io/xpp-vscode/docs/'
 WIKI_URL = 'https://github.com/nazmolla/xpp-vscode/wiki/'
@@ -161,7 +164,7 @@ def main(wiki, out):
     unknown = sorted(listed - pages)
     if unknown:
         sys.exit('Navigation names pages that are not in the wiki: ' + ', '.join(unknown))
-    titles = {}
+    titles, descriptions = {}, {}
     for page in pages:
         with open(os.path.join(wiki, page + '.md'), encoding='utf-8') as f:
             text = f.read()
@@ -170,6 +173,7 @@ def main(wiki, out):
         if page != 'Home':
             body += f'\n\n---\n\n*Source: [{page} on the wiki]({WIKI_URL}{page}).*\n'
         desc = description_of(text).replace('\\', '').replace('"', "'")
+        descriptions[page] = desc
         front = f'---\ndescription: "{desc}"\n---\n\n' if desc else ''
         name = 'index.md' if page == 'Home' else page + '.md'
         with open(os.path.join(docs, name), 'w', encoding='utf-8', newline='\n') as f:
@@ -181,7 +185,9 @@ def main(wiki, out):
             nav.append(f'      - "{titles[page].replace(chr(34), chr(39))}": {page}.md')
     with open(os.path.join(out, 'mkdocs.yml'), 'w', encoding='utf-8', newline='\n') as f:
         f.write(MKDOCS.format(site_url=SITE_URL, nav='\n'.join(nav)))
-    print(f'{len(pages)} pages converted')
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    tools = llms.write(os.path.join(out, 'root'), repo, SITE_URL, NAV, titles, descriptions)
+    print(f'{len(pages)} pages converted; llms.txt, llms-full.txt ({tools} tools) and robots.txt in {out}/root')
 
 
 if __name__ == '__main__':

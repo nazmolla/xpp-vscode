@@ -45,7 +45,24 @@
     "Chain of Command",
     "unified developer environment",
     "MCP",
-    "Copilot"
+    "Copilot",
+    "Dynamics 365 Finance",
+    "Supply Chain Management",
+    "D365 F&O",
+    "AX7",
+    "AOT",
+    "Application Explorer",
+    "data entity",
+    "SSRS",
+    "Dataverse",
+    "Power Platform",
+    "UDE",
+    "X++ debugger",
+    "GitHub Copilot",
+    "Claude",
+    "AI agents",
+    "model context protocol",
+    "Visual Studio alternative"
   ],
   "os": [
     "win32"

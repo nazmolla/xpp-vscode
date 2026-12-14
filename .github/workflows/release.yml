@@ -287,9 +287,26 @@ jobs:
           npx vsce publish --packagePath "xpp-vscode-$env:VERSION.vsix"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      # Open VSX (VSCodium, Cursor, Windsurf, Gitpod...). Needs the secret OVSX_PAT, a token of the namespace MNazmi
+      # (claimed once on open-vsx.org); without it the step only warns, and a failure never fails the release.
+      - name: Publish to Open VSX
+        if: ${{ github.ref_type == 'tag' }}
+        continue-on-error: true
+        shell: pwsh
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if (-not $env:OVSX_PAT) {
+            "::warning::The secret OVSX_PAT is not set: Open VSX was not updated."
+            exit 0
+          }
+          npx --yes ovsx@1 publish "xpp-vscode-$env:VERSION.vsix" -p $env:OVSX_PAT
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Dry run
         if: ${{ github.ref_type != 'tag' }}
         shell: pwsh
         run: |
           "Dry run: xpp-vscode-$env:VERSION.vsix would be published to the Marketplace and released as v$env:VERSION on a tag."
           "VSCE_PAT set: ${{ secrets.VSCE_PAT != '' }}"
+          "OVSX_PAT set: ${{ secrets.OVSX_PAT != '' }}"

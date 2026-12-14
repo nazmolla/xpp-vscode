@@ -11,3 +11,4 @@ test/server/obj/
 *.user
 .vscode-test/
 *.etl
+__pycache__/
