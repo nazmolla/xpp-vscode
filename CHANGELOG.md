@@ -4,6 +4,12 @@ Release notes of F&O Studio for VS Code. They are generated from the "What's new
 
 ## 0.23
 
+### 0.23.2
+
+**Read-only server mode (for the Claude plugin).**
+- `XppVsCode.Server.exe --read-only` hides and refuses every tool and action that changes metadata, labels, the project or build output (37 of 47 tools stay). The VS Code extension doesn't use it; the F&O Studio plugin for Claude starts in it by default.
+- Connect to Environment's shared setup code takes an option to leave Visual Studio's active configuration unchanged (used by the Claude plugin, which keeps its own).
+
 ### 0.23.1
 
 **Smaller agent instructions, faster first code search.**

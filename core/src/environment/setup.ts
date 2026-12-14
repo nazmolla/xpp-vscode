@@ -42,6 +42,11 @@ export interface UdeSetupOptions {
      * builds the same models). A configuration that exists keeps its own.
      */
     activeEnvironment?: () => Promise<XppEnvironment | undefined>;
+    /**
+     * Whether a new configuration becomes Visual Studio's active one (registry CurrentMetadataConfig) when Visual Studio has
+     * none of this environment. Default true (VS Code); hosts with their own environment selection pass false.
+     */
+    activateInVisualStudio?: boolean;
 }
 
 /**
@@ -213,6 +218,8 @@ export async function runUdeSetup(dataverseUrl: string, options: UdeSetupOptions
     const registered = await registeredConfigurationOf(orgName.toLowerCase());
     if (registered) {
         step(`Visual Studio keeps its configuration of this environment: ${registered}`);
+    } else if (options.activateInVisualStudio === false) {
+        step('Visual Studio\'s active configuration was left unchanged.');
     } else {
         await exec('reg', ['add', ConfigurationsKey, '/v', 'CurrentMetadataConfig', '/t', 'REG_SZ', '/d', configFile, '/f']);
         await exec('reg', ['add', ConfigurationsKey, '/v', 'FrameworkDirectory', '/t', 'REG_SZ', '/d', pld, '/f']);

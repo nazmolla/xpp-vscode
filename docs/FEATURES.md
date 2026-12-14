@@ -12,6 +12,10 @@ Documentation for every feature, with end-to-end scenarios: [nazmolla.github.io/
 
 ## What's new in 0.23
 
+**0.23.2: Read-only server mode (for the Claude plugin).**
+- `XppVsCode.Server.exe --read-only` hides and refuses every tool and action that changes metadata, labels, the project or build output (37 of 47 tools stay). The VS Code extension doesn't use it; the F&O Studio plugin for Claude starts in it by default.
+- Connect to Environment's shared setup code takes an option to leave Visual Studio's active configuration unchanged (used by the Claude plugin, which keeps its own).
+
 **0.23.1: Smaller agent instructions, faster first code search.**
 - **Agent instructions cut from 13k to 1.6k tokens:** the instructions F&O Studio sends with every Copilot request now hold only the core rules and an index of guide topics; the rest moved into the guide, which agents load by topic (`xpp_get_guide`). Together with tool search this leaves more context for your work and keeps models with a 200K context window working alongside other MCP servers.
 - **Code search pre-index:** after the metadata loads, the server fills the code search cache of Microsoft's models in the background (one server at a time, a few minutes once per version). The first searches no longer stop at the time limit; a search that finds its matches answers in well under a second, a full scan of a large model in seconds.
