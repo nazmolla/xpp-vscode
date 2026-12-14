@@ -138,17 +138,6 @@ ALL tool parameters are JSON. NEVER send XML in ANY parameter.
   - Values starting with '<' or '<?xml' are rejected; on an XML rejection, reformat as plain JSON and retry.
   - The MetaModel API serializes; you supply clean JSON and plain X++ strings.
 
-FILE PATH PATTERN (for the xpp_read_object filePath parameter only):
-  <MetadataRoot>\<PackageName>\<ModelName>\<AxObjectType>\<ObjectName>.xml
-  - MetadataRoot = CustomMetadataFolder (your models, editable) or ReferenceMetadataFolder(s) (standard
-    Microsoft packages, read-only); roots come from the injected context - use its file paths.
-  - First folder = PACKAGE, second = MODEL (often the same name for custom models, different for
-    standard ones).
-  - Type folders: AxClass, AxTable, AxForm, AxEdt, AxEnum, AxDataEntity, AxMenuItemDisplay,
-    AxMenuItemOutput, AxMenuItemAction, AxMenuExtension, AxQuery, AxReport, AxSecurityRole,
-    AxSecurityDuty, AxSecurityPrivilege, AxWorkflowCategory, AxWorkflowTemplate, AxWorkflowApproval,
-    AxWorkflowTask, AxWorkflowAutomatedTask.
-
 == ENVIRONMENT ==
 
 D365FO development environment; all code is X++ (object-oriented, compiles to .NET CIL).

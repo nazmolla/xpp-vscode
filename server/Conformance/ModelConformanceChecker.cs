@@ -143,9 +143,10 @@ namespace XppVsCode.Server.Conformance
             var skipped = new List<object>();
             var manual = new List<object>();
             bool saved = false;
+            ScanResult scan = null;
             try
             {
-                Scan(request, handlers, (handler, name, element, findings) =>
+                scan = Scan(request, handlers, (handler, name, element, findings) =>
                 {
                     var chosen = findings.Where(f => all ? Matches(f, request) : request.Fixes.Any(x => Selects(x, f))).ToList();
                     foreach (var f in chosen.Where(f => !f.SafeFix && !all))
@@ -200,7 +201,10 @@ namespace XppVsCode.Server.Conformance
                 ["skipped"] = skipped,
                 ["manual"] = manual.Take(MaxFindingsLimit).ToList(),
                 ["message"] = "Fixed " + applied.Count + " element(s) of " + request.Model + (skipped.Count > 0 ? ", skipped " + skipped.Count : "")
-                    + (manual.Count > 0 ? "; " + manual.Count + " selected finding(s) need a manual fix" : "") + ".",
+                    + (manual.Count > 0 ? "; " + manual.Count + " selected finding(s) need a manual fix" : "") + "."
+                    + (scan != null && !scan.Complete ? " Stopped after " + request.BudgetSeconds + " s at " + scan.StoppedAfter + ": call again with the same arguments and continueAfter: '" + scan.StoppedAfter + "' to fix the rest." : ""),
+                ["complete"] = scan == null || scan.Complete,
+                ["continueAfter"] = scan != null && !scan.Complete ? scan.StoppedAfter : null,
             });
         }
 

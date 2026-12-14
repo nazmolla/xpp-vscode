@@ -609,7 +609,7 @@ namespace XppVsCode.Server.Tools
             var sb = new StringBuilder();
             if (fix)
             {
-                var fixBody = new Dictionary<string, object>(filters) { ["select"] = Arg("select"), ["fixes"] = Arg("fixes") };
+                var fixBody = new Dictionary<string, object>(filters) { ["select"] = Arg("select"), ["fixes"] = Arg("fixes"), ["maxSeconds"] = Arg("maxSeconds"), ["continueAfter"] = Arg("continueAfter") };
                 var fixed_ = serializer.Deserialize<Dictionary<string, object>>(_bridge.Call("fix_conformance", serializer.Serialize(fixBody)));
                 if (!(fixed_.TryGetValue("success", out object fok) && fok is bool fsuccess && fsuccess))
                     return JsonHelpers.BuildToolResult(idToken, fixed_.TryGetValue("message", out object fm) ? fm as string : "Fix failed.", isError: true);

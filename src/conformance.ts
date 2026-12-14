@@ -27,16 +27,27 @@ export interface ConformanceReport {
 
 const MaxFindings = 500;
 
-/** Runs the server's model conformance check on a model (no platform validators: the build runs those). */
+/**
+ * Runs the server's model conformance check on a model (no platform validators: the build runs those). Each server call
+ * stops after its time budget and returns continueAfter; this follows it until the whole model is checked.
+ */
 export async function checkConformance(server: XppServerClient, model: string): Promise<ConformanceReport> {
-    const result = await server.bridge('check_conformance', { modelName: model, maxFindings: MaxFindings });
-    if (!result.success) {
-        throw new Error(result.message ?? 'The conformance check failed.');
-    }
-    return {
-        model, errors: result.summary.errors, warnings: result.summary.warnings, safeFixes: result.summary.safeFixes,
-        objects: result.objectsChecked, findings: result.findings ?? [], total: result.total,
-    };
+    const report: ConformanceReport = { model, errors: 0, warnings: 0, safeFixes: 0, objects: 0, findings: [], total: 0 };
+    let continueAfter: string | undefined;
+    do {
+        const result = await server.bridge('check_conformance', { modelName: model, maxFindings: MaxFindings, continueAfter });
+        if (!result.success) {
+            throw new Error(result.message ?? 'The conformance check failed.');
+        }
+        report.errors += result.summary.errors;
+        report.warnings += result.summary.warnings;
+        report.safeFixes += result.summary.safeFixes;
+        report.objects += result.objectsChecked;
+        report.total += result.total;
+        report.findings.push(...(result.findings ?? []).slice(0, MaxFindings - report.findings.length));
+        continueAfter = result.complete === false && result.continueAfter ? result.continueAfter : undefined;
+    } while (continueAfter);
+    return report;
 }
 
 /**
@@ -94,12 +105,20 @@ async function fixSafeIssues(server: XppServerClient, results: ResultsView, mode
     if (confirm !== 'Fix') {
         return;
     }
-    const result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Fixing ${model}…` },
-        () => server.bridge('fix_conformance', { modelName: model, select: 'safe' }));
-    if (!result.success) {
-        throw new Error(result.message ?? 'The fixes could not be applied.');
-    }
-    const skipped: { objectName: string; reason: string }[] = result.skipped ?? [];
-    void vscode.window.showInformationMessage(result.message + (skipped.length ? ` First skipped: ${skipped[0].objectName}: ${skipped[0].reason}` : ''));
+    const skipped: { objectName: string; reason: string }[] = [];
+    let applied = 0;
+    let continueAfter: string | undefined;
+    await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Fixing ${model}…` }, async () => {
+        do {
+            const result = await server.bridge('fix_conformance', { modelName: model, select: 'safe', continueAfter });
+            if (!result.success) {
+                throw new Error(result.message ?? 'The fixes could not be applied.');
+            }
+            applied += (result.applied ?? []).length;
+            skipped.push(...(result.skipped ?? []));
+            continueAfter = result.complete === false && result.continueAfter ? result.continueAfter : undefined;
+        } while (continueAfter);
+    });
+    void vscode.window.showInformationMessage(`Fixed ${applied} element(s) of ${model}${skipped.length ? `, skipped ${skipped.length}. First skipped: ${skipped[0].objectName}: ${skipped[0].reason}` : '.'}`);
     await checkModelConformance(server, results);
 }

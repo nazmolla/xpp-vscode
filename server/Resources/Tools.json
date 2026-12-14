@@ -1840,7 +1840,7 @@
           },
           "filePath": {
             "type": "string",
-            "description": "Absolute path to the metadata file, if you have it. Prefer objectType + objectName."
+            "description": "Legacy: an editor file path, used only to work out the type and name. Always pass objectType + objectName instead; never look up metadata file paths."
           }
         },
         "required": []
