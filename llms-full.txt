@@ -1,0 +1,446 @@
+# F&O Studio for VS Code
+
+> F&O Studio is a free VS Code extension (Marketplace ID MNazmi.xpp-vscode) for Dynamics 365 Finance and Operations (D365FO) X++ development without Visual Studio: Application Explorer, element, form and report designers, X++ code intelligence, build, deploy, database sync and debugging on unified developer environments (UDE), cloud-hosted and VHD environments, plus an MCP server with agent tools for GitHub Copilot and Claude that work through the D365FO metadata API.
+
+Windows only. It uses the same metadata API, compiler (xppc) and scripts as Visual Studio, so projects (.rnrproj, .axpp) and models open in both. It is an independent project, not affiliated with or endorsed by Microsoft.
+
+## Install
+
+- Visual Studio Marketplace: https://marketplace.visualstudio.com/items?itemName=MNazmi.xpp-vscode
+- Command line: `code --install-extension MNazmi.xpp-vscode`
+- Documentation: https://nazmolla.github.io/xpp-vscode/docs/
+- Source code: https://github.com/nazmolla/xpp-vscode
+
+## Features, requirements and settings
+
+Develop Dynamics 365 Finance and Operations (D365FO) X++ code in VS Code, without Visual Studio. F&O Studio is for X++ developers on Windows who work on unified developer environments (UDE), cloud-hosted environments or VHD environments.
+
+Documentation for every feature, with end-to-end scenarios: [nazmolla.github.io/xpp-vscode/docs](https://nazmolla.github.io/xpp-vscode/docs/).
+
+- **No Visual Studio needed.** You get the Application Explorer, element and form designers, the SSRS report designer, X++ code navigation (including Chain of Command implementations), build, best practice checks, deployment packages, deploy, database sync and the debugger. They use the same metadata API, compiler and scripts as Visual Studio, and projects (`.rnrproj`, `.axpp`) open in both.
+- **Copilot works on the real metadata.** The agent tools read, create, extend and build elements through the metadata API. They change only your own models, every write is all or nothing, and you can revert a whole Copilot session.
+- **Tools Visual Studio doesn't have:** a report preview with Microsoft's report engine and a scanned-form overlay, an agent that builds reports from a scanned form, table data and SQL with query plans, static and live performance analysis, a built-in trace (`.etl`) analyzer, license and segregation-of-duties analysis, upgrade readiness and a pre-deploy checklist.
+
+### What's new in 0.23
+
+**0.23.2: Read-only server mode (for the Claude plugin).**
+- `XppVsCode.Server.exe --read-only` hides and refuses every tool and action that changes metadata, labels, the project or build output (37 of 47 tools stay). The VS Code extension doesn't use it; the F&O Studio plugin for Claude starts in it by default.
+- Connect to Environment's shared setup code takes an option to leave Visual Studio's active configuration unchanged (used by the Claude plugin, which keeps its own).
+
+**0.23.1: Smaller agent instructions, faster first code search.**
+- **Agent instructions cut from 13k to 1.6k tokens:** the instructions F&O Studio sends with every Copilot request now hold only the core rules and an index of guide topics; the rest moved into the guide, which agents load by topic (`xpp_get_guide`). Together with tool search this leaves more context for your work and keeps models with a 200K context window working alongside other MCP servers.
+- **Code search pre-index:** after the metadata loads, the server fills the code search cache of Microsoft's models in the background (one server at a time, a few minutes once per version). The first searches no longer stop at the time limit; a search that finds its matches answers in well under a second, a full scan of a large model in seconds.
+
+**0.23.0: Computed columns and virtual fields, tool search, and metadata read only through the API.**
+- **Computed columns and virtual fields:** views and data entities get the same checks as Microsoft's objects (6,122 standard computed-column methods surveyed). A computed column's method must exist, be static and return the SQL expression as a string; extensions reference it as `Class::method`. A virtual field without `postLoad` gets a warning. Reading a view or entity shows each field's kind and method, and saving a read entity back no longer turns virtual fields into computed columns. A new guide topic (`xpp_get_guide('computed columns')`) explains when to use which and how to write them, and **Performance Analysis** flags virtual fields on public and data management entities that could be computed columns.
+- **Field groups with display methods ([#22](https://github.com/nazmolla/xpp-vscode/issues/22)):** a table field group may list display and edit methods (on the table, its base tables or a Chain of Command class), as standard field groups do. Members already stored in a group no longer block unrelated changes such as adding an index.
+- **Tool search:** the agent's tool list now carries each tool's name and summary (16 KB instead of 132 KB of context); the agent loads the rules and inputs of the tools it uses with the new `xpp_get_tool_schema`. Set `xpp.mcp.toolList` to `full` for the old list.
+- **Metadata read only through the API:** the last places that read AOT XML files (model listing, code search, extension index, security analysis, BI planning, project export and import) now use the metadata API. Code search across all models is much faster once its source cache is filled.
+- **Model conformance:** **Check Model Conformance** and **Fix Safe Issues** check and fix the whole model in time-limited steps. A precision design's style template may be a table or list style template, and assembly reference identities are a warning, as in standard references.
+
+### Features
+
+#### Application Explorer and projects
+- **Classic view** shows all models' elements by category and type. **Model view** shows each model by display name. Both have a name filter.
+- **Clicking an element:**
+  - a class opens its code;
+  - a label file opens the label editor;
+  - any other element opens its designer.
+- **Right-click actions:**
+  - Open Designer, View Code, Open Form Layout…, Add to Project
+  - Create Extension, Create Code Extension (Chain of Command)
+  - Find References, View References, View Hierarchy, View Entity Relationship Diagram (ERD)
+  - Browse Table Data, Analyze Performance
+  - Try Data Entity (OData)…, Try Service Operation…, Show Feature Usage
+  - Compare Code…, Compare Metadata…, Open in Browser, Open Table Browser
+  - On your own models: Upgrade Readiness and Standard Code Drift of Wrapped Methods…
+- **Projects** (optional):
+  - **Open D365FO Project…**, **Open Recent D365FO Project…**, **Create D365FO Project…** (writes `.rnrproj` and `.slnx` like Visual Studio), **Export Project…** and **Import Project…** (`.axpp`, the same format as Visual Studio).
+    Resource export follows the descriptor's content path and reports missing or unsafe paths instead of silently omitting the file.
+  - Each project opens in its own workspace with its project and model folders, and the folders of its C# projects.
+  - The project view shows the solution, as Solution Explorer does: the X++ project with its **References** and elements by folder, the other X++ projects of the solution, and the C# projects with their files. It follows the `.rnrproj`, so elements added by Copilot or Visual Studio show up on their own. It marks git changes.
+  - **Add Reference…**, **Remove Reference**, **New C# Project…** and **Build C# Project** work on references to C# projects and assemblies.
+  - **Exclude from Project** keeps the element in the model. **Delete** removes it from the model (your own models only).
+- **Models:** **Create Model…**, **Update Model Parameters…**, **View Model Dependencies…**.
+
+#### Create elements
+- **New Element…** (`+` on the project view and its folders) is Visual Studio's Add New Item: classes, tables, EDTs, enums, forms, menu items, security objects and every extension type.
+- **Wizards** create complete standard patterns in your project's model. Each one is all or nothing, and each result compiles without warnings.
+  - **New Batch Job:** SysOperation contract, service and controller, plus an action menu item and a privilege.
+  - **New Report:** TempDB table, optional date contract, report data provider, controller, report with a ready-to-run design, output menu item and privilege.
+  - **New Approval Workflow** on one of your tables: status, document, category, type, approval, event handlers, menu items, privileges and the form's workflow settings.
+  - **New Custom Service:** request and response contracts, service class, service, service group and privilege.
+  - **New Business Event…:** event and contract classes, a trigger, and labels for the catalog.
+  - **Add Number Sequence…:** the module's number sequence reference, the parameters method and the number fetched on insert.
+  - **New Feature (Feature Management)…:** the feature class and its labels.
+- **Forms from patterns (templates).** **New Form from Pattern…** asks for the name, the pattern (Simple List, Simple List and Details, Details Master, Details Transaction, List Page, Table of Contents, Dialog, workspaces and the rest of the 34 form patterns) and the table. It then creates every control the pattern requires from Microsoft's pattern definitions, nested patterns included (for example the quick filter of a Simple List, already pointing at its grid). It also sets the property values the pattern requires. You then pick, slot by slot, the fields or field groups that go into the grid, the tab pages and the other field slots. The form passes the build's pattern check.
+  - **Apply Form Pattern…** (right-click one of your forms, or the designer's `…` menu) does the same on an existing form: it keeps the controls, matches them to the pattern, adds only what is missing, then offers to map fields. Run it with the form's own pattern to add what the pattern check reports missing. You see the changes before anything is saved.
+  - Copilot uses the same engine: `xpp_apply_form_pattern` lists the patterns, previews the controls and slots, and applies a pattern with field bindings.
+
+#### Reports
+- **New Element… → Report** creates an empty report, as Visual Studio's Add New Item does; **Report (wizard)** still builds the whole chain (data provider, contract, controller, menu item, privilege).
+- **The report in the element designer, as in Visual Studio:** Datasets, Designs, Images and Parameters, with Visual Studio's property names, categories and hidden properties. Sub-objects (Page Size, Margin, Interactive Size, Size To Fit, padding and styles) are expandable rows in the Properties pane, not nodes.
+  - **Datasets:** New → Data Set, then the **Query** property's `…` picks the source by Data Source Type, as Visual Studio does: a report data provider class (and its data table), a query or an enum, then its fields. The dataset's fields and parameters and the report's parameters (the hidden `AX_*` ones, the contract's, the dynamic filter) are created from it with Microsoft's own schema analyzers.
+  - **Designs:** New → Auto Design or Precision Design. A new precision design is an empty page the Report Designer opens.
+  - right-click a precision design for **Open Report Designer** (or double-click it); a report with several designs asks which one to open;
+  - auto designs list their data regions (table, list, matrix, chart) with Groupings, Sortings, Filters and Data, and the fields under Data;
+  - **Add Data Region from Data Set…** on Designs or on an auto design adds a table or list with the dataset's fields (it creates the auto design when needed);
+  - **Create Precision Design…** on an auto design generates a precision design from it with Microsoft's report generator, as Visual Studio does, and opens it in the Report Designer. The auto design stays.
+- **Report Designer** (**Open Report Designer** on a report, in the Application Explorer, the project or the element designer) lays out precision designs (SSRS RDL):
+  - a page view with margins, page header, body and page footer; rulers in mm or inches, grid and snap; zoom;
+  - select, move and resize with the mouse; arrow keys move by the grid, `Ctrl`+arrows by 0.1 mm, `Shift`+arrows resize; align, make same size, distribute, bring to front and send to back; copy, paste, duplicate, delete, undo and redo;
+  - textboxes, rectangles, lines and embedded images; fields, parameters, built-in fields and labels dragged from the report data onto the page or into a tablix cell;
+  - tablix cells, column widths and row heights; insert and delete columns, and fixed rows next to header and footer rows;
+  - properties for text (value or expression, font, size, alignment, padding, format, can grow), borders and fill, visibility, images and the page (paper presets, margins, body, header and footer);
+  - warnings while you design: body wider than the page (blank pages), items outside the body, growing textboxes that push others down, and fonts that D365FO doesn't offer or that aren't installed here;
+  - **Scan overlay:** lay a scanned form under the page at its paper size, with opacity and offset (never saved), and a **measure** tool, to place fields on preprinted stationery;
+  - **Preview** renders the design with Microsoft's own report engine, as PDF and print render it, with sample data or your own rows, labels in the chosen language, and the scan under the page to compare.
+  - The designer keeps the RDL's schema version, units and everything it doesn't edit; standard reports open read-only with **Duplicate into my model…**.
+- **Build** compiles your reports (Microsoft's `reportsc`) into the package, as Visual Studio does, so deployed reports run.
+- The preview downloads Microsoft's Report Viewer runtime from nuget.org the first time, after you accept Microsoft's licence (**Install Report Preview Runtime**). F&O Studio doesn't ship it.
+
+#### Element designer
+- **Node tree and Properties grid** for every element type. They are built from the same metadata classes as Visual Studio's designer, with the same node order and icons.
+- **Properties grid:** filter, categories, changed values marked, label picker (find or create) and element pickers (`Alt+Down`). **Go to Referenced Element…** opens what a property points to.
+- **Editing:** New (any node type a folder accepts), New Method…, Override Method…, Rename…, Duplicate…, Move Up and Move Down, Delete, and **Add from Application Explorer…** (or drag and drop, with Visual Studio's drop rules). Undo with `Ctrl+Z` and redo with `Ctrl+Y`.
+- **Events:** **Copy Event Handler Method** (or double-click) puts Visual Studio's handler code on the clipboard. **Find Event Handlers** lists the existing ones.
+- **Forms:** a preview drawn like the web client: the action pane with working tabs and menu buttons, list and details views of details forms, fast tabs that open and close with their summaries, table of contents, grids and fields. Size and arrangement properties (Width, Height, DisplayLength, ArrangeMethod, Columns, VisibleRows, multi-line) show as you change them. **Show hidden controls and markers** adds controls whose Visible is No and outlines what extensions added and what a configuration key controls.
+- Native trees show a sample hierarchy, not live data; custom controls are identified as placeholders and their scripts are not executed in the preview.
+- Create disabled XDS policies and edit their constrained entities. Review the policy, query and effective access in a non-production environment before deployment.
+- **Extensions** show the base element's nodes; the extension's own nodes are in bold. Elements outside your models are read-only, and the editor title offers **Create Extension**.
+- **Entity relationship diagram:** choose the levels, the direction and the fields shown. Export it as SVG or Mermaid.
+- **Label editor:** search, other languages side by side, New, Edit and Delete in every language, and Copy @reference.
+
+#### Code
+- **Code view:** a class looks the way Visual Studio shows it, with the declaration and then the methods inside its braces. Methods of data sources, fields and controls open in their own editor.
+- **Code folding** for methods, statements, `case` blocks, block and doc comments, and `// region` blocks.
+- **Navigation:**
+  - Go to and Peek Definition (`F12`) on element names, `Type::method`, `this.`, `super.` and `variable.method()`.
+  - **Find All References** (`Shift+F12`) uses the cross-reference database.
+  - Hover shows the element, the label text or the method signature.
+
+#### Code intelligence
+Turn each feature on or off with **Configure Code Intelligence…**, or with the `xpp.codeIntelligence.*` settings.
+- **Outline and breadcrumbs.** **Go to Symbol in Workspace** (`Ctrl+T`) finds elements and `Class.method`.
+- **Go to Implementations** (`Ctrl+F12`) lists overrides, Chain of Command classes and methods, and pre/post and event handlers. **Show Extensions and Handlers…** and **Rebuild Extension Index** run from the command palette.
+- **Code lens** above classes and methods shows references, overrides, Chain of Command classes and handlers.
+- **Call hierarchy** and **type hierarchy**.
+- **Completion** after `.` and `::` (including methods added by Chain of Command), for `@` labels and for keywords, plus **signature help**.
+- **Checks and formatting:**
+  - syntax errors while you type (the X++ compiler's parser);
+  - warnings on `[SysObsolete]` APIs;
+  - Format Document;
+  - optional compile on save and semantic highlighting (both slower, off by default);
+  - an event handler index for form and data events, which the cross-reference database doesn't record.
+
+#### Productivity
+- **Search Code in All Packages** (`Ctrl+Shift+Alt+F`): text or regex search over every package's X++ code.
+- **Find Similar Standard Implementations:** standard elements like the selected one, or matching a description such as "batch job with contract".
+- **Find Message Source:** paste an error, warning or info message as the user saw it, values included, to find the labels and the code that raises it. For "Field '…' must be filled in." it first lists the mandatory table fields with that label (the platform raises it when a field whose Mandatory property is Yes is empty), then the code that raises it for one of those fields, and keeps code that reuses the text for other fields apart. It's also on every Infolog message.
+- **Quick fixes** (`Ctrl+.`):
+  - extract to label;
+  - generate `find()` and `exist()`;
+  - implement missing interface methods;
+  - create a Chain of Command wrapper.
+- **Add to Privilege…**, **Generate SysTest Class**, **Generate SysTest Class with Test Data (ATL)**, and **Run Snippet in Environment**, which runs a `main` method through a scratch class in your model.
+- **Snippets** for Chain of Command, event handlers, SysOperation, find/exist, parm methods, transactions with retry and SysTest.
+
+#### Build, test, deploy and debug
+- **Build:**
+  - **Build Project** (`Ctrl+Shift+B` in an X++ editor, or the status bar) reports only the project's problems. **Build Model** covers the whole model.
+  - Builds use xppc and LabelC, and errors go to Problems at the right line.
+  - The C# projects and assemblies the project references are built and copied into the package first, as Visual Studio does.
+  - Unsaved code is saved first (`xpp.build.saveBeforeBuild`). A failed build offers **Show Problems**.
+- **Build tasks:** `{ "type": "xpp", "action": "buildProject" }` (or `buildModel`) in `tasks.json`.
+- **Run Tests:**
+  - runs SysTest classes on the environment, like Visual Studio's Test Explorer;
+  - the project's test classes also appear in VS Code's **Test Explorer**;
+  - tests run the deployed code, and you get a warning when your build is newer than the last deploy.
+- **Deploy:**
+  - **Create Deployment Package…** (the same script Visual Studio runs);
+  - **Deploy Models to Environment** deploys your packages as built on this machine, as Visual Studio does, and **Synchronize Database** runs a Full or Module sync (both through the environment's Dataverse);
+  - **Initialize Deployment Solution (pac)** and **Sign In to Environment (pac)** set up a Power Platform CLI solution if you deploy with `pac` yourself;
+  - **Synchronize Tables** syncs only your project's tables on cloud-hosted and VHD environments.
+- **Debugging:**
+  - **Launch Debugger** attaches through the FinOps debugger proxy, as Visual Studio does, and you can set breakpoints in the code view and in the C# code your project references.
+  - **Infolog** shows the debugged code's messages, each linked to Find Message Source.
+- **Status bar:** project and last build result, deployed state, X++ server state (click to restart) and database.
+
+#### Data
+- BI security drafts list matching XDS policy metadata, including nested constrained entity names, context and operation. Entity names can be aliases; policies are not translated into BI security, and the inventory does not establish a user's effective access.
+- **Browse Table Data** (right-click a table, or from its designer):
+  - enum names next to their values;
+  - company filter, and an as-of date for date-effective tables;
+  - column filters, sorting, a row limit and Export CSV;
+  - a record inspector that follows relations.
+  - **Open as SQL** turns the view into an editable query.
+- **New SQL Query:**
+  - read-only by default: one SELECT, always rolled back;
+  - **Explain Plan** shows the query plan;
+  - **Allow changes** commits after a confirmation each run, with a warning that X++ business logic is skipped.
+- **Database access:**
+  - Cloud-hosted and VHD environments use the local AxDB with Windows authentication.
+  - Unified developer and sandbox environments use temporary credentials from **Request Database Credentials**, the same request Visual Studio makes. They are kept in VS Code's secret storage until they expire.
+  - **Open Database in SQL Server Management Studio** opens SSMS on the same database.
+
+#### Performance and traces
+- **Analyze Performance** (classes, tables, forms, data entities) puts findings in Problems with the fix. It finds:
+  - queries and row-by-row writes inside loops;
+  - lookups inside `while select`, and `while select` of every field;
+  - `forupdate` without a write, and unbalanced transactions;
+  - unlimited `crossCompany`;
+  - set-based statements that silently run row by row;
+  - missing indexes and cache settings;
+  - data entity readiness problems.
+- **Database Performance Insights** (needs database access): missing indexes, the most expensive queries, batch job history, and number sequences that slow posting.
+- **Analyze Trace…** reads a web client trace (`.etl`) with F&O Studio's own parser; no Trace Parser and no import database. It shows:
+  - requests on a timeline, per AOS and thread, with UTC times to match integration logs;
+  - every AOS and session in the trace with its user (other users, dual-write and OData integrations, batch), one click to filter on it;
+  - errors and exceptions with the full X++ call stack (`Global::error`, `checkFailed`, `warning`, and frames unwound by an exception with the method that caught it);
+  - call trees, hot methods and SQL per method; calls the report leaves out load when you expand them;
+  - pauses;
+  - each method one click from its code.
+- `xpp_analyze_trace` takes the same filters for agents: `aos`, `session`, `user`, `method` (requests that reach it, with the path) and `from`/`to` (UTC times).
+- **Telemetry Queries (Application Insights KQL):** the most used and slowest forms, X++ exceptions and custom events. On a form, the queries are filtered to that form.
+
+#### Review, release and upgrades
+- **Run Best Practice Checks on Project** runs xppbp, the checker Visual Studio runs, and puts its warnings in Problems.
+- **Review My Changes** lists the elements changed against `xpp.git.baseBranch`, each with its best-practice and performance findings, plus a pull request summary to copy. **Show Changed Elements** lists the same elements.
+- **Pre-Deploy Checklist** checks, in one report:
+  - build, best practice and performance;
+  - security gaps and unlabelled text;
+  - uncommitted changes;
+  - Run Snippet's scratch class left in the model.
+- **Upgrade Readiness:**
+  - uses of `[SysObsolete]` APIs, with the replacement the attribute names;
+  - Chain of Command wrappers, event handlers, and table, form and enum extensions that no longer match the installed application;
+  - collisions with other models' extensions.
+- **Standard Code Drift of Wrapped Methods…** compares the standard methods you wrap between two installed versions, with diffs.
+
+#### Security and licensing
+- **Security view:** your models' roles and the standard roles they extend, each with its user license. Expand a role down to its entry points and grants.
+- **Analyze License** shows the license a role, duty or privilege needs, what drives it, and where read-only access would lower it.
+- **Who Can Access** shows the privileges, duties and roles that reach a menu item, form, table or data entity.
+- **Find Security Gaps** and **Check Segregation of Duties**. **Edit Segregation of Duties Rules** writes the rules to a file you can change.
+- **Security Report…** for sign-off, as Markdown or CSV.
+
+#### Integration
+- **Try Data Entity (OData)…** (*preview*) queries an entity on the active environment.
+- **Try Service Operation…** (*preview*) calls a custom service with a request body filled from its data contract.
+- Both save the request as an `.http` file. The access token is never written to the file.
+
+#### Labels and refactoring
+- **Find Labels…**, **Translate Missing Labels…** (you review each translation before it is saved) and **Find Unused Labels…**.
+- **Rename…** (`F2`) on a method of your models updates its calls, after a preview. Renaming a field of your table in the designer, or **Rename…** on one of your elements, also changes the code and the metadata of your other elements that use it.
+
+#### Environments
+- **Connect to Environment…** downloads the metadata, restores the cross-reference database and configures the machine. It shows each step and can retry a failed one.
+- **Select Environment…** (also from the status bar) switches environments without a reload.
+  - Each workspace remembers its own environment, so two windows can work with two environments.
+  - **Sign In to Environment (pac)** keeps one pac profile per environment, for your own `pac` commands.
+- **Version drift guard** (*preview*): you get a warning when the environment runs a newer application version. **Update Metadata** downloads it, and **Clean Up Old Application Versions…** removes old versions after a confirmation.
+- **Open Team Repository…** (*preview*): clone or pick a repository, link its packages into the metadata folder and build them in dependency order.
+- **Cloud-hosted and VHD environments** work without a connection step. F&O Studio uses the local PackagesLocalDirectory, AOS and AxDB. Deploy and Run Tests are UDE-only and are hidden there; the debugger attaches to the local AOS (*preview*, needs the C# extension).
+- **Using Visual Studio too:** the configuration F&O Studio writes is the one Visual Studio reads. **Check Visual Studio's FinOps Tools Version** installs the FinOps tools that match the environment's metadata into Visual Studio when they differ (Visual Studio's Application Explorer does not open otherwise).
+
+#### Copilot
+- **Agents** in the Copilot agent picker, each with its own instructions and next-step handoffs:
+  - **Developers:** F&O Developer, Code Reviewer, Support, Performance, Upgrade Reviewer, Test Engineer, Report Developer, Report Builder, Workflow & Events, Release Manager, Code Archaeologist.
+  - **Developers and consultants:** Solution Designer, Architect, Security & License, Integration.
+  - **Functional consultants:** Functional Explainer, Setup Advisor, Data Investigator, Functional Triage, Role Designer, Test Scenarios, Fit-Gap Analyst, Data Migration, Release Notes. They answer in business terms and use the live environment through the Dynamics 365 ERP MCP server or the browser (they suggest connecting it when it's missing).
+  - **Report Builder** turns a scanned or sample document (cheque, purchase order, invoice, preprinted form) into a report: it measures the scan, picks the data source and decides between a new report and extending the standard one, writes the precision design to the measured positions, then renders and compares it with the scan until every field is in place.
+  - When you haven't picked one, Copilot suggests the agent that fits, or runs it for a self-contained part of the task.
+  - Agents change data, setup or metadata only after you allow it, and only in development, sandbox or build environments, never in production.
+  - Coming from `@fno` (removed: VS Code retires chat participants)? `/design` is the Solution Designer, `/extend` the F&O Developer, `/explain` the Code Archaeologist or Functional Explainer, `/review` the Code Reviewer, `/support` F&O Support, `/performance` F&O Performance.
+- **Copilot Activity** shows every tool call agents make, with arguments, duration and result. Changed elements link to their designer.
+- **Checkpoints and scope:**
+  - **Start Copilot Checkpoint**, then **Revert Copilot Changes Since the Checkpoint…** or **End Copilot Checkpoint (Keep Changes)**;
+  - **Set Copilot Scope…** limits the elements Copilot may change. The server enforces both.
+- **Create Team Rules for Copilot** creates `.xpp/agent-rules.md`, which is added to the agent instructions of everyone working in the repository.
+- **Verify Changes in the Running App (Copilot)** (*preview*) plans checks from your changes and runs them through the Dynamics 365 ERP MCP server.
+
+#### AI agent tools (MCP)
+The tools are registered automatically. Copilot can:
+- **Read and write metadata:** read, create, update, validate and delete elements.
+  - Writes are limited to your own models and are all or nothing.
+  - An existing name is never overwritten.
+  - Large objects are read as a summary first.
+- **Extend standard objects:** table, form, enum, EDT, menu, security and data entity extensions. Form controls are placed and checked against the form's patterns. Entity extensions include their staging tables.
+- **Find precedents:** find standard implementations to follow (`xpp_find_examples`), search all code (`xpp_search_code`), and find references with the calling code (`xpp_find_references`).
+- **Check its work:** best-practice warnings come back after every write.
+  - The agent's plan names a standard precedent for each object and includes a class design.
+  - `xpp_build`, `xpp_check_best_practice` and `xpp_analyze_performance` check the result.
+- **Analyze:** security and licenses (`xpp_analyze_security`), messages (`xpp_find_message_source`), traces (`xpp_analyze_trace`), and upgrades and collisions (`xpp_find_deprecations`).
+- **Design reports:** read a report's designs, datasets and item positions in mm (`xpp_get_report_design`), save a precision design, generate one from an auto design or copy a standard report into your model (`xpp_set_report_design`), render it with Microsoft's report engine and see the pages (`xpp_render_report`), measure a scanned form (`xpp_measure_image`: scale, deskew, boxes, rules, text positions with Windows' local OCR, a mm grid picture) and compare a rendered page with the scan (`xpp_compare_layout`: overlay and offset per field).
+- **Test and release:** run tests on the environment (`xpp_run_tests`), list branch changes (`xpp_diff_changes`) and create a deployment package (`xpp_package`).
+- **Read data:** `xpp_query_data` runs one read-only, row-limited SELECT after your confirmation. The agent never sees credentials. On a unified environment without credentials, the agent requests them with `xpp_request_database_credentials` (reason and role, which you confirm; this machine's public address only).
+- **Read documentation:** search Microsoft Learn, and load the full development guide on demand (`xpp_get_guide`), including Acceptance Test Library tests.
+
+### Compared with Visual Studio
+
+**Same** means the same compiler, script, file format or metadata API. **Different** means another way to get the same result.
+
+| Visual Studio | F&O Studio | |
+| --- | --- | --- |
+| Application Explorer (classic and model view) | Application Explorer | Same |
+| Solution Explorer: X++ and C# projects, references | Project view with References, the solution's C# projects and their files; Add Reference…, New C# Project… | Same `.rnrproj` items and `AxReference` elements; C# editing through the C# extension |
+| Solution Explorer: Add > New Item | New Element… and the wizards | Same element types, plus batch job, report, workflow, service, business event, number sequence and feature wizards |
+| Element designers and the Properties window | Element designer with a filterable, categorized Properties grid and pickers | Same metadata classes |
+| Form designer | Form layout preview, form extensions, element designer for the nodes | Same: a preview where clicking a section selects its control |
+| Form patterns (Pattern property, pattern check) | New Form from Pattern…, Apply Form Pattern… | Same pattern definitions and check; the controls a pattern requires are created for you and fields mapped into it |
+| Code editor | X++ code view with completion, definitions, references, Chain of Command implementations, code lens, folding and formatting | Same code layout |
+| Build models, build project | Build Model, Build Project; errors in Problems | Same (xppc, LabelC) |
+| Best practice checks | Run Best Practice Checks on Project | Same (xppbp) |
+| Synchronize database | Synchronize Database (Dataverse on UDE, SyncEngine on cloud-hosted and VHD), Synchronize Tables | Same |
+| Create deployment package, deploy | Create Deployment Package…, Deploy Models to Environment | Same: the locally built packages go up through Dataverse |
+| Model management | Create Model…, Update Model Parameters…, View Model Dependencies… | Same |
+| Import/Export project (.axpp) | Import Project…, Export Project… | Same file format |
+| Find references, metadata search, find labels, tag references | Find References, Open Element…, Find Labels…, Find Tag References… | Same cross-reference database |
+| Compare | Compare Code…, Compare Metadata… in VS Code's diff editor | Different view, same content |
+| Launch debugger | Launch Debugger (DebuggerProxy with vsdbg on UDE; the C# extension's debugger on the local AOS) | Same debugger proxy on UDE |
+| Infolog | Infolog in the F&O Studio panel | Same messages |
+| Test Explorer (SysTest) | Test Explorer and Run Tests | Same runner on the environment |
+| DGML diagrams | Hierarchy, references, dependencies and entity relationship diagrams, exportable as Mermaid | Different |
+| Trace Parser | Analyze Trace… (own `.etl` reader, no import database) | Different |
+| Open in browser, table browser | Open in Browser, Open Table Browser, Browse Table Data, SQL queries | More |
+| Report designer (.rdl) | Report Designer for precision designs, with a preview by Microsoft's report engine and a scan overlay; New Report wizard | Same RDL; Visual Studio has no local preview. Charts, gauges, maps and subreports are kept but edited in the RDL |
+| Data entity wizard | New Data Entity… (entity, staging table, privileges) and New Table with Form… | Same result, more elements |
+
+### Requirements
+
+- Windows, VS Code 1.101 or later.
+- One of these environments:
+  - **Unified developer environment:** **Connect to Environment…** installs the metadata, compiler and FinOps tools.
+  - **Cloud-hosted or VHD environment:** run VS Code as administrator, as Visual Studio does, to build into PackagesLocalDirectory.
+- A SQL Server for cross references: LocalDB or any SQL Server instance on the machine (Express, Developer or a full edition), as in Visual Studio. **Connect to Environment** checks every prerequisite first (Windows version, .NET Framework 4.8, SQL Server, disk space) and offers to download and install what's missing from Microsoft (LocalDB from SQL Server 2025 Express). **Check Prerequisites** runs the same check on its own.
+- Optional: [Power Platform CLI](https://learn.microsoft.com/power-platform/developer/cli/introduction) (`pac`), only for the `(pac)` commands. Deploy and database sync don't need it.
+- GitHub Copilot, for the agents and the agent tools. Verify Changes in the Running App also needs the Dynamics 365 ERP MCP server.
+- Optional: the report preview downloads Microsoft's Report Viewer runtime (about 15 MB) from nuget.org once, after you accept Microsoft's licence.
+
+### Getting started
+
+1. Open the **F&O Studio** view in the activity bar, or the **Get started with F&O Studio** walkthrough.
+2. Set up the machine:
+   - **Unified developer environment:** run **Connect to Environment…** from the Environment group of the Dynamics 365 view.
+   - **Cloud-hosted or VHD environment:** there is nothing to set up.
+3. Pick your starting point:
+   - **Team repository:** **Open Team Repository…** links its packages and builds them.
+   - **Your own project:** **Open D365FO Project…** or **Create D365FO Project…**. A project is optional.
+   - **Just browsing:** use the **Application Explorer**.
+4. Open elements (`Ctrl+Alt+O`), build (`Ctrl+Shift+B`), browse data, or ask Copilot in agent mode (pick an F&O agent in the agent picker). Start a Copilot checkpoint first if you want to be able to revert.
+
+### Settings
+
+| Setting | Description |
+| --- | --- |
+| `xpp.project` | The project (`.rnrproj`) of a project workspace. Open D365FO Project writes it; it is ignored in user settings |
+| `xpp.environmentUrl` | Dataverse URL of your default unified developer environment. Select Environment… picks one per workspace |
+| `xpp.financeAndOperationsUrl` | Web client URL for Open in Browser and Open Table Browser, used when the environment's configuration has none |
+| `xpp.auth.clientId` | Optional Microsoft Entra app ID for sign-in |
+| `xpp.build.crossReference` | Update cross references while building |
+| `xpp.build.runAppCheckerRules` | Run AppChecker rules during the build |
+| `xpp.build.saveBeforeBuild` | Save unsaved X++ code views before a build |
+| `xpp.build.restartLocalAos` | Cloud-hosted and VHD: restart the running AOS hosts (IIS Express or IIS application pool, batch service) after a successful build |
+| `xpp.build.msbuildPath` | MSBuild.exe for the C# projects and assemblies your project references; empty: Visual Studio's or the Build Tools', else the .NET SDK's |
+| `xpp.pacPath` | Path to `pac`, for the `(pac)` commands |
+| `xpp.debuggerProxyPath` | Path to `Microsoft.Dynamics.AX.DebuggerProxy.exe`, if it isn't in the default location |
+| `xpp.erd.depth`, `xpp.erd.direction`, `xpp.erd.fields` | Defaults for the entity relationship diagram |
+| `xpp.security.sodRulesFile` | Segregation of duties rules (JSON); leave empty to use the built-in rules |
+| `xpp.codeIntelligence.*` | Turn code intelligence features on or off (`outline`, `navigation`, `workspaceSymbols`, `completion`, `hover`, `codeLens`, `syntaxCheck`, `obsoleteWarnings`, `formatting`, `eventHandlerIndex`, `semanticHighlighting`, `diagnosticsOnSave`) |
+| `xpp.git.baseBranch` | The branch Review My Changes and Show Changed Elements compare with |
+| `xpp.usageStatistics` | Count command use on this machine only; nothing is sent. Show Usage Statistics lists the counts |
+
+#### Debugger options
+
+The debugger works without a configuration. To change it, add an `xpp` configuration to `.vscode/launch.json` (Run and Debug > create a launch.json file > X++), for example:
+
+```json
+{
+  "type": "xpp",
+  "request": "attach",
+  "name": "Attach to Dynamics 365",
+  "justMyCode": true,
+  "additionalModules": ["Dynamics.AX.ApplicationSuite.Forms.*.netmodule"],
+  "logging": { "exceptions": false }
+}
+```
+
+| Option | Description |
+| --- | --- |
+| `justMyCode` | On by default. Turning it off makes every exception the environment throws go through the debugger, which can make the environment stop responding |
+| `additionalModules` | More modules whose symbols load, added to your packages and the module of each standard element with a breakpoint. Wildcards allowed |
+| `symbolOptions` | Replaces the symbol options entirely (vsdbg `symbolOptions`) |
+| `logging` | vsdbg logging, e.g. `{ "exceptions": false }` |
+| `processName`, `sourceFileMap` | Process to attach to (`AXHost.exe`) and extra source mappings |
+
+While the debugger is stopped, the environment's server is paused for every user: continue or disconnect promptly.
+
+### Status
+
+This extension is a preview. Some features have not been verified end to end on a live environment:
+- the version drift guard;
+- Open Team Repository on a real team repository;
+- Try Data Entity and Try Service Operation;
+- Verify Changes in the Running App.
+
+To report a problem, use **Report a Problem…** or open an issue on [GitHub](https://github.com/nazmolla/xpp-vscode/issues).
+
+### Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). The extension's server is built from the public source on GitHub Actions and signed after a manual approval. Team roles, what is signed and the privacy statement: [code signing policy](https://github.com/nazmolla/xpp-vscode#code-signing-policy). This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+
+Licensed under the [Apache License 2.0](https://github.com/nazmolla/xpp-vscode/blob/main/LICENSE).
+
+*F&O Studio is an independent project and is not affiliated with or endorsed by Microsoft. Dynamics 365 is a trademark of Microsoft Corporation.*
+
+## Agent tools (MCP server)
+
+The extension registers an MCP server (XppVsCode.Server.exe) in VS Code; the same server runs outside VS Code (see https://nazmolla.github.io/xpp-vscode/docs/MCP-Server-Outside-VS-Code/). Its 47 tools, one line each (agents load the full definition with `xpp_get_tool_schema`):
+
+- `xpp_create_object`: Creates a new D365FO X++ metadata object using the MetaModel API.
+- `xpp_read_object`: Reads a D365FO X++ object by type and name using the MetaModel API.
+- `xpp_update_object`: Updates an existing D365FO X++ object using the MetaModel API.
+- `xpp_find_object`: Searches for D365FO metadata objects by name across all loaded models and packages using the MetaModel API.
+- `xpp_list_objects`: Lists a HANDFUL of D365FO metadata objects whose names contain a specific substring.
+- `xpp_list_model_objects`: Lists the objects contained in ONE D365FO model, fast (reads the model's metadata index on disk without loading the metadata).
+- `xpp_find_references`: Where-used: finds every object and member that USES or REFERENCES a given object, or one specific method/field of it (memberName).
+- `xpp_find_examples`: Finds standard (Microsoft) implementations to learn from, reuse or copy - the first step of every X++ design.
+- `xpp_analyze_security`: Security and license analysis of the metadata (all packages, no environment needed). op=license: the user license a role, duty or privilege requires (Team Members / Activity / Operations), the menu items and grants...
+- `xpp_get_guide`: The full F&O Studio development guide, one section per topic (the core instructions you have are its summary and list the topics): rules with examples and code templates for ownership, the extensions decision tree,...
+- `xpp_find_message_source`: Finds the X++ code that raises a message (error, warning or info text).
+- `xpp_search_code`: Searches the X++ source of every package (standard and custom): method code and declarations of classes, tables, forms, views, data entities, queries and maps.
+- `xpp_get_model_info`: Returns information about a D365FO model: name, publisher, version, layer, package, dependencies, and (for custom models) description, customization level, InternalsVisibleTo friend packages, dependent custom...
+- `xpp_list_models`: Lists all D365FO models in the current environment with their editability status.
+- `xpp_read_label`: Reads labels from a D365FO label file using the Label API.
+- `xpp_create_label`: Creates or updates labels in a label file of your own model: one label (labelId + text) or many at once (labels array; prefer this over repeated calls), each in the given language and optionally in more languages...
+- `xpp_add_to_project`: Adds a metadata object to the active D365FO project (.rnrproj) in the workspace.
+- `xpp_list_project_items`: Lists all items in the active D365FO project (.rnrproj) in the workspace.
+- `xpp_get_environment`: Returns D365FO development environment information, including metadata folders, active project, and active model name/ID/layer.
+- `xpp_search_docs`: Searches Microsoft Learn documentation for D365FO, X++ language, extensibility, and technical references.
+- `xpp_validate_object`: Validates that a D365FO object exists, is added to the active D365FO project, and has the expected metadata.
+- `xpp_get_form_layout`: Shows the EFFECTIVE layout of a form: the base form with ALL its existing extensions applied (using D365FO's own extension applier).
+- `xpp_apply_form_pattern`: Applies a form pattern (template) to a form of your model, the way the pattern requires it: creates the missing required controls (nested patterns included, e.g. the quick filter of a SimpleList), sets the property...
+- `xpp_delete_object`: Deletes an object COMPLETELY from its model (the metadata file is removed) and from the active project, like Visual Studio's Delete.
+- `xpp_remove_from_project`: Excludes an object from the active D365FO project (.rnrproj) and keeps it in the model, like Visual Studio's Exclude From Project.
+- `xpp_select_project`: Lists the D365FO projects (.rnrproj) that can be opened, or makes one the active project for all tools and loads it in the current VS Code workspace view (new objects are added to it, scope=project builds use it).
+- `xpp_build`: Builds a custom model exactly like Dynamics 365 > Build: compiles label files (LabelC), then X++ (xppc) with cross-references, and returns the result with every error, fatal error and warning (object, method, line,...
+- `xpp_package`: Creates a deployable package (.zip) of custom models with the same script Visual Studio's Create Deployment Package runs, from their last build (run xpp_build first).
+- `xpp_diff_changes`: Lists the elements of your models that changed in Git: uncommitted changes, and with baseBranch also what the current branch changed since it left that branch (added, modified, deleted, renamed).
+- `xpp_check_best_practice`: Runs the X++ best-practice rules (xppbp, the checks Visual Studio runs and the ones partner code reviews use) on a custom model and returns every warning and error with element, member, line, rule moniker and...
+- `xpp_find_deprecations`: Upgrade readiness of a model: (1) every place its code uses a class, table or method marked [SysObsolete], with the attribute's message (often the replacement to use) and whether it is marked as an error (it will...
+- `xpp_analyze_trace`: Analyzes a trace (.etl) taken in the web client (Settings > Trace) or with the trace tools.
+- `xpp_analyze_performance`: Static performance review of the X++ methods of a class, table or form (no environment needed): queries and row-by-row insert/update/delete inside loops, select firstonly inside while select (use a join or exists...
+- `xpp_check_conformance`: Checks every element of a model against how Microsoft builds the same element types: the rules xpp_create_object/xpp_update_object apply today, Microsoft's metadata validators, and defects older F&O Studio versions...
+- `xpp_get_object_type_schema`: Returns a generated JSON schema for a D365FO metadata object type based on reflective type inspection.
+- `xpp_get_tool_schema`: Tool search: returns the full definition (description with its rules, input schema) of the tools you name, or finds tools by keywords.
+- `xpp_get_report_design`: Reads an SSRS report: its designs, datasets with fields and types, parameters, and for a precision design the page geometry, every report item with its position in mm on the page (as designed, before growth), layout...
+- `xpp_set_report_design`: Builds or saves the design of an SSRS report (AxReport) in your model through the metadata API.
+- `xpp_render_report`: Renders a precision design with Microsoft's SSRS report engine (the engine behind the Report Viewer; same hard page layout as PDF and print) using sample or given data, and returns the pages as images, the item...
+- `xpp_measure_image`: Measures a scanned or photographed form (PNG, JPEG, TIFF, BMP) for a precision report design: calibrates the scale (whole sheet of a paper size, scan dpi, or two reference points), straightens it, finds ruled lines...
+- `xpp_compare_layout`: Compares a rendered report page with a scanned sample of the form: places the calibrated scan on the report's page, renders the design with Microsoft's report engine, and returns an overlay (scan ink red, report ink...
+- `xpp_describe_data_model`: Describes a D365FO table, view or data entity for BI, analytics and Fabric/Synapse Link lineage in one bounded call: resolved business labels and HelpText in the chosen language, TableGroup, SaveDataPerCompany,...
+- `xpp_generate_data_dictionary`: Generates a client-ready reporting data dictionary (Markdown or CSV) for one or more F&O tables, data entities, or a model: business names (resolved labels in the chosen language), HelpText descriptions, technical...
+- `xpp_plan_fabric_link`: Plans table-first Link to Microsoft Fabric (Delta Parquet / OneLake) or Azure Synapse Link for Dataverse sync: resolves physical F&O tables from tables, data entities, forms, Entity Store aggregate measurements, or...
+- `xpp_assess_bi_migration`: Assesses BYOD (Bring Your Own Database) and Entity Store (AxDW / Power BI Embedded) assets for migration to Microsoft Fabric, keeping the two F&O pathways strictly separate: Track A inventories DataManagementEnabled...
+- `xpp_generate_semantic_model`: Generates a star-schema semantic model in Microsoft's standard PBIP/TMDL format (database.tmdl, model.tmdl, expressions.tmdl, relationships.tmdl, tables/*.tmdl) from physical F&O tables (preferred table-first Fabric...
+- `xpp_draft_bi_security`: Drafts row-level security for BI from F&O security roles: Power BI TMDL roles (roles/*.tmdl) plus a hidden 'Security User Company' bridge table, and Microsoft Fabric Data Warehouse / SQL analytics endpoint RLS...

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://nazmolla.github.io/xpp-vscode/docs/sitemap.xml
