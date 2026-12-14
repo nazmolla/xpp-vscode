@@ -27,6 +27,10 @@ Documentation for every feature, with end-to-end scenarios: [nazmolla.github.io/
 
 ### What's new in 0.23
 
+**0.23.3: Agent checkpoints for the Claude plugin.**
+- The agent's MCP server now also serves checkpoint listing and revert, so the F&O Studio plugin for Claude can show and revert an agent session from the chat (after the user confirms). In VS Code nothing changes: Copilot agents still can't revert on their own; you revert from the Copilot Activity view.
+
+
 **0.23.2: Read-only server mode (for the Claude plugin).**
 - `XppVsCode.Server.exe --read-only` hides and refuses every tool and action that changes metadata, labels, the project or build output (37 of 47 tools stay). The VS Code extension doesn't use it; the F&O Studio plugin for Claude starts in it by default.
 - Connect to Environment's shared setup code takes an option to leave Visual Studio's active configuration unchanged (used by the Claude plugin, which keeps its own).
