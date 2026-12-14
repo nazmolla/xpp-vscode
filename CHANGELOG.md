@@ -4,6 +4,11 @@ Release notes of F&O Studio for VS Code. They are generated from the "What's new
 
 ## 0.23
 
+### 0.23.3
+
+**Agent checkpoints for the Claude plugin.**
+- The agent's MCP server now also serves checkpoint listing and revert, so the F&O Studio plugin for Claude can show and revert an agent session from the chat (after the user confirms). In VS Code nothing changes: Copilot agents still can't revert on their own; you revert from the Copilot Activity view.
+
 ### 0.23.2
 
 **Read-only server mode (for the Claude plugin).**
