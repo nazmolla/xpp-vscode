@@ -10,6 +10,15 @@ Documentation for every feature, with end-to-end scenarios: [nazmolla.github.io/
 
 ![Application Explorer filtered on CustGroup](images/aot.png)
 
+## What's new in 0.23
+
+**0.23.0: Computed columns and virtual fields, tool search, and metadata read only through the API.**
+- **Computed columns and virtual fields:** views and data entities get the same checks as Microsoft's objects (6,122 standard computed-column methods surveyed). A computed column's method must exist, be static and return the SQL expression as a string; extensions reference it as `Class::method`. A virtual field without `postLoad` gets a warning. Reading a view or entity shows each field's kind and method, and saving a read entity back no longer turns virtual fields into computed columns. A new guide topic (`xpp_get_guide('computed columns')`) explains when to use which and how to write them, and **Performance Analysis** flags virtual fields on public and data management entities that could be computed columns.
+- **Field groups with display methods ([#22](https://github.com/nazmolla/xpp-vscode/issues/22)):** a table field group may list display and edit methods (on the table, its base tables or a Chain of Command class), as standard field groups do. Members already stored in a group no longer block unrelated changes such as adding an index.
+- **Tool search:** the agent's tool list now carries each tool's name and summary (16 KB instead of 132 KB of context); the agent loads the rules and inputs of the tools it uses with the new `xpp_get_tool_schema`. Set `xpp.mcp.toolList` to `full` for the old list.
+- **Metadata read only through the API:** the last places that read AOT XML files (model listing, code search, extension index, security analysis, BI planning, project export and import) now use the metadata API. Code search across all models is much faster once its source cache is filled.
+- **Model conformance:** **Check Model Conformance** and **Fix Safe Issues** check and fix the whole model in time-limited steps. A precision design's style template may be a table or list style template, and assembly reference identities are a warning, as in standard references.
+
 ## What's new in 0.22
 
 **0.22.0: Copilot creates metadata the way Microsoft builds it.**
