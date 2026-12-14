@@ -70,8 +70,11 @@ namespace XppVsCode.Server.MetaModel
             _schemaProvider = services.SchemaProvider;
             _requestKeyUsage = services.RequestKeyUsage;
             _conformance = services.Conformance;
+            _changes = services.Changes ?? new Host.ChangesAllowed();
             RegisterActions();
         }
+
+        private readonly Host.IChangePolicy _changes;
 
         private readonly XppVsCode.Server.Conformance.IModelConformanceChecker _conformance;
 
@@ -194,6 +197,9 @@ namespace XppVsCode.Server.MetaModel
             {
                 if (registered == null)
                     return "{\"success\":false,\"message\":\"Unknown action: " + EscapeJson(action ?? "") + "\"}";
+                string refused = registered.Changes ? _changes.ChangeDenial(action) : null;
+                if (refused != null)
+                    return SerializeResult(new MetaModelResult { Success = false, Message = refused });
                 string denial = WriteDenial(action, registered.Write, body, out string approvedCrossModelNote);
                 if (denial != null)
                     return SerializeResult(new MetaModelResult { Success = false, Message = denial });
@@ -271,15 +277,15 @@ namespace XppVsCode.Server.MetaModel
 
             // Labels
             a.Add("read_label", HandleReadLabel);
-            a.Add("create_label", HandleCreateLabel);
+            a.AddChange("create_label", HandleCreateLabel);
             a.Add("label_file_entries", b => _labels.LabelFileEntriesJson(Str(b, "labelFile"), Str(b, "search"), Strings(b, "languages")?.ToList(), Int(b, "limit", 500)));
-            a.Add("save_label", HandleSaveLabel);
-            a.Add("delete_label", HandleDeleteLabel);
+            a.AddChange("save_label", HandleSaveLabel);
+            a.AddChange("delete_label", HandleDeleteLabel);
 
             // Project
-            a.Add("add_to_project", HandleAddToProject);
+            a.AddChange("add_to_project", HandleAddToProject);
             a.Add("list_project_items", HandleListProjectItems);
-            a.Add("remove_from_project", b => _projects.RemoveFromProjectJson(Str(b, "objectType"), Str(b, "objectName")));
+            a.AddChange("remove_from_project", b => _projects.RemoveFromProjectJson(Str(b, "objectType"), Str(b, "objectName")));
             a.Add("select_project", b => string.IsNullOrWhiteSpace(Str(b, "projectFile"))
                 ? _projects.ListProjectsJson(Str(b, "searchFolder"))
                 : _projects.SelectProjectJson(Str(b, "projectFile")));
@@ -309,10 +315,10 @@ namespace XppVsCode.Server.MetaModel
                 Strings(b, "roles"), Strings(b, "tables"), Strings(b, "entities"), Str(b, "target"), Str(b, "language"), Str(b, "mode")));
 
             // Build, best practice, packages
-            a.Add("build", b => _builds.BuildJson(Str(b, "modelName"), IsProjectScope(b), Flag(b, "syncDatabase")));
+            a.AddChange("build", b => _builds.BuildJson(Str(b, "modelName"), IsProjectScope(b), Flag(b, "syncDatabase")));
             a.Add("best_practice", b => _builds.BestPracticeJson(Str(b, "modelName"), IsProjectScope(b)));
-            a.Add("create_package", b => _builds.PackageJson(XppVsCode.Server.Tools.JsonHelpers.ExtractJsonStringArray(b, "modelNames"), Str(b, "version")));
-            a.Add("sync_tables", b => _builds.SyncTablesJson(XppVsCode.Server.Tools.JsonHelpers.ExtractJsonStringArray(b, "tables")));
+            a.AddChange("create_package", b => _builds.PackageJson(XppVsCode.Server.Tools.JsonHelpers.ExtractJsonStringArray(b, "modelNames"), Str(b, "version")));
+            a.AddChange("sync_tables", b => _builds.SyncTablesJson(XppVsCode.Server.Tools.JsonHelpers.ExtractJsonStringArray(b, "tables")));
 
             // Analysis
             a.Add("analyze_performance", b => _performance.AnalyzePerformanceJson(Str(b, "objectType"), Str(b, "objectName")));
@@ -345,7 +351,7 @@ namespace XppVsCode.Server.MetaModel
 
             // The agent's checkpoints
             a.Add("checkpoint_entries", b => _checkpoints == null ? NotAvailable : _checkpoints.CheckpointEntriesJson(Str(b, "id")));
-            a.Add("revert_checkpoint", b => _checkpoints == null ? NotAvailable : _checkpoints.RevertCheckpointJson(Str(b, "id")));
+            a.AddChange("revert_checkpoint", b => _checkpoints == null ? NotAvailable : _checkpoints.RevertCheckpointJson(Str(b, "id")));
 
             // Element designer
             a.Add("get_form_tree", b => _designer.GetFormTreeJson(Str(b, "formName")));
@@ -382,10 +388,10 @@ namespace XppVsCode.Server.MetaModel
 
             // Models
             a.Add("get_model", b => _models.GetModelJson(Str(b, "name")));
-            a.Add("create_model", b => _models.CreateModelJson(Str(b, "name"), Str(b, "displayName"), Str(b, "publisher"),
+            a.AddChange("create_model", b => _models.CreateModelJson(Str(b, "name"), Str(b, "displayName"), Str(b, "publisher"),
                 Str(b, "layer"), Str(b, "description"), Strings(b, "references"),
                 FindTopLevelKey(b, "internalsVisibleTo") >= 0 ? (Strings(b, "internalsVisibleTo") ?? new string[0]) : null));
-            a.Add("update_model", b => _models.UpdateModelJson(Str(b, "name"), Str(b, "displayName"), Str(b, "publisher"),
+            a.AddChange("update_model", b => _models.UpdateModelJson(Str(b, "name"), Str(b, "displayName"), Str(b, "publisher"),
                 Str(b, "description"),
                 FindTopLevelKey(b, "references") >= 0 ? (Strings(b, "references") ?? new string[0]) : null,
                 FindTopLevelKey(b, "internalsVisibleTo") >= 0 ? (Strings(b, "internalsVisibleTo") ?? new string[0]) : null));
@@ -398,7 +404,7 @@ namespace XppVsCode.Server.MetaModel
             // Project packages (.axpp)
             a.Add("export_project", b => _packages.ExportProjectJson(Str(b, "projectFile"), Str(b, "outputFile")));
             a.Add("inspect_project_package", b => _packages.InspectProjectPackageJson(Str(b, "file")));
-            a.Add("import_project", b => _packages.ImportProjectJson(Str(b, "file"), Str(b, "targetFolder"), Flag(b, "overwrite")));
+            a.AddChange("import_project", b => _packages.ImportProjectJson(Str(b, "file"), Str(b, "targetFolder"), Flag(b, "overwrite")));
         }
 
         // ── Action handlers ──
