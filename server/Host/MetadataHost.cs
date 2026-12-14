@@ -48,6 +48,10 @@ namespace XppVsCode.Server.Host
         /// <summary>True once metadata has loaded; background work checks it so it never causes the first load.</summary>
         public bool IsLoaded => _metaService != null;
 
+        /// <summary>Raised once, after the first metadata load completes (on the thread that loaded it).</summary>
+        public event Action FirstLoaded;
+        private int _firstLoadRaised;
+
         /// <summary>Changes on every reload: caches built from metadata compare it to know they are stale.</summary>
         public int Generation => Volatile.Read(ref _generation);
 
@@ -92,6 +96,11 @@ namespace XppVsCode.Server.Host
                 catch (Exception ex) { Log.Write("Reading the model manifest failed: " + ex.Message); models = new List<ModelEntry>(); }
                 _models = models;
                 _metaService = metaService;
+            }
+            if (Interlocked.Exchange(ref _firstLoadRaised, 1) == 0)
+            {
+                try { FirstLoaded?.Invoke(); }
+                catch (Exception ex) { Log.Write("After the first metadata load: " + ex.Message); }
             }
         }
 

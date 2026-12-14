@@ -145,6 +145,7 @@ namespace XppVsCode.Server
             var xref = new XRefQuery(catalog);
             var sources = new SourceStore(catalog, readers);
             var codeSearch = new CodeSearch(sources);
+            new SourceIndexWarmer(sources, CodeSearch.CodeTypes).StartAfterFirstLoad(host);
             var security = new SecurityAnalysis(readers, catalog);
             var examples = new CodeExamples(xref, codeSearch, readers, catalog);
             var messages = new MessageTrace(xref, codeSearch, readers, catalog);

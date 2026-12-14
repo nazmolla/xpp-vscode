@@ -6,6 +6,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using XppVsCode.Server.Host;
 
 namespace XppVsCode.Server.Tools
@@ -38,6 +39,9 @@ namespace XppVsCode.Server.Tools
         List<SourceRecord> Records(SourceUnit unit);
         /// <summary>The declaration and method sources of one element, or null when it does not exist.</summary>
         List<KeyValuePair<string[], string>> SourcesOf(string objectType, string objectName);
+        /// <summary>Reads into the disk cache every unit of Microsoft's models that is not cached yet (code search pre-index);
+        /// returns the number of units read.</summary>
+        int Prefill(IEnumerable<string> objectTypes, CancellationToken cancel);
     }
 
     internal sealed class SourceStore : ISourceStore
@@ -110,7 +114,7 @@ namespace XppVsCode.Server.Tools
         {
             if (unit.Model.IsCustom) return Read(unit);
             string key = UnitKey(unit);
-            string file = Path.Combine(_cacheFolder, Hash(unit.Model.Folder + "|" + unit.Model.Name + "|" + unit.ObjectType + "|" + unit.Chunk) + ".bin");
+            string file = CacheFile(unit);
             lock (_unitLocks.GetOrAdd(file, _ => new object()))
             {
                 var cached = Load(file, key, unit);
@@ -118,6 +122,38 @@ namespace XppVsCode.Server.Tools
                 var records = Read(unit);
                 Save(file, key, records);
                 return records;
+            }
+        }
+
+        public int Prefill(IEnumerable<string> objectTypes, CancellationToken cancel)
+        {
+            int read = 0;
+            foreach (var unit in Units(objectTypes, null).Where(u => !u.Model.IsCustom))
+            {
+                if (cancel.IsCancellationRequested) break;
+                string file = CacheFile(unit);
+                if (HasKey(file, UnitKey(unit))) continue;
+                Records(unit);
+                read++;
+            }
+            return read;
+        }
+
+        private string CacheFile(SourceUnit unit) =>
+            Path.Combine(_cacheFolder, Hash(unit.Model.Folder + "|" + unit.Model.Name + "|" + unit.ObjectType + "|" + unit.Chunk) + ".bin");
+
+        // Reads only the header: whether the cached unit is current.
+        private static bool HasKey(string file, string key)
+        {
+            if (!File.Exists(file)) return false;
+            try
+            {
+                using (var reader = new BinaryReader(new GZipStream(File.OpenRead(file), CompressionMode.Decompress), Encoding.UTF8))
+                    return reader.ReadString() == key;
+            }
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is EndOfStreamException || ex is UnauthorizedAccessException)
+            {
+                return false;
             }
         }
 
