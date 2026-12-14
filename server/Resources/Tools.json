@@ -3140,13 +3140,13 @@
     },
     {
       "name": "xpp_get_guide",
-      "description": "The full F&O Studio development guide (the short instructions you have are its summary): rules with examples and code templates, SSRS report patterns, Chain of Command per object type, event handlers, the X++ language reference, object types and properties, display and edit methods, naming conventions, best practices. Without topic: the list of topics. Read the topic before writing code of a kind you have not written in this session.",
+      "description": "The full F&O Studio development guide, one section per topic (the core instructions you have are its summary and list the topics): rules with examples and code templates for ownership, the extensions decision tree, form extensions, data entity extensions, security changes, tables and foreign keys, the workflow phases and best-practice review, Chain of Command, event handlers, the X++ language reference, SSRS reports, approval workflows, custom services and ATL tests. Without topic: the list of sections. Read the topic before a task of that kind.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "topic": {
             "type": "string",
-            "description": "Words of a topic title, e.g. 'ssrs', 'chain of command', 'event handlers', 'display methods', 'language reference'."
+            "description": "Words of a section title (every word must appear in the title), e.g. 'ownership', 'form extensions', 'security changes', 'foreign keys', 'workflow plan', 'chain of command', 'event handlers', 'ssrs', 'language reference'."
           }
         }
       }
