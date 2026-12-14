@@ -31,10 +31,12 @@ namespace XppVsCode.Server.ElementTypes
     public sealed class PlatformDiagnosticPolicy : IPlatformDiagnosticPolicy
     {
         private readonly IClassHierarchy _classes;
+        private readonly ITableMethodMembers _tableMethods;
 
-        public PlatformDiagnosticPolicy(IClassHierarchy classes)
+        public PlatformDiagnosticPolicy(IClassHierarchy classes, ITableMethodMembers tableMethods)
         {
             _classes = classes ?? throw new ArgumentNullException(nameof(classes));
+            _tableMethods = tableMethods ?? throw new ArgumentNullException(nameof(tableMethods));
         }
 
         /// <summary>Warning monikers that block, with the reason given to the agent.</summary>
@@ -70,6 +72,11 @@ namespace XppVsCode.Server.ElementTypes
             // A validator that crashed (e.g. a report validator that needs a business logic DLL from a build) says nothing
             // about the element.
             if (string.Equals(diagnostic?.Moniker, "UnhandledMetadataValidationException", StringComparison.Ordinal)) return false;
+            // The table validator checks field group members against fields only (as an error); display/edit methods
+            // of the table are valid members, as in standard field groups.
+            if (string.Equals(diagnostic?.Moniker, "FieldDoesNotExist", StringComparison.Ordinal)
+                && IsFieldGroupMethodMember(diagnostic.Path, element, provider))
+                return false;
             if (PlatformValidationResult.IsErrorSeverity(diagnostic)) return true;
             if (!PlatformValidationResult.IsWarningSeverity(diagnostic)) return false;
             string moniker = diagnostic.Moniker ?? "";
@@ -99,7 +106,25 @@ namespace XppVsCode.Server.ElementTypes
             return (string.IsNullOrEmpty(d.Moniker) ? "" : "[" + d.Moniker + "] ")
                 + (string.IsNullOrEmpty(d.Path) ? "" : d.Path + ": ")
                 + message
-                + (blocking && BlockingReason(d) is string reason ? " (reported as a warning by the platform, but " + reason + ")" : "");
+                + (blocking && BlockingReason(d) is string reason ? " (reported as a warning by the platform, but " + reason + ")" : "")
+                + (!blocking && d.Moniker == "FieldDoesNotExist" && (d.Path ?? "").Contains("/FieldGroup")
+                    ? " (the member is a display/edit method of the table, which field groups may list: nothing to fix)" : "");
+        }
+
+        /// <summary>
+        /// A field group member that is a display or edit method of the table (as in standard field groups). The table
+        /// validator reports it as a missing field (path ".../FieldGroups/&lt;group&gt;/Fields/&lt;member&gt;/DataField").
+        /// </summary>
+        private bool IsFieldGroupMethodMember(string path, object element, IMetadataProvider provider)
+        {
+            string table = element is AxTable t ? t.Name
+                : element is AxTableExtension ext ? ext.Name?.Split('.')[0]
+                : null;
+            if (string.IsNullOrEmpty(table) || string.IsNullOrEmpty(path)) return false;
+            string[] parts = path.Split('/');
+            int fields = Array.FindLastIndex(parts, p => p == "Fields");
+            if (fields < 2 || fields + 1 >= parts.Length || !parts[fields - 2].StartsWith("FieldGroup", StringComparison.Ordinal)) return false;
+            return _tableMethods.IsTableMethod(provider, table, parts[fields + 1], element as AxTable);
         }
 
         /// <summary>

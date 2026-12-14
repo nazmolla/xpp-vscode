@@ -22,6 +22,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
             IPlatformValidatorRunner validatorRunner,
+            ITableMethodMembers tableMethods,
             IRemovedFieldsStore removedFieldsStore = null,
             TableIncrementalPatcher patcher = null,
             IElementTemplate<AxTable> template = null)
@@ -39,8 +40,11 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                     isExtension: false))
         {
             _providerAccessor = providerAccessor;
+            _tableMethods = tableMethods ?? throw new ArgumentNullException(nameof(tableMethods));
             _removedFieldsStore = removedFieldsStore ?? new LocalAppDataRemovedFieldsStore();
         }
+
+        private readonly ITableMethodMembers _tableMethods;
 
         private readonly System.Threading.AsyncLocal<ElementWriteInput> _activeInput = new System.Threading.AsyncLocal<ElementWriteInput>();
         private readonly System.Threading.AsyncLocal<AxTable> _existingBeforeUpdate = new System.Threading.AsyncLocal<AxTable>();
@@ -242,9 +246,15 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             CheckIndexReference(candidate.ClusteredIndex, "ClusteredIndex", knownIndexes, candidate.Name, issues);
             CheckIndexReference(candidate.ReplacementKey, "ReplacementKey", knownIndexes, candidate.Name, issues);
 
-            // 4. FieldGroups
+            // 4. FieldGroups: members are fields or display/edit methods of the table. Members already stored in the group
+            // were accepted before and are not re-checked, so an unrelated update (e.g. a new index) is never blocked by them.
             if (candidate.FieldGroups != null)
             {
+                var storedMembers = new HashSet<string>(
+                    (storedSelf?.FieldGroups ?? Enumerable.Empty<AxTableFieldGroup>())
+                        .Where(g => g?.Fields != null)
+                        .SelectMany(g => g.Fields.Where(f => f != null).Select(f => g.Name + "/" + (f.DataField ?? f.Name))),
+                    StringComparer.OrdinalIgnoreCase);
                 foreach (var fg in candidate.FieldGroups)
                 {
                     if (fg?.Fields == null) continue;
@@ -253,9 +263,11 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                         string df = fgField?.DataField ?? fgField?.Name;
                         if (!string.IsNullOrWhiteSpace(df)
                             && !effectiveFields.ContainsKey(df)
-                            && !DataModelReferenceLookup.IsSystemField(df, out _))
+                            && !DataModelReferenceLookup.IsSystemField(df, out _)
+                            && !storedMembers.Contains(fg.Name + "/" + df)
+                            && !_tableMethods.IsTableMethod(provider, candidate.Name, df, candidate))
                         {
-                            issues.Add(new ValidationIssue("FieldGroups[" + fg.Name + "].Fields", "Field group member '" + df + "' not found on table '" + candidate.Name + "'."));
+                            issues.Add(new ValidationIssue("FieldGroups[" + fg.Name + "].Fields", "Field group member '" + df + "' is neither a field nor a display/edit method of table '" + candidate.Name + "'."));
                         }
                     }
                 }

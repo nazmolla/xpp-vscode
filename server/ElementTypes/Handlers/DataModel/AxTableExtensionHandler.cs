@@ -232,6 +232,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
             IPlatformValidatorRunner validatorRunner,
+            ITableMethodMembers tableMethods,
             ExtensionModificationCatalog extensionCatalog = null,
             IRemovedFieldsStore removedFieldsStore = null,
             TableIncrementalPatcher patcher = null,
@@ -253,8 +254,11 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 extensionRules: ruleSet ?? new TableExtensionRuleSet(extensionCatalog, removedFieldsStore))
         {
             _localProviderRef = providerAccessor;
+            _tableMethods = tableMethods ?? throw new ArgumentNullException(nameof(tableMethods));
             _removedFieldsStore = removedFieldsStore ?? new LocalAppDataRemovedFieldsStore();
         }
+
+        private readonly ITableMethodMembers _tableMethods;
 
         public override MetaModelResult Update(ElementWriteInput input)
         {
@@ -287,6 +291,17 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
 
             var effectiveFields = DataModelReferenceLookup.GetEffectiveTableFields(provider, baseTable, unsavedExtension: candidate)
                 ?? new Dictionary<string, AxTableField>(StringComparer.OrdinalIgnoreCase);
+            // Field group members already stored were accepted before; display/edit methods of the table are valid members.
+            AxTableExtension storedExtension = isCreate ? null : provider.TableExtensions.Read(candidate.Name);
+            var storedMembers = new HashSet<string>(
+                (storedExtension?.FieldGroups ?? Enumerable.Empty<AxTableFieldGroup>()).Where(g => g?.Fields != null)
+                    .SelectMany(g => g.Fields.Where(f => f != null).Select(f => g.Name + "/" + (f.DataField ?? f.Name)))
+                .Concat((storedExtension?.FieldGroupExtensions ?? Enumerable.Empty<AxTableFieldGroupExtension>()).Where(g => g?.Fields != null)
+                    .SelectMany(g => g.Fields.Where(f => f != null).Select(f => g.Name + "/" + (f.DataField ?? f.Name)))),
+                StringComparer.OrdinalIgnoreCase);
+            bool IsValidMember(string group, string member) =>
+                effectiveFields.ContainsKey(member) || DataModelReferenceLookup.IsSystemField(member, out _)
+                || storedMembers.Contains(group + "/" + member) || _tableMethods.IsTableMethod(provider, baseTable, member);
 
             foreach (var field in candidate.Fields ?? Enumerable.Empty<AxTableField>())
             {
@@ -327,8 +342,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 foreach (var fgf in fg.Fields)
                 {
                     string df = fgf?.DataField ?? fgf?.Name;
-                    if (!string.IsNullOrWhiteSpace(df) && !effectiveFields.ContainsKey(df) && !DataModelReferenceLookup.IsSystemField(df, out _))
-                        issues.Add(new ValidationIssue("FieldGroups[" + fg.Name + "].Fields", "Field group member '" + df + "' not found on '" + baseTable + "' or its extensions."));
+                    if (!string.IsNullOrWhiteSpace(df) && !IsValidMember(fg.Name, df))
+                        issues.Add(new ValidationIssue("FieldGroups[" + fg.Name + "].Fields", "Field group member '" + df + "' is neither a field of '" + baseTable + "' or its extensions nor a display/edit method of the table."));
                 }
             }
 
@@ -338,8 +353,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 foreach (var fgf in fge.Fields)
                 {
                     string df = fgf?.DataField ?? fgf?.Name;
-                    if (!string.IsNullOrWhiteSpace(df) && !effectiveFields.ContainsKey(df) && !DataModelReferenceLookup.IsSystemField(df, out _))
-                        issues.Add(new ValidationIssue("FieldGroupExtensions[" + fge.Name + "].Fields", "Field '" + df + "' not found on '" + baseTable + "' or its extensions."));
+                    if (!string.IsNullOrWhiteSpace(df) && !IsValidMember(fge.Name, df))
+                        issues.Add(new ValidationIssue("FieldGroupExtensions[" + fge.Name + "].Fields", "Field group member '" + df + "' is neither a field of '" + baseTable + "' or its extensions nor a display/edit method of the table."));
                 }
             }
 

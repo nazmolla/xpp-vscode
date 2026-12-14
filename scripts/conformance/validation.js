@@ -233,6 +233,25 @@ module.exports = {
             },
         },
         {
+            name: 'field group listing a display method saves, and an unrelated update is not blocked by it (#22)',
+            standard: 'standard field groups list display/edit methods of the table next to fields (e.g. CustTable groups list name)',
+            calls: [
+                create('AxTable', `${prefix}Disp`, {
+                    properties: { Label: '@XvsDemoLabels:Group', TableGroup: 'Main' },
+                    fields: [{ name: 'PONumber', fieldType: 'String', extendedDataType: 'Name' }, { name: 'Qty', fieldType: 'Real', extendedDataType: 'Qty' }],
+                    methods: ['public display Qty LineQty()\n{\n    return this.Qty;\n}'],
+                    fieldGroups: [{ name: 'Grid', fields: ['PONumber', 'Qty', 'LineQty'] }],
+                }),
+                { name: 'xpp_update_object', arguments: { objectType: 'AxTable', objectName: `${prefix}Disp`, indexes: [{ name: 'PONumberIdx', allowDuplicates: true, fields: ['PONumber'] }] } },
+                { name: 'xpp_update_object', arguments: { objectType: 'AxTable', objectName: `${prefix}Disp`, fieldGroups: [{ name: 'Bad', fields: ['NoSuchMember'] }] } },
+            ],
+            async check([c, u, bad], { exists }) {
+                if (c.isError || !await exists('AxTable', `${prefix}Disp`)) return `table with a display method in a field group refused: ${short(c.text)}`;
+                if (u.isError) return `index-only update blocked: ${short(u.text)}`;
+                if (!bad.isError || !/NoSuchMember/.test(bad.text)) return `unknown field group member accepted: ${short(bad.text)}`;
+            },
+        },
+        {
             name: 'xpp_validate_object is never PASSED when the platform reports a blocking problem',
             standard: 'an action item whose class lost main is broken (MethodDoesNotExistOnClass)',
             async run(call, { exists }) {

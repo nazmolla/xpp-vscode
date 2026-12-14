@@ -26,6 +26,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers
             IWorkflowOutcomeRules workflowOutcomes,
             IQueryJoinRules queryJoins,
             IFormFieldRules formFields,
+            ITableMethodMembers tableMethods,
             IFormPatternApplier formPatternApplier = null)
         {
             ClassHierarchy = classHierarchy ?? throw new ArgumentNullException(nameof(classHierarchy));
@@ -41,6 +42,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers
             WorkflowOutcomes = workflowOutcomes ?? throw new ArgumentNullException(nameof(workflowOutcomes));
             QueryJoins = queryJoins ?? throw new ArgumentNullException(nameof(queryJoins));
             FormFields = formFields ?? throw new ArgumentNullException(nameof(formFields));
+            TableMethods = tableMethods ?? throw new ArgumentNullException(nameof(tableMethods));
             FormPatternApplier = formPatternApplier;
         }
 
@@ -61,5 +63,6 @@ namespace XppVsCode.Server.ElementTypes.Handlers
         public IWorkflowOutcomeRules WorkflowOutcomes { get; }
         public IQueryJoinRules QueryJoins { get; }
         public IFormFieldRules FormFields { get; }
+        public ITableMethodMembers TableMethods { get; }
     }
 }

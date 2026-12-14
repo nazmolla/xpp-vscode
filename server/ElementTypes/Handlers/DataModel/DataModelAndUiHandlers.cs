@@ -39,7 +39,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers
             }
             var validator = schemaValidator ?? new SchemaValidator(schema, new RequestKeyUsage(XppVsCode.Server.Tools.McpToolRegistry.LoadDefinitions, ignoredKeysAreErrors: true));
             var mapper = graphMapper ?? new MetadataGraphMapper(schema);
-            var runner = validatorRunner ?? new PlatformValidatorRunner(new PlatformDiagnosticPolicy(rules.ClassHierarchy), deferredRegistry);
+            var runner = validatorRunner ?? new PlatformValidatorRunner(new PlatformDiagnosticPolicy(rules.ClassHierarchy, rules.TableMethods), deferredRegistry);
             var removedStore = removedFieldsStore ?? new LocalAppDataRemovedFieldsStore();
 
             var all = new List<IElementHandler>(31);
@@ -91,8 +91,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers
             return new ReadOnlyCollection<IElementHandler>(new IElementHandler[]
             {
                 // 1-2. Tables & TableExtensions
-                new AxTableHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, removedStore),
-                new AxTableExtensionHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, catalog, removedStore),
+                new AxTableHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, rules.TableMethods, removedStore),
+                new AxTableExtensionHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, rules.TableMethods, catalog, removedStore),
 
                 // 3-4. EDTs (all 10 concrete subtypes) & EdtExtensions
                 new AxEdtHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, rules.ReadOutput),

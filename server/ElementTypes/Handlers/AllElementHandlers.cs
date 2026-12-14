@@ -78,6 +78,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers
                 throw new ArgumentNullException(nameof(providerAccessor));
 
             var classHierarchy = new ClassHierarchy();
+            var tableMethods = new TableMethodMembers();
             var readOutput = new ReadOutputWriter();
             var workflowClasses = new WorkflowClassRules(classHierarchy);
             var rules = new ElementRuleServices(
@@ -94,6 +95,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers
                 new WorkflowOutcomeRules(workflowClasses),
                 queryJoins ?? new QueryJoinRules(),
                 formFields ?? new FormFieldRules(),
+                tableMethods,
                 formPatternApplier);
 
             var catalog = new ExtensionModificationCatalog();
@@ -102,7 +104,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers
             var requestKeyUsage = new RequestKeyUsage(toolDefinitionsAccessor ?? McpToolRegistry.LoadDefinitions, ignoredKeysAreErrors: true);
             var schemaValidator = new SchemaValidator(schemaProvider, requestKeyUsage);
             var graphMapper = new MetadataGraphMapper(schemaProvider);
-            var validatorRunner = new PlatformValidatorRunner(new PlatformDiagnosticPolicy(classHierarchy), deferredRegistry);
+            var validatorRunner = new PlatformValidatorRunner(new PlatformDiagnosticPolicy(classHierarchy, tableMethods), deferredRegistry);
             var removedStore = removedFieldsStore ?? new LocalAppDataRemovedFieldsStore();
 
             var handlers = new List<IElementHandler>(78);
