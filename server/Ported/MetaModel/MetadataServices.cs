@@ -210,5 +210,7 @@ namespace XppVsCode.Server.MetaModel
         public ElementTypes.IRequestKeyUsage RequestKeyUsage { get; set; }
         /// <summary>Checks a model's elements against the standard and applies the safe fixes.</summary>
         public XppVsCode.Server.Conformance.IModelConformanceChecker Conformance { get; set; }
+        /// <summary>Whether changes are allowed at all (--read-only refuses every action that changes something); null = allowed.</summary>
+        public XppVsCode.Server.Host.IChangePolicy Changes { get; set; }
     }
 }

@@ -19,14 +19,15 @@ namespace XppVsCode.Server
         private readonly DataQueryService _data;
         private readonly CodeIntel _codeIntel;
 
-        public McpStdioServer(ToolRouter router, BridgeClient bridge, CodeIntel codeIntel, string version, DataQueryService data = null, string rulesFile = null)
+        public McpStdioServer(ToolRouter router, BridgeClient bridge, CodeIntel codeIntel, string version, IChangePolicy changes, DataQueryService data = null, string rulesFile = null)
         {
             _router = router;
             _bridge = bridge;
             _codeIntel = codeIntel ?? throw new ArgumentNullException(nameof(codeIntel));
             _version = version;
             _data = data;
-            _instructions = LoadInstructions() + TeamRules(rulesFile);
+            string note = (changes ?? throw new ArgumentNullException(nameof(changes))).InstructionsNote;
+            _instructions = LoadInstructions() + (string.IsNullOrEmpty(note) ? "" : "\n\n" + note) + TeamRules(rulesFile);
         }
 
         private const int MaxRulesChars = 20000;

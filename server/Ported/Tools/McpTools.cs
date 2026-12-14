@@ -19,6 +19,8 @@ namespace XppVsCode.Server.Tools
         WritesElement = 2,
         /// <summary>Served but not listed in tools/list (an alias of a listed tool).</summary>
         Unlisted = 4,
+        /// <summary>Changes something (elements, labels, the project, build output or packages): not listed and refused in read-only mode.</summary>
+        Changes = 8,
     }
 
     /// <summary>One agent tool: its name, traits, handler, and the definition agents discover in tools/list.</summary>
@@ -68,8 +70,9 @@ namespace XppVsCode.Server.Tools
 
         /// <summary>Attaches the definitions (in their order) to the registered tools. Every definition needs a registered tool and
         /// every listed tool a definition, so what agents discover and what the server serves can't drift apart.
-        /// <paramref name="format"/> decides what tools/list shows of each definition (default: everything).</summary>
-        public void AttachDefinitions(string definitionsJson, IToolListFormat format = null)
+        /// <paramref name="format"/> decides what tools/list shows of each definition (default: everything); tools for which
+        /// <paramref name="hidden"/> is true keep their definition (calls are still validated) but are left out of tools/list.</summary>
+        public void AttachDefinitions(string definitionsJson, IToolListFormat format = null, Func<McpTool, bool> hidden = null)
         {
             var root = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<Dictionary<string, object>>(definitionsJson);
             var definitions = ((System.Collections.ArrayList)root["tools"]).Cast<Dictionary<string, object>>().ToList();
@@ -81,7 +84,7 @@ namespace XppVsCode.Server.Tools
                 if (tool == null) problems.Add("defined but not registered: " + name);
                 else if (tool.Is(ToolTraits.Unlisted)) problems.Add("defined but registered as unlisted: " + name);
                 else if (tool.Definition != null) problems.Add("defined twice: " + name);
-                else { tool.Definition = definition; _listed.Add(tool); }
+                else { tool.Definition = definition; if (hidden == null || !hidden(tool)) _listed.Add(tool); }
             }
             foreach (var tool in _tools.Values.Where(t => !t.Is(ToolTraits.Unlisted) && t.Definition == null))
                 problems.Add("registered but not defined: " + tool.Name);

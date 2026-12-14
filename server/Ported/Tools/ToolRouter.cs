@@ -77,7 +77,8 @@ namespace XppVsCode.Server.Tools
 
 
         public ToolRouter(BridgeClient bridge, ModelObjectLister modelLister, XRefQuery xref, ICodeSearch codeSearch, CodeExamples examples,
-            SecurityAnalysis security, MessageTrace messages, Host.IElementSnapshots snapshots, Host.IModelCatalog catalog, IToolListFormat listFormat)
+            SecurityAnalysis security, MessageTrace messages, Host.IElementSnapshots snapshots, Host.IModelCatalog catalog, IToolListFormat listFormat,
+            Host.IChangePolicy changes)
         {
             _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
             _modelLister = modelLister ?? throw new ArgumentNullException(nameof(modelLister));
@@ -89,11 +90,14 @@ namespace XppVsCode.Server.Tools
             _snapshots = snapshots ?? throw new ArgumentNullException(nameof(snapshots));
             _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
             _docSearch = new DocSearchHandler();
+            _changes = changes ?? throw new ArgumentNullException(nameof(changes));
             RegisterTools();
-            _tools.AttachDefinitions(McpToolRegistry.LoadDefinitions(), listFormat ?? throw new ArgumentNullException(nameof(listFormat)));
+            _tools.AttachDefinitions(McpToolRegistry.LoadDefinitions(), listFormat ?? throw new ArgumentNullException(nameof(listFormat)),
+                tool => tool.Is(ToolTraits.Changes) && _changes.ChangeDenial(tool.Name) != null);
         }
 
         private readonly McpToolRegistry _tools = new McpToolRegistry();
+        private readonly Host.IChangePolicy _changes;
 
         /// <summary>The agent tools: handlers, traits and definitions.</summary>
         internal McpToolRegistry Tools => _tools;
@@ -139,7 +143,7 @@ namespace XppVsCode.Server.Tools
 
         private void RegisterTools()
         {
-            const ToolTraits Read = ToolTraits.ParallelRead, Write = ToolTraits.WritesElement, None = ToolTraits.None;
+            const ToolTraits Read = ToolTraits.ParallelRead, Write = ToolTraits.WritesElement | ToolTraits.Changes, Change = ToolTraits.Changes, None = ToolTraits.None;
             var t = _tools;
             // Elements
             t.Add("xpp_create_object", Write, (id, json) => DelegateToBridge(id, json, "create_object"));
@@ -167,16 +171,16 @@ namespace XppVsCode.Server.Tools
                 AgentGuide.Get("XppVsCode.Server.Guide.txt", JsonHelpers.ExtractArgString(JsonHelpers.ExtractToolArgumentsObject(json), "topic"))));
             // Labels
             t.Add("xpp_read_label", Read, HandleReadLabel);
-            t.Add("xpp_create_label", None, HandleCreateLabel);
+            t.Add("xpp_create_label", Change, HandleCreateLabel);
             // Project
-            t.Add("xpp_add_to_project", None, HandleAddToProject);
+            t.Add("xpp_add_to_project", Change, HandleAddToProject);
             t.Add("xpp_list_project_items", Read, (id, json) => DelegateToBridge(id, json, "list_project_items"));
-            t.Add("xpp_remove_from_project", None, (id, json) => DelegateToBridge(id, json, "remove_from_project"));
+            t.Add("xpp_remove_from_project", Change, (id, json) => DelegateToBridge(id, json, "remove_from_project"));
             t.Add("xpp_select_project", None, (id, json) => DelegateToBridge(id, json, "select_project"));
             // Build, best practice, packages, changes
-            t.Add("xpp_build", None, (id, json) => DelegateToBridge(id, json, "build"));
+            t.Add("xpp_build", Change, (id, json) => DelegateToBridge(id, json, "build"));
             t.Add("xpp_check_best_practice", None, (id, json) => DelegateToBridge(id, json, "best_practice"));
-            t.Add("xpp_package", None, (id, json) => DelegateToBridge(id, json, "create_package"));
+            t.Add("xpp_package", Change, (id, json) => DelegateToBridge(id, json, "create_package"));
             t.Add("xpp_diff_changes", None, (id, json) => JsonHelpers.BuildToolResult(id,
                 ChangedElementsReport.Report(JsonHelpers.ExtractArgString(JsonHelpers.ExtractToolArgumentsObject(json), "baseBranch"), _catalog)));
             // Analysis
@@ -190,7 +194,7 @@ namespace XppVsCode.Server.Tools
             var reports = new ReportTools(_bridge);
             t.Add("xpp_get_report_design", Read, reports.HandleGetDesign);
             // The bridge's set_report_design is an Edit action: custom models only, agent scope and checkpoint.
-            t.Add("xpp_set_report_design", None, reports.HandleSetDesign);
+            t.Add("xpp_set_report_design", Change, reports.HandleSetDesign);
             t.Add("xpp_render_report", Read, reports.HandleRender);
             t.Add("xpp_measure_image", Read, reports.HandleMeasure);
             t.Add("xpp_compare_layout", Read, reports.HandleCompare);
@@ -518,7 +522,10 @@ namespace XppVsCode.Server.Tools
         {
             McpLogger.Log("tools/call name=" + (toolName ?? "<null>"));
             McpTool tool = _tools.Find(toolName);
-            return tool != null ? tool.Handler(idToken, json) : JsonHelpers.BuildError(idToken, -32602, "Unknown tool: " + toolName);
+            if (tool == null)
+                return JsonHelpers.BuildError(idToken, -32602, "Unknown tool: " + toolName);
+            string refused = tool.Is(ToolTraits.Changes) ? _changes.ChangeDenial(toolName) : null;
+            return refused != null ? JsonHelpers.BuildToolResult(idToken, refused, isError: true) : tool.Handler(idToken, json);
         }
 
         private static string HandleAnalyzeTrace(string idToken, string json)
@@ -1517,8 +1524,8 @@ namespace XppVsCode.Server.Tools
                 return JsonHelpers.BuildToolResult(idToken, sb.ToString().TrimEnd());
             }
 
-            var unknown = names.Where(n => _tools.Find(n)?.Definition == null).ToList();
-            var found = names.Select(n => _tools.Find(n)).Where(x => x?.Definition != null)
+            var unknown = names.Where(n => !listed.Any(x => x.Name == n)).ToList();
+            var found = names.Select(n => listed.FirstOrDefault(x => x.Name == n)).Where(x => x != null)
                 .Select(x => new Dictionary<string, object>
                 {
                     ["name"] = x.Name,

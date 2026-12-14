@@ -19,7 +19,7 @@ namespace XppVsCode.Server.Tests
     /// <summary>The agent tools composed as Program.Run does, over a metadata host that never loads (no metadata folders).</summary>
     internal static class TestRouters
     {
-        public static ToolRouter Create(BridgeClient bridge, IToolListFormat listFormat = null)
+        public static ToolRouter Create(BridgeClient bridge, IToolListFormat listFormat = null, IChangePolicy changes = null)
         {
             var host = new MetadataHost(new DynamicsMetadataConfig());
             var catalog = new ModelCatalog(host);
@@ -28,7 +28,7 @@ namespace XppVsCode.Server.Tests
             var codeSearch = new CodeSearch(new SourceStore(catalog, readers));
             return new ToolRouter(bridge, new ModelObjectLister(catalog, readers), xref, codeSearch,
                 new CodeExamples(xref, codeSearch, readers, catalog), new SecurityAnalysis(readers, catalog),
-                new MessageTrace(xref, codeSearch, readers, catalog), new ElementSnapshots(readers, catalog), catalog, listFormat ?? new FullToolList());
+                new MessageTrace(xref, codeSearch, readers, catalog), new ElementSnapshots(readers, catalog), catalog, listFormat ?? new FullToolList(), changes ?? new ChangesAllowed());
         }
 
         public static SecurityAnalysis Security()
@@ -510,7 +510,7 @@ namespace XppVsCode.Server.Tests
                 new ReturnMessage(new InvalidOperationException("bridge reached"), (IMethodCallMessage)msg);
         }
 
-        internal static MetaModelBridgeServer Create(IWritePolicy policy, IAgentSession session = null) => new MetaModelBridgeServer(new BridgeServices
+        internal static MetaModelBridgeServer Create(IWritePolicy policy, IAgentSession session = null, IChangePolicy changes = null) => new MetaModelBridgeServer(new BridgeServices
         {
             Objects = FailingService.Of<IObjectStore>(),
             Discovery = FailingService.Of<IMetadataDiscovery>(),
@@ -529,7 +529,15 @@ namespace XppVsCode.Server.Tests
             Policy = policy,
             AgentWrites = session,
             Checkpoints = session,
+            Changes = changes,
         });
+
+        // Read-registered actions that still change files or state: labels, the project, models, build output, checkpoints.
+        internal static readonly string[] FileChangeActions =
+        {
+            "create_label", "save_label", "delete_label", "add_to_project", "remove_from_project", "build", "create_package", "sync_tables",
+            "revert_checkpoint", "create_model", "update_model", "import_project",
+        };
 
         /// <summary>The actions the extension calls (src/bridgeContract.ts).</summary>
         internal static List<string> ContractActions()
@@ -609,6 +617,28 @@ namespace XppVsCode.Server.Tests
                 else Assert.Empty(session.Calls);
             }
             Assert.Equal(EditActions.Concat(new[] { "create_object", "add_reference", "remove_reference", "fix_conformance" }).OrderBy(a => a), scoped.OrderBy(a => a));
+        }
+
+        [Fact]
+        public void ReadOnlyModeRefusesEveryChangeBeforeThePolicyAndRunsReads()
+        {
+            var refused = new List<string>();
+            foreach (string action in MetadataActions())
+            {
+                var policy = new RecordingPolicy();
+                var session = new RecordingSession();
+                string result = Create(policy, session, new ReadOnlyMode()).Dispatch(action, Body);
+                if (result.Contains("runs read-only"))
+                {
+                    refused.Add(action);
+                    Assert.Empty(policy.Calls);
+                    Assert.Empty(session.Calls);
+                    Assert.DoesNotContain("bridge reached", result);
+                }
+            }
+            Assert.Equal(EditActions.Concat(CreateActions).Concat(FileChangeActions).OrderBy(a => a), refused.OrderBy(a => a));
+            Assert.Contains("bridge reached", Create(new RecordingPolicy(), null, new ReadOnlyMode()).Dispatch("get_model", "{\"name\":\"x\"}"));
+            Assert.DoesNotContain("read-only", Create(new RecordingPolicy(), null, new ChangesAllowed()).Dispatch("build", Body));
         }
 
         [Fact]
@@ -856,6 +886,33 @@ namespace XppVsCode.Server.Tests
         {
             var writes = CreateRouter().Tools.All.Where(t => t.Is(ToolTraits.WritesElement)).Select(t => t.Name).OrderBy(n => n);
             Assert.Equal(new[] { "xpp_apply_form_pattern", "xpp_create_object", "xpp_delete_object", "xpp_update_current_object", "xpp_update_object" }, writes);
+        }
+
+        internal static readonly string[] ChangingTools =
+        {
+            "xpp_add_to_project", "xpp_apply_form_pattern", "xpp_build", "xpp_create_label", "xpp_create_object", "xpp_delete_object",
+            "xpp_package", "xpp_remove_from_project", "xpp_set_report_design", "xpp_update_current_object", "xpp_update_object",
+        };
+
+        [Fact]
+        public void ReadOnlyModeListsNoChangingToolAndRefusesThem()
+        {
+            Assert.Equal(ChangingTools, CreateRouter().Tools.All.Where(t => t.Is(ToolTraits.Changes)).Select(t => t.Name).OrderBy(n => n));
+            Assert.All(CreateRouter().Tools.All.Where(t => t.Is(ToolTraits.WritesElement)), t => Assert.True(t.Is(ToolTraits.Changes), t.Name));
+            foreach (var format in new IToolListFormat[] { new FullToolList(), new CompactToolList() })
+            {
+                var router = TestRouters.Create(new BridgeClient(BridgeDispatchTests.Create(new AllowAll(), null, new ReadOnlyMode())), format, new ReadOnlyMode());
+                var tools = ((System.Collections.ArrayList)ToolsList(router)["tools"]).Cast<Dictionary<string, object>>().Select(t => (string)t["name"]).ToList();
+                Assert.Equal(ExpectedTools.Except(ChangingTools), tools);
+                string call = router.HandleToolCall("5", "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"xpp_create_object\",\"arguments\":{\"objectType\":\"AxClass\",\"objectName\":\"Mine\",\"modelName\":\"testcust\"}}}");
+                Assert.Contains("\"isError\": true", call);
+                Assert.Contains("runs read-only", call);
+                Assert.DoesNotContain("bridge reached", call);
+                string schema = router.HandleToolCall("6", "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"xpp_get_tool_schema\",\"arguments\":{\"tools\":[\"xpp_build\"]}}}");
+                Assert.Contains("Unknown tool(s): xpp_build", schema);
+                string fix = router.HandleToolCall("7", "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"xpp_check_conformance\",\"arguments\":{\"modelName\":\"testcust\",\"fix\":true}}}");
+                Assert.Contains("runs read-only", fix);
+            }
         }
 
         [Fact]

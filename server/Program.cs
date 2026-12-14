@@ -57,16 +57,20 @@ namespace XppVsCode.Server
             string[] workspaces = ArgValues(args, "--workspace");
             // Set by the extension for Copilot's MCP server only: its tool calls feed the Copilot Activity view.
             ActivityLog.Enabled = Array.Exists(args, a => a.Equals("--activity-log", StringComparison.OrdinalIgnoreCase));
-            Log.Write("xpp-vscode server " + Version + " | config " + config.ConfigurationFilePath + " | project " + (project ?? "none"));
+            // --read-only: hosts for people who explore and explain (functional consultants) start the server without any changes.
+            bool readOnly = Array.Exists(args, a => a.Equals("--read-only", StringComparison.OrdinalIgnoreCase));
+            Log.Write("xpp-vscode server " + Version + " | config " + config.ConfigurationFilePath + " | project " + (project ?? "none") + (readOnly ? " | read-only" : ""));
             Run(config, project, projectState, workspaces, Array.Exists(args, a => a.Equals("--allow-data", StringComparison.OrdinalIgnoreCase)), ArgValue(args, "--rules"),
-                string.Equals(ArgValue(args, "--tool-list"), "full", StringComparison.OrdinalIgnoreCase));
+                string.Equals(ArgValue(args, "--tool-list"), "full", StringComparison.OrdinalIgnoreCase), readOnly);
             return 0;
         }
 
         // Kept separate so D365FO types are only resolved after AssemblyResolve is registered.
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void Run(DynamicsMetadataConfig config, string projectFile, string projectStateFile, string[] workspaceFolders, bool allowData, string rulesFile, bool fullToolList)
+        private static void Run(DynamicsMetadataConfig config, string projectFile, string projectStateFile, string[] workspaceFolders, bool allowData, string rulesFile, bool fullToolList,
+            bool readOnly)
         {
+            IChangePolicy changes = readOnly ? (IChangePolicy)new ReadOnlyMode() : new ChangesAllowed();
             CallerKind callerKind = ActivityLog.Enabled ? CallerKind.Agent : CallerKind.ExtensionUi;
             var host = new MetadataHost(config);
             var catalog = new ModelCatalog(host);
@@ -175,16 +179,17 @@ namespace XppVsCode.Server
                 SchemaProvider = schemaProvider,
                 RequestKeyUsage = elementSystem.RequestKeyUsage,
                 Conformance = conformance,
+                Changes = changes,
             };
             var bridgeServer = new MetaModelBridgeServer(services);
             var client = new BridgeClient(bridgeServer);
             // Tool search by default: tools/list has names and summaries, xpp_get_tool_schema the full definitions.
             var router = new ToolRouter(client, new ModelObjectLister(catalog, readers), xref, codeSearch, examples, security, messages,
-                new ElementSnapshots(readers, catalog), catalog, fullToolList ? (IToolListFormat)new FullToolList() : new CompactToolList());
+                new ElementSnapshots(readers, catalog), catalog, fullToolList ? (IToolListFormat)new FullToolList() : new CompactToolList(), changes);
             var codeIntel = new CodeIntel(xref, client, new ExtensionIndex(xref, sources, catalog), examples, messages, codeSearch, security, catalog);
             router.VerifyCreateObjectEnumCoverage(elementSystem.Registry);
             router.AddXRefActions(bridgeServer.Actions);
-            new McpStdioServer(router, client, codeIntel, Version, allowData ? new DataQueryService() : null, rulesFile).Run();
+            new McpStdioServer(router, client, codeIntel, Version, changes, allowData ? new DataQueryService() : null, rulesFile).Run();
         }
 
         private static string ArgValue(string[] args, string name)
