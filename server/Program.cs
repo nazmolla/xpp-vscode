@@ -58,13 +58,14 @@ namespace XppVsCode.Server
             // Set by the extension for Copilot's MCP server only: its tool calls feed the Copilot Activity view.
             ActivityLog.Enabled = Array.Exists(args, a => a.Equals("--activity-log", StringComparison.OrdinalIgnoreCase));
             Log.Write("xpp-vscode server " + Version + " | config " + config.ConfigurationFilePath + " | project " + (project ?? "none"));
-            Run(config, project, projectState, workspaces, Array.Exists(args, a => a.Equals("--allow-data", StringComparison.OrdinalIgnoreCase)), ArgValue(args, "--rules"));
+            Run(config, project, projectState, workspaces, Array.Exists(args, a => a.Equals("--allow-data", StringComparison.OrdinalIgnoreCase)), ArgValue(args, "--rules"),
+                string.Equals(ArgValue(args, "--tool-list"), "full", StringComparison.OrdinalIgnoreCase));
             return 0;
         }
 
         // Kept separate so D365FO types are only resolved after AssemblyResolve is registered.
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void Run(DynamicsMetadataConfig config, string projectFile, string projectStateFile, string[] workspaceFolders, bool allowData, string rulesFile)
+        private static void Run(DynamicsMetadataConfig config, string projectFile, string projectStateFile, string[] workspaceFolders, bool allowData, string rulesFile, bool fullToolList)
         {
             CallerKind callerKind = ActivityLog.Enabled ? CallerKind.Agent : CallerKind.ExtensionUi;
             var labels = new LabelStore(config);
@@ -166,7 +167,8 @@ namespace XppVsCode.Server
             };
             var bridgeServer = new MetaModelBridgeServer(services);
             var client = new BridgeClient(bridgeServer);
-            var router = new ToolRouter(client);
+            // Tool search by default: tools/list has names and summaries, xpp_get_tool_schema the full definitions.
+            var router = new ToolRouter(client, fullToolList ? (IToolListFormat)new FullToolList() : new CompactToolList());
             router.VerifyCreateObjectEnumCoverage(elementSystem.Registry);
             router.AddXRefActions(bridgeServer.Actions);
             new McpStdioServer(router, client, Version, allowData ? new DataQueryService() : null, rulesFile).Run();

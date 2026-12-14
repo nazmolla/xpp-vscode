@@ -2984,6 +2984,19 @@
           "type": "string",
           "default": "",
           "markdownDescription": "Segregation of duties rules (JSON: `Name`, `First`, `Second`, `Severity`, `Reason`; `First` and `Second` are duty names). Empty uses the built-in rules. **F&O Studio: Edit Segregation of Duties Rules** creates the file from the built-in rules. A relative path is under the first workspace folder."
+        },
+        "xpp.mcp.toolList": {
+          "type": "string",
+          "enum": [
+            "search",
+            "full"
+          ],
+          "enumDescriptions": [
+            "Tool search: the agent gets tool names and summaries, and loads the inputs of the tools it uses with xpp_get_tool_schema (about 16 KB instead of 130 KB of context).",
+            "Every tool with its full description and input schema in the tool list."
+          ],
+          "default": "search",
+          "markdownDescription": "What the F&O Studio MCP server lists to agents. `search` keeps the agent's context small; `full` lists every input of every tool up front."
         }
       }
     }

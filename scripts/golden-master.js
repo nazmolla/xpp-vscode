@@ -125,7 +125,8 @@ const steps = [
     // Agent tools
     t('xpp_get_model_info', { modelName: M }), t('xpp_list_models', {}), t('xpp_read_object', { objectType: 'AxTable', objectName: 'CustGroup' }),
     t('xpp_find_object', { objectName: 'CustGroup', objectType: 'AxTable', exactMatch: true }), t('xpp_read_label', { labelFileId: L, labelId: 'XvsDemoStatus' }),
-    t('xpp_get_object_type_schema', { objectType: 'AxEnum' }), t('xpp_get_form_layout', { formName: 'CustGroup' }),
+    t('xpp_get_object_type_schema', { objectType: 'AxEnum' }), t('xpp_get_tool_schema', { tools: ['xpp_read_object'] }), t('xpp_get_tool_schema', { query: 'label' }),
+    t('xpp_get_form_layout', { formName: 'CustGroup' }),
     t('xpp_apply_form_pattern', {}), t('xpp_apply_form_pattern', { objectType: 'AxForm', objectName: 'CustGroup', preview: true }),
     t('xpp_list_model_objects', { modelName: M }), t('xpp_find_references', { objectType: 'AxTable', objectName: 'CustGroup', maxResults: 5 }),
     t('xpp_analyze_security', { op: 'license', objects: ['AxSecurityRole:CustCustomerService'] }),

@@ -22,7 +22,7 @@ child.stdout.on('data', d => {
   }
   const bad = tools.filter(t => !t.inputSchema || t.inputSchema.type !== 'object' || !t.description);
   for (const t of bad) console.log('FAIL ' + t.name + ': missing description or object input schema');
-  console.log(`${bad.length ? 'FAIL' : 'PASS'} ${tools.length} tools: ${tools.map(t => t.name).join(' ')}`);
+  console.log(`${bad.length ? 'FAIL' : 'PASS'} ${tools.length} tools (${line.length} characters): ${tools.map(t => t.name).join(' ')}`);
   process.exit(bad.length ? 1 : 0);
 });
 child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) + '\n');

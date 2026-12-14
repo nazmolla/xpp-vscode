@@ -751,7 +751,7 @@ namespace XppVsCode.Server.Tests
             "xpp_get_model_info", "xpp_list_models", "xpp_read_label", "xpp_create_label", "xpp_add_to_project", "xpp_list_project_items",
             "xpp_get_environment", "xpp_search_docs", "xpp_validate_object", "xpp_get_form_layout", "xpp_apply_form_pattern", "xpp_delete_object", "xpp_remove_from_project",
             "xpp_select_project", "xpp_build", "xpp_package", "xpp_diff_changes", "xpp_check_best_practice", "xpp_find_deprecations",
-            "xpp_analyze_trace", "xpp_analyze_performance", "xpp_check_conformance", "xpp_get_object_type_schema",
+            "xpp_analyze_trace", "xpp_analyze_performance", "xpp_check_conformance", "xpp_get_object_type_schema", "xpp_get_tool_schema",
             "xpp_get_report_design", "xpp_set_report_design", "xpp_render_report", "xpp_measure_image", "xpp_compare_layout",
             "xpp_describe_data_model", "xpp_generate_data_dictionary", "xpp_plan_fabric_link", "xpp_assess_bi_migration", "xpp_generate_semantic_model", "xpp_draft_bi_security",
         };
@@ -761,6 +761,26 @@ namespace XppVsCode.Server.Tests
             var response = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<Dictionary<string, object>>(router.BuildToolsListResponse("7"));
             Assert.Equal(7, response["id"]);
             return (Dictionary<string, object>)response["result"];
+        }
+
+        [Fact]
+        public void CompactToolListHasSummariesAndTheSchemaToolServesFullDefinitions()
+        {
+            var router = new ToolRouter(new BridgeClient(BridgeDispatchTests.Create(new AllowAll())), new CompactToolList());
+            var tools = ((System.Collections.ArrayList)ToolsList(router)["tools"]).Cast<Dictionary<string, object>>().ToList();
+            Assert.Equal(ExpectedTools, tools.Select(t => (string)t["name"]));
+            var create = tools.Single(t => (string)t["name"] == "xpp_create_object");
+            Assert.False(((Dictionary<string, object>)create["inputSchema"]).ContainsKey("properties"));
+            Assert.Contains("xpp_get_tool_schema", (string)create["description"]);
+            Assert.True(((string)create["description"]).Length < 400);
+            var discovery = tools.Single(t => (string)t["name"] == "xpp_get_tool_schema");
+            Assert.True(((Dictionary<string, object>)discovery["inputSchema"]).ContainsKey("properties"));
+
+            string full = router.HandleToolCall("1", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"xpp_get_tool_schema\",\"arguments\":{\"tools\":[\"xpp_create_object\",\"NoSuchTool\"]}}}");
+            Assert.Contains("fieldGroups", full);
+            Assert.Contains("NoSuchTool", full);
+            string search = router.HandleToolCall("2", "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"xpp_get_tool_schema\",\"arguments\":{\"query\":\"privilege security\"}}}");
+            Assert.Contains("xpp_analyze_security", search);
         }
 
         [Fact]
@@ -796,7 +816,7 @@ namespace XppVsCode.Server.Tests
             {
                 "xpp_search_code", "xpp_find_examples", "xpp_find_references", "xpp_search_docs", "xpp_read_object", "xpp_find_object",
                 "xpp_list_objects", "xpp_list_model_objects", "xpp_get_form_layout", "xpp_read_label", "xpp_get_model_info",
-                "xpp_list_models", "xpp_get_environment", "xpp_get_object_type_schema", "xpp_list_project_items", "xpp_validate_object", "xpp_analyze_security",
+                "xpp_list_models", "xpp_get_environment", "xpp_get_object_type_schema", "xpp_get_tool_schema", "xpp_list_project_items", "xpp_validate_object", "xpp_analyze_security",
                 "xpp_find_message_source", "xpp_get_guide", "xpp_analyze_performance", "xpp_find_deprecations", "xpp_analyze_trace",
                 "xpp_get_report_design", "xpp_render_report", "xpp_measure_image", "xpp_compare_layout",
                 "xpp_describe_data_model", "xpp_generate_data_dictionary", "xpp_plan_fabric_link", "xpp_assess_bi_migration", "xpp_generate_semantic_model", "xpp_draft_bi_security",

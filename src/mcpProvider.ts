@@ -74,6 +74,7 @@ export function registerMcpProvider(context: vscode.ExtensionContext, log: vscod
 
     context.subscriptions.push(
         vscode.workspace.onDidChangeWorkspaceFolders(() => changed.fire()),
+        vscode.workspace.onDidChangeConfiguration(e => e.affectsConfiguration('xpp.mcp.toolList') ? changed.fire() : undefined),
         onDidChangeEnvironment(() => changed.fire()),
     );
 
@@ -97,10 +98,14 @@ export function registerMcpProvider(context: vscode.ExtensionContext, log: vscod
                 if (rules) {
                     args.push('--rules', rules.file);
                 }
+                const toolList = vscode.workspace.getConfiguration('xpp').get<string>('mcp.toolList', 'search');
+                if (toolList === 'full') {
+                    args.push('--tool-list', 'full');
+                }
                 log.appendLine(`X++ MCP server: config ${env.configFile}, project ${project ?? 'none'}${rules ? `, team rules ${rules.file}` : ''}`);
                 // Project switches sync live through --project-state without restarting the running MCP server.
                 const extVersion = (context.extension.packageJSON as { version?: string }).version ?? '0.1.0';
-                const version = `${extVersion}+${createHash('sha1').update(`${realBin}|${configurationSignature(env)}|${folders.join('|')}|${rules?.stamp ?? ''}`).digest('hex').slice(0, 8)}`;
+                const version = `${extVersion}+${createHash('sha1').update(`${realBin}|${configurationSignature(env)}|${folders.join('|')}|${rules?.stamp ?? ''}|${toolList}`).digest('hex').slice(0, 8)}`;
                 return [new vscode.McpStdioServerDefinition('F&O Studio', exe, args, {}, version)];
             } catch (err) {
                 log.appendLine(`MCP server not started: ${(err as Error).message}`);

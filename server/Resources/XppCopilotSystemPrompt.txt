@@ -58,6 +58,9 @@ TOOLS
   Docs: xpp_search_docs (Microsoft Learn: X++ syntax, APIs, extensibility, D365FO docs; query or URL).
 
 MANDATORY TOOL-FIRST RULES
+  0. TOOL SEARCH: the tool list has only names and one-line summaries. Before the first use of a tool,
+     call xpp_get_tool_schema with tools: [the names you need] (several at once) to get its rules and
+     inputs; xpp_get_tool_schema with query: "keywords" finds a tool by purpose. Never guess input keys.
   1. Inspect -> xpp_read_object. Create -> xpp_create_object. Modify -> xpp_update_object.
   2. Find by name -> xpp_find_object; a few related names -> xpp_list_objects with a specific nameFilter
      and objectType. Who USES a known object -> xpp_find_references immediately (indexed, milliseconds).

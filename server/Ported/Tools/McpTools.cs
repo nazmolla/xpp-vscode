@@ -67,8 +67,9 @@ namespace XppVsCode.Server.Tools
         public IReadOnlyList<McpTool> Listed => _listed;
 
         /// <summary>Attaches the definitions (in their order) to the registered tools. Every definition needs a registered tool and
-        /// every listed tool a definition, so what agents discover and what the server serves can't drift apart.</summary>
-        public void AttachDefinitions(string definitionsJson)
+        /// every listed tool a definition, so what agents discover and what the server serves can't drift apart.
+        /// <paramref name="format"/> decides what tools/list shows of each definition (default: everything).</summary>
+        public void AttachDefinitions(string definitionsJson, IToolListFormat format = null)
         {
             var root = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<Dictionary<string, object>>(definitionsJson);
             var definitions = ((System.Collections.ArrayList)root["tools"]).Cast<Dictionary<string, object>>().ToList();
@@ -87,7 +88,8 @@ namespace XppVsCode.Server.Tools
             if (problems.Count > 0)
                 throw new InvalidOperationException("Tool definitions don't match the registered tools: " + string.Join("; ", problems));
             var serializer = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
-            _listJson = "{\"tools\":[" + string.Join(",", _listed.Select(t => serializer.Serialize(t.Definition))) + "]}";
+            var listFormat = format ?? new FullToolList();
+            _listJson = "{\"tools\":[" + string.Join(",", _listed.Select(t => serializer.Serialize(listFormat.Listed(t.Definition)))) + "]}";
         }
 
         /// <summary>The result of tools/list.</summary>

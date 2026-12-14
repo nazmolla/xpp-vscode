@@ -74,12 +74,16 @@ namespace XppVsCode.Server.Tools
         private const int MaxInlineMethodSourceChars = 40000;
 
 
-        public ToolRouter(BridgeClient bridge)
+        public ToolRouter(BridgeClient bridge) : this(bridge, new FullToolList())
+        {
+        }
+
+        public ToolRouter(BridgeClient bridge, IToolListFormat listFormat)
         {
             _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
             _docSearch = new DocSearchHandler();
             RegisterTools();
-            _tools.AttachDefinitions(McpToolRegistry.LoadDefinitions());
+            _tools.AttachDefinitions(McpToolRegistry.LoadDefinitions(), listFormat ?? throw new ArgumentNullException(nameof(listFormat)));
         }
 
         private readonly McpToolRegistry _tools = new McpToolRegistry();
@@ -138,6 +142,7 @@ namespace XppVsCode.Server.Tools
             t.Add("xpp_delete_object", Write, HandleDeleteObject);
             t.Add("xpp_validate_object", Read, HandleValidateObject);
             t.Add("xpp_get_object_type_schema", Read, HandleGetObjectTypeSchema);
+            t.Add(CompactToolList.DiscoveryTool, Read, HandleGetToolSchema);
             t.Add("xpp_get_form_layout", Read, HandleGetFormLayout);
             // Discovery
             t.Add("xpp_find_object", Read, HandleFindObject);
@@ -1471,6 +1476,50 @@ namespace XppVsCode.Server.Tools
                     "Pass the base form name (e.g. 'CustTable'), not an extension name like '" + formName + "'.", isError: true);
 
             return DelegateToBridge(idToken, json, "get_form_layout");
+        }
+
+        /// <summary>
+        /// Tool search: the full definitions (description with its rules, input schema) of the named tools, or the names and
+        /// summaries of the tools matching a query.
+        /// </summary>
+        private string HandleGetToolSchema(string idToken, string json)
+        {
+            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+            var args = serializer.DeserializeObject(JsonHelpers.ExtractToolArgumentsObject(json) ?? "{}") as Dictionary<string, object> ?? new Dictionary<string, object>();
+            var names = (args.TryGetValue("tools", out object t) ? t is string one ? new object[] { one } : (t as System.Collections.IEnumerable)?.Cast<object>() : null)
+                ?.Select(o => Convert.ToString(o)?.Trim()).Where(n => !string.IsNullOrEmpty(n)).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+                ?? new List<string>();
+            string query = args.TryGetValue("query", out object q) ? Convert.ToString(q)?.Trim() : null;
+            var listed = _tools.Listed.Where(x => x.Definition != null).ToList();
+
+            if (names.Count == 0)
+            {
+                if (string.IsNullOrEmpty(query))
+                    return JsonHelpers.BuildToolResult(idToken, "Pass tools (names from the tool list, e.g. [\"xpp_create_object\"]) or a query (keywords).", isError: true);
+                var words = query.Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries);
+                var hits = listed
+                    .Select(x => new { x.Name, Text = (x.Name + " " + (x.Definition.TryGetValue("description", out object d) ? d as string : "")) })
+                    .Select(x => new { x.Name, x.Text, Score = words.Sum(w => (x.Name.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0 ? 3 : 0) + (x.Text.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0 ? 1 : 0)) })
+                    .Where(x => x.Score > 0).OrderByDescending(x => x.Score).Take(10).ToList();
+                if (hits.Count == 0)
+                    return JsonHelpers.BuildToolResult(idToken, "No tool matches '" + query + "'. The tool list has every tool name.");
+                var sb = new StringBuilder("Tools matching '" + query + "' (call " + CompactToolList.DiscoveryTool + " with tools: [...] for their inputs):\n");
+                foreach (var h in hits)
+                    sb.Append("- ").Append(h.Name).Append(": ").Append(CompactToolList.Summary(h.Text.Substring(h.Name.Length).Trim())).Append('\n');
+                return JsonHelpers.BuildToolResult(idToken, sb.ToString().TrimEnd());
+            }
+
+            var unknown = names.Where(n => _tools.Find(n)?.Definition == null).ToList();
+            var found = names.Select(n => _tools.Find(n)).Where(x => x?.Definition != null)
+                .Select(x => new Dictionary<string, object>
+                {
+                    ["name"] = x.Name,
+                    ["description"] = x.Definition.TryGetValue("description", out object d) ? d : null,
+                    ["inputSchema"] = x.Definition.TryGetValue("inputSchema", out object s) ? s : null,
+                }).ToList();
+            string text = serializer.Serialize(found)
+                + (unknown.Count > 0 ? "\nUnknown tool(s): " + string.Join(", ", unknown) + ". The tool list has every tool name." : "");
+            return JsonHelpers.BuildToolResult(idToken, text, isError: found.Count == 0);
         }
 
         private string HandleGetObjectTypeSchema(string idToken, string json)

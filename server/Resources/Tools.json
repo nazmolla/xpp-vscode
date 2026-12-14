@@ -4063,6 +4063,27 @@
       }
     },
     {
+      "name": "xpp_get_tool_schema",
+      "description": "Tool search: returns the full definition (description with its rules, input schema) of the tools you name, or finds tools by keywords. The tool list only has each tool's name and summary: call this with tools: [names] before the first use of a tool in a session (several at once), then call the tool with the documented inputs. Unknown input keys are refused with the allowed ones.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Tool names from the tool list, e.g. [\"xpp_create_object\", \"xpp_update_object\"]."
+          },
+          "query": {
+            "type": "string",
+            "description": "Keywords to find tools when you do not know the name, e.g. \"security privilege\"."
+          }
+        },
+        "required": []
+      }
+    },
+    {
       "name": "xpp_get_report_design",
       "description": "Reads an SSRS report: its designs, datasets with fields and types, parameters, and for a precision design the page geometry, every report item with its position in mm on the page (as designed, before growth), layout warnings (body wider than the page, fonts the cloud doesn't have, items outside the body) and the RDL text to edit. Use before changing a report layout, and to learn how a standard report (Cheque_US, SalesInvoice, PurchPurchaseOrder) builds a layout.",
       "inputSchema": {
