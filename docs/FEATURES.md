@@ -12,6 +12,10 @@ Documentation for every feature, with end-to-end scenarios: [nazmolla.github.io/
 
 ## What's new in 0.23
 
+**0.23.1: Smaller agent instructions, faster first code search.**
+- **Agent instructions cut from 13k to 1.6k tokens:** the instructions F&O Studio sends with every Copilot request now hold only the core rules and an index of guide topics; the rest moved into the guide, which agents load by topic (`xpp_get_guide`). Together with tool search this leaves more context for your work and keeps models with a 200K context window working alongside other MCP servers.
+- **Code search pre-index:** after the metadata loads, the server fills the code search cache of Microsoft's models in the background (one server at a time, a few minutes once per version). The first searches no longer stop at the time limit; a search that finds its matches answers in well under a second, a full scan of a large model in seconds.
+
 **0.23.0: Computed columns and virtual fields, tool search, and metadata read only through the API.**
 - **Computed columns and virtual fields:** views and data entities get the same checks as Microsoft's objects (6,122 standard computed-column methods surveyed). A computed column's method must exist, be static and return the SQL expression as a string; extensions reference it as `Class::method`. A virtual field without `postLoad` gets a warning. Reading a view or entity shows each field's kind and method, and saving a read entity back no longer turns virtual fields into computed columns. A new guide topic (`xpp_get_guide('computed columns')`) explains when to use which and how to write them, and **Performance Analysis** flags virtual fields on public and data management entities that could be computed columns.
 - **Field groups with display methods ([#22](https://github.com/nazmolla/xpp-vscode/issues/22)):** a table field group may list display and edit methods (on the table, its base tables or a Chain of Command class), as standard field groups do. Members already stored in a group no longer block unrelated changes such as adding an index.

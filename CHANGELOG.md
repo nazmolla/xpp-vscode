@@ -4,6 +4,12 @@ Release notes of F&O Studio for VS Code. They are generated from the "What's new
 
 ## 0.23
 
+### 0.23.1
+
+**Smaller agent instructions, faster first code search.**
+- **Agent instructions cut from 13k to 1.6k tokens:** the instructions F&O Studio sends with every Copilot request now hold only the core rules and an index of guide topics; the rest moved into the guide, which agents load by topic (`xpp_get_guide`). Together with tool search this leaves more context for your work and keeps models with a 200K context window working alongside other MCP servers.
+- **Code search pre-index:** after the metadata loads, the server fills the code search cache of Microsoft's models in the background (one server at a time, a few minutes once per version). The first searches no longer stop at the time limit; a search that finds its matches answers in well under a second, a full scan of a large model in seconds.
+
 ### 0.23.0
 
 **Computed columns and virtual fields, tool search, and metadata read only through the API.**
