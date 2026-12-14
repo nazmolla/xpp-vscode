@@ -187,11 +187,15 @@
                 },
                 "viewMethod": {
                   "type": "string",
-                  "description": "View computed field: the view method returning its SQL."
+                  "description": "View computed field: a static method returning its SQL as str; the view's method, or 'Class::method' (extensions: a method of their [ExtensionOf(viewStr(View))] class)."
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "As xpp_read_object shows it: 'computed' for a computed column (optional on input)."
                 }
               }
             },
-            "description": "AxTable, AxTableExtension, AxMap: fields; unknown keys are refused, other field properties go in properties; an Enum field typed by an enum EDT gets its EnumType. AxView/AxViewExtension: bound {name, dataSource, dataField} or computed {name, fieldType, viewMethod, extendedDataType|enumType}. AxQuerySimpleExtension: {dataSource, dataField}. AxDataEntityView: same as entityFields."
+            "description": "AxTable, AxTableExtension, AxMap: fields; unknown keys are refused, other field properties go in properties; an Enum field typed by an enum EDT gets its EnumType. AxView/AxViewExtension: bound {name, dataSource, dataField} or computed column {name, fieldType Computed*, viewMethod, extendedDataType|enumType} (xpp_get_guide('computed columns')). AxQuerySimpleExtension: {dataSource, dataField}. AxDataEntityView: same as entityFields."
           },
           "indexes": {
             "type": "array",
@@ -620,11 +624,16 @@
                   "description": "Unmapped fields."
                 },
                 "isComputedField": {
-                  "type": "boolean"
+                  "type": "boolean",
+                  "description": "Unmapped fields: true (default) = computed column, false = virtual field set in X++ postLoad."
                 },
                 "computedFieldMethod": {
                   "type": "string",
-                  "description": "Computed field: the entity method that returns its SQL."
+                  "description": "Computed column: a static method returning its SQL as str; the entity's method, or 'Class::method' (extensions: a method of their [ExtensionOf(tableStr(Entity))] class)."
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "As xpp_read_object shows it: 'computed' or 'virtual' (optional on input)."
                 },
                 "label": {
                   "type": "string"
@@ -645,7 +654,7 @@
                 "name"
               ]
             },
-            "description": "AxDataEntityView and AxDataEntityViewExtension: mapped {name, dataSource, dataField} or unmapped {name, fieldType, extendedDataType|enumType, computedFieldMethod} fields. A data-source field mapped twice gives a WARNING. An extension's staging table gets the same fields automatically."
+            "description": "AxDataEntityView and AxDataEntityViewExtension: mapped {name, dataSource, dataField}, computed column {name, fieldType Unmapped*, extendedDataType|enumType, computedFieldMethod} (SQL, filterable; preferred) or virtual field {name, fieldType, isComputedField false} (set in postLoad, per row, not filterable); xpp_get_guide('computed columns'). A data-source field mapped twice gives a WARNING. An extension's staging table gets the same fields automatically."
           },
           "skipStagingTable": {
             "type": "boolean",

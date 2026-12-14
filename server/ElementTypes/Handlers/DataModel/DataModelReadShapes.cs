@@ -106,8 +106,11 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                     d["fieldType"] = "Unmapped" + u.GetType().Name.Substring("AxDataEntityViewUnmappedField".Length);
                     if (!string.IsNullOrEmpty(u.ExtendedDataType)) d["extendedDataType"] = u.ExtendedDataType;
                     if (u is AxDataEntityViewUnmappedFieldEnum ue && !string.IsNullOrEmpty(ue.EnumType)) d["enumType"] = ue.EnumType;
-                    if (u.IsComputedField == NoYes.Yes) d["isComputedField"] = true;
+                    // isComputedField defaults to Yes: a virtual field says false so the read output saves back as it is.
+                    d["isComputedField"] = u.IsComputedField == NoYes.Yes;
                     if (!string.IsNullOrEmpty(u.ComputedFieldMethod)) d["computedFieldMethod"] = u.ComputedFieldMethod;
+                    // computed: SQL column from a static method; virtual: set in X++ (postLoad), not filterable in SQL.
+                    d["kind"] = u.IsComputedField == NoYes.Yes ? "computed" : "virtual";
                 }
                 if (!string.IsNullOrEmpty(f.Label)) d["label"] = f.Label;
                 if (!string.IsNullOrEmpty(f.HelpText)) d["helpText"] = f.HelpText;
@@ -175,6 +178,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 {
                     d["fieldType"] = "Computed" + c.GetType().Name.Substring("AxViewFieldComputed".Length);
                     d["viewMethod"] = !string.IsNullOrEmpty(c.ViewMethod) ? c.ViewMethod : c.Method;
+                    d["kind"] = "computed";
                     if (!string.IsNullOrEmpty(c.ExtendedDataType)) d["extendedDataType"] = c.ExtendedDataType;
                     if (c is AxViewFieldComputedEnum ce && !string.IsNullOrEmpty(ce.EnumType)) d["enumType"] = ce.EnumType;
                 }

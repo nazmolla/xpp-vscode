@@ -228,10 +228,12 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
     {
         private readonly ExtensionModificationCatalog _catalog;
         private readonly IEntityFieldMappingRules _fieldMapping;
+        private readonly IComputedFieldRules _computedFields;
 
-        public DataEntityExtensionRuleSet(IEntityFieldMappingRules fieldMapping, ExtensionModificationCatalog catalog = null)
+        public DataEntityExtensionRuleSet(IEntityFieldMappingRules fieldMapping, IComputedFieldRules computedFields, ExtensionModificationCatalog catalog = null)
         {
             _fieldMapping = fieldMapping ?? throw new ArgumentNullException(nameof(fieldMapping));
+            _computedFields = computedFields ?? throw new ArgumentNullException(nameof(computedFields));
             _catalog = catalog ?? new ExtensionModificationCatalog();
         }
 
@@ -294,6 +296,24 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                     newFields.Add(f);
             }
             return _fieldMapping.DuplicateMappingWarnings(newFields, others);
+        }
+
+        /// <summary>Advisory findings for this extension's computed columns (method parameters) and virtual fields (no postLoad sets them).</summary>
+        public IReadOnlyList<string> ComputedAndVirtualFieldWarnings(AxDataEntityViewExtension candidate, IMetadataProvider provider)
+        {
+            if (candidate == null || provider == null || !DataModelReferenceLookup.TrySplitExtensionName(candidate.Name, out string baseName, out _))
+                return Array.Empty<string>();
+            AxDataEntityView baseEntity;
+            try { baseEntity = provider.DataEntityViews.Read(baseName); } catch { baseEntity = null; }
+            if (baseEntity == null) return Array.Empty<string>();
+            var fields = (candidate.Fields ?? Enumerable.Empty<AxDataEntityViewField>()).ToList();
+            var warnings = new List<string>();
+            foreach (var computed in fields.OfType<AxDataEntityViewUnmappedField>().Where(u => u.IsComputedField == NoYes.Yes))
+                warnings.AddRange(_computedFields.CheckComputedColumn(provider,
+                    AxDataEntityViewHandler.ComputedColumn(baseEntity.Name, baseEntity.Methods, computed, isExtension: true)).Warnings);
+            warnings.AddRange(_computedFields.VirtualFieldWarnings(provider, baseEntity.Name,
+                fields.Where(_computedFields.IsVirtualField).Select(f => f.Name), null, isExtension: true));
+            return warnings;
         }
 
         public IReadOnlyList<ValidationIssue> ValidateExtension(
@@ -398,6 +418,9 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 }
                 else if (f is AxDataEntityViewUnmappedField unmapped)
                 {
+                    if (unmapped.IsComputedField == NoYes.Yes)
+                        issues.AddRange(_computedFields.CheckComputedColumn(provider,
+                            AxDataEntityViewHandler.ComputedColumn(baseElement.Name, baseElement.Methods, unmapped, isExtension: true)).Errors);
                     if (!string.IsNullOrWhiteSpace(unmapped.ExtendedDataType) && !DataModelReferenceLookup.EdtExists(provider, unmapped.ExtendedDataType))
                         issues.Add(new ValidationIssue("Fields[" + f.Name + "].ExtendedDataType", "EDT '" + unmapped.ExtendedDataType + "' not found."));
                     if (unmapped is AxDataEntityViewUnmappedFieldEnum ue
@@ -480,6 +503,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
         private readonly Action<string, string> _onCompanionElementCreated;
         private readonly IReadOutputWriter _readOutput;
         private readonly IDataModelReadShapes _readShapes;
+        private readonly IDataEntityStagingTableBuilder _stagingBuilder;
 
         public AxDataEntityViewExtensionHandler(
             Func<IMetadataProvider> providerAccessor,
@@ -489,6 +513,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             IEntityFieldMappingRules fieldMapping,
             IReadOutputWriter readOutput,
             IDataModelReadShapes readShapes,
+            IComputedFieldRules computedFields,
+            IDataEntityStagingTableBuilder stagingBuilder,
             ExtensionModificationCatalog extensionCatalog = null,
             DataEntityExtensionPatcher patcher = null,
             DataEntityExtensionRuleSet ruleSet = null,
@@ -502,18 +528,19 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 graphMapper,
                 validatorRunner,
                 patcher: patcher ?? new DataEntityExtensionPatcher(providerAccessor, graphMapper),
-                extensionRules: ruleSet ?? new DataEntityExtensionRuleSet(fieldMapping, extensionCatalog))
+                extensionRules: ruleSet ?? new DataEntityExtensionRuleSet(fieldMapping, computedFields, extensionCatalog))
         {
             _providerAccessor = providerAccessor ?? throw new ArgumentNullException(nameof(providerAccessor));
             _schemaValidator = schemaValidator ?? throw new ArgumentNullException(nameof(schemaValidator));
             _graphMapper = graphMapper ?? throw new ArgumentNullException(nameof(graphMapper));
             _validatorRunner = validatorRunner ?? throw new ArgumentNullException(nameof(validatorRunner));
             _patcher = patcher ?? new DataEntityExtensionPatcher(providerAccessor, graphMapper);
-            _ruleSet = ruleSet ?? new DataEntityExtensionRuleSet(fieldMapping, extensionCatalog);
+            _ruleSet = ruleSet ?? new DataEntityExtensionRuleSet(fieldMapping, computedFields, extensionCatalog);
             _template = template ?? VsTemplateDefaults.ForType<AxDataEntityViewExtension>("AxDataEntityViewExtension");
             _onCompanionElementCreated = onCompanionElementCreated;
             _readOutput = readOutput ?? throw new ArgumentNullException(nameof(readOutput));
             _readShapes = readShapes ?? throw new ArgumentNullException(nameof(readShapes));
+            _stagingBuilder = stagingBuilder ?? throw new ArgumentNullException(nameof(stagingBuilder));
         }
 
         public override MetaModelResult Create(ElementWriteInput input) =>
@@ -606,10 +633,12 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 return new MetaModelResult { Success = false, Message = string.Join("; ", extIssues.Select(i => i.Format())) + " Nothing was saved." };
             foreach (string w in _ruleSet.DuplicateMappingWarnings(candidate, existing, provider))
                 reportLines.Add("WARNING: " + w);
+            foreach (string w in _ruleSet.ComputedAndVirtualFieldWarnings(candidate, provider))
+                reportLines.Add("WARNING: " + w);
 
             // Prepare companion staging AxTableExtension in memory BEFORE running platform validators!
             bool skipStaging = PatchJsonReader.ReadOptionalBool(input.ParsedRequest, "skipStagingTable", "$", null) ?? false;
-            var stagingPlan = PrepareStagingTableOverlay(candidate, existing, provider, input.TargetModel, skipStaging);
+            var stagingPlan = PrepareStagingTableOverlay(candidate, existing, provider, input.TargetModel, skipStaging, _stagingBuilder);
 
             var overlays = stagingPlan.StagingCandidate != null
                 ? new[] { new OverlayEntry("AxTableExtension", stagingPlan.StagingExtName, stagingPlan.StagingCandidate, input.TargetModel) }
@@ -668,7 +697,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             AxDataEntityViewExtension previousOrNull,
             IMetadataProvider provider,
             ModelInfo targetModel,
-            bool skipStaging)
+            bool skipStaging,
+            IDataEntityStagingTableBuilder stagingBuilder)
         {
             var plan = new StagingSyncPlan();
             if (!DataModelReferenceLookup.TrySplitExtensionName(candidate.Name, out string baseEntityName, out string suffix))
@@ -677,7 +707,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             var baseEntity = provider.DataEntityViews.Read(baseEntityName);
             if (baseEntity == null) return plan;
 
-            bool hasMappedFields = (candidate.Fields ?? Enumerable.Empty<AxDataEntityViewField>()).OfType<AxDataEntityViewMappedField>().Any();
+            bool hasStagedFields = (candidate.Fields ?? Enumerable.Empty<AxDataEntityViewField>())
+                .Any(f => f is AxDataEntityViewMappedField || f is AxDataEntityViewUnmappedField);
             var removedNames = new List<string>();
             if (previousOrNull?.Fields != null)
             {
@@ -687,7 +718,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 removedNames.AddRange(previousOrNull.Fields.Where(f => !currentNames.Contains(f.Name)).Select(f => f.Name));
             }
 
-            if (!hasMappedFields && removedNames.Count == 0)
+            if (!hasStagedFields && removedNames.Count == 0)
                 return plan;
 
             if (skipStaging)
@@ -758,6 +789,20 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 stagingExt.Fields.Add(fieldCopy);
                 existingStagingFields[mapped.Name] = fieldCopy;
                 added.Add(mapped.Name);
+                plan.StagingMutated = true;
+            }
+
+            // Unmapped (computed and virtual) fields are staged too, as in standard staging tables.
+            foreach (var unmapped in (candidate.Fields ?? Enumerable.Empty<AxDataEntityViewField>()).OfType<AxDataEntityViewUnmappedField>())
+            {
+                if (existingStagingFields.ContainsKey(unmapped.Name))
+                    continue;
+                var staged = stagingBuilder.UnmappedStagingField(unmapped);
+                if (staged == null)
+                    continue;
+                stagingExt.Fields.Add(staged);
+                existingStagingFields[unmapped.Name] = staged;
+                added.Add(unmapped.Name);
                 plan.StagingMutated = true;
             }
 

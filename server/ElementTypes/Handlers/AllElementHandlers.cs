@@ -78,7 +78,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers
                 throw new ArgumentNullException(nameof(providerAccessor));
 
             var classHierarchy = new ClassHierarchy();
-            var tableMethods = new TableMethodMembers();
+            var extensionClasses = new ChainOfCommandClasses();
+            var tableMethods = new TableMethodMembers(extensionClasses);
             var readOutput = new ReadOutputWriter();
             var workflowClasses = new WorkflowClassRules(classHierarchy);
             var rules = new ElementRuleServices(
@@ -96,6 +97,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers
                 queryJoins ?? new QueryJoinRules(),
                 formFields ?? new FormFieldRules(),
                 tableMethods,
+                new ComputedFieldRules(extensionClasses),
                 formPatternApplier);
 
             var catalog = new ExtensionModificationCatalog();

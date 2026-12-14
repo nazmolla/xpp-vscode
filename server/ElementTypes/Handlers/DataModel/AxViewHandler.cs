@@ -823,29 +823,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             if (errors.Count > 0)
                 return new PatchPlan<ViewPatch>(patch, errors, warnings);
 
-            // Compute effective method set (existing Methods + request methods - request removeMethodNames)
-            // so computed columns added in the same call as their X++ ViewMethod validate cleanly!
-            var effectiveMethods = new HashSet<string>(
-                (current?.Methods ?? Enumerable.Empty<AxMethod>()).Where(m => m != null && !string.IsNullOrEmpty(m.Name)).Select(m => m.Name),
-                StringComparer.OrdinalIgnoreCase);
-
-            var removedMethods = PatchJsonReader.ReadStringArray(rawRequest, "removeMethodNames", "removeMethodNames", null);
-            if (removedMethods != null)
-            {
-                foreach (string rm in removedMethods)
-                    if (!string.IsNullOrWhiteSpace(rm)) effectiveMethods.Remove(rm.Trim());
-            }
-
-            var addedMethodSources = PatchJsonReader.ReadStringArray(rawRequest, "methods", "methods", null);
-            if (addedMethodSources != null)
-            {
-                foreach (string src in addedMethodSources)
-                {
-                    string mName = ExtractMethodName(src);
-                    if (!string.IsNullOrEmpty(mName)) effectiveMethods.Add(mName);
-                }
-            }
-
+            // Methods of computed columns are checked on the patched view (ValidateReferences), so methods added in the
+            // same call count.
             for (int i = 0; i < patch.Fields.Count; i++)
             {
                 var vf = patch.Fields[i];
@@ -853,9 +832,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 if (vf.IsComputed)
                 {
                     if (string.IsNullOrWhiteSpace(vf.ViewMethod))
-                        errors.Add(new ValidationIssue(fPath + ".viewMethod", "Computed view field '" + vf.Name + "' requires 'viewMethod'."));
-                    else if (!effectiveMethods.Contains(vf.ViewMethod))
-                        errors.Add(new ValidationIssue(fPath + ".viewMethod", "ViewMethod '" + vf.ViewMethod + "' does not exist in Methods on view '" + (current?.Name ?? "") + "'."));
+                        errors.Add(new ValidationIssue(fPath + ".viewMethod", "Computed view field '" + vf.Name + "' requires 'viewMethod': a static method of the view returning the column's SQL as str (or 'Class::method')."));
                 }
                 else
                 {
@@ -1015,7 +992,11 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                     default: comp = new AxViewFieldComputedString(); break;
                 }
                 comp.Name = vf.Name;
-                comp.ViewMethod = vf.ViewMethod;
+                // Standard objects name a view method in ViewMethod and a static method of another class in Method ('Class::method').
+                if (vf.ViewMethod != null && vf.ViewMethod.IndexOf("::", StringComparison.Ordinal) >= 0)
+                    comp.Method = vf.ViewMethod;
+                else
+                    comp.ViewMethod = vf.ViewMethod;
                 if (!string.IsNullOrEmpty(vf.ExtendedDataType))
                     comp.ExtendedDataType = vf.ExtendedDataType;
                 field = comp;
@@ -1060,6 +1041,18 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                     || (!string.IsNullOrWhiteSpace(rawType)
                         && !string.Equals(rawType, "Bound", StringComparison.OrdinalIgnoreCase)
                         && !string.Equals(rawType, "AxViewFieldBound", StringComparison.OrdinalIgnoreCase));
+
+                // 'kind' is what xpp_read_object shows for computed columns; on input it must agree with the other keys.
+                string kind = PatchJsonReader.ReadString(d, "kind", "Kind")?.Trim();
+                if (!string.IsNullOrEmpty(kind))
+                {
+                    if (!kind.Equals("computed", StringComparison.OrdinalIgnoreCase))
+                        errors.Add(new ValidationIssue(itemPath + ".kind", "kind '" + kind + "' is not known for view fields: 'computed' (with viewMethod); bound fields have no kind."));
+                    else if (!string.IsNullOrWhiteSpace(dataField))
+                        errors.Add(new ValidationIssue(itemPath + ".kind", "View field '" + name + "' has a dataField (bound) and kind 'computed': remove one."));
+                    else
+                        isComputed = true;
+                }
 
                 string computedKind = "String";
                 if (isComputed && !string.IsNullOrWhiteSpace(rawType))
@@ -1205,19 +1198,6 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                     yield return child;
             }
         }
-
-        private static string ExtractMethodName(string source)
-        {
-            if (string.IsNullOrWhiteSpace(source)) return null;
-            int paren = source.IndexOf('(');
-            if (paren <= 0) return null;
-            int end = paren - 1;
-            while (end >= 0 && char.IsWhiteSpace(source[end])) end--;
-            int start = end;
-            while (start >= 0 && (char.IsLetterOrDigit(source[start]) || source[start] == '_')) start--;
-            string token = source.Substring(start + 1, end - start);
-            return token.Length > 0 ? token : null;
-        }
     }
 
     /// <summary>
@@ -1228,6 +1208,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
         private readonly IReadOutputWriter _readOutput;
         private readonly IDataModelReadShapes _readShapes;
         private readonly IQueryJoinRules _joins;
+        private readonly IComputedFieldRules _computedFields;
 
         public AxViewHandler(
             Func<IMetadataProvider> providerAccessor,
@@ -1237,6 +1218,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             IReadOutputWriter readOutput,
             IDataModelReadShapes readShapes,
             IQueryJoinRules joins,
+            IComputedFieldRules computedFields,
             ViewIncrementalPatcher patcher = null,
             IElementTemplate<AxView> template = null)
             : base(
@@ -1251,7 +1233,18 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             _readOutput = readOutput ?? throw new ArgumentNullException(nameof(readOutput));
             _readShapes = readShapes ?? throw new ArgumentNullException(nameof(readShapes));
             _joins = joins ?? throw new ArgumentNullException(nameof(joins));
+            _computedFields = computedFields ?? throw new ArgumentNullException(nameof(computedFields));
         }
+
+        private ComputedColumnReference ComputedColumn(AxView view, AxViewFieldComputed computed) => new ComputedColumnReference
+        {
+            IsEntity = false,
+            ElementName = view.Name,
+            FieldName = computed.Name,
+            Path = "Fields[" + computed.Name + "]." + (string.IsNullOrWhiteSpace(computed.ViewMethod) && !string.IsNullOrWhiteSpace(computed.Method) ? "Method" : "ViewMethod"),
+            Method = !string.IsNullOrWhiteSpace(computed.ViewMethod) ? computed.ViewMethod : computed.Method,
+            ElementMethods = view.Methods,
+        };
 
         protected override IReadOnlyList<ValidationIssue> ValidateReferences(AxView candidate, IMetadataProvider provider, bool isCreate)
         {
@@ -1275,10 +1268,6 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 foreach (var kv in DataModelReferenceLookup.CollectQueryElementDataSourcesMap(provider, candidate.Query))
                     if (!dsMap.ContainsKey(kv.Key)) dsMap[kv.Key] = kv.Value;
             }
-
-            var methodNames = new HashSet<string>(
-                (candidate.Methods ?? Enumerable.Empty<AxMethod>()).Where(m => m != null && !string.IsNullOrEmpty(m.Name)).Select(m => m.Name),
-                StringComparer.OrdinalIgnoreCase);
 
             var ownViewFieldNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -1308,12 +1297,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                     }
                     else if (f is AxViewFieldComputed computed)
                     {
-                        string vm = !string.IsNullOrWhiteSpace(computed.ViewMethod) ? computed.ViewMethod : computed.Method;
-                        if (string.IsNullOrWhiteSpace(vm))
-                            issues.Add(new ValidationIssue(fPath + ".ViewMethod", "Computed view field '" + f.Name + "' requires ViewMethod."));
-                        else if (!methodNames.Contains(vm))
-                            issues.Add(new ValidationIssue(fPath + ".ViewMethod", "ViewMethod '" + vm + "' does not exist in Methods on view '" + candidate.Name + "'."));
-
+                        issues.AddRange(_computedFields.CheckComputedColumn(provider, ComputedColumn(candidate, computed)).Errors);
                         if (!string.IsNullOrWhiteSpace(computed.ExtendedDataType) && !DataModelReferenceLookup.EdtExists(provider, computed.ExtendedDataType))
                             issues.Add(new ValidationIssue(fPath + ".ExtendedDataType", "EDT '" + computed.ExtendedDataType + "' not found."));
 
@@ -1367,6 +1351,9 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
 
         protected override void OnAfterCommit(AxView committed, IMetadataProvider provider, ElementWriteInput input, bool isCreate, List<string> reportLines)
         {
+            foreach (var computed in (committed.Fields ?? Enumerable.Empty<AxViewField>()).OfType<AxViewFieldComputed>())
+                foreach (string w in _computedFields.CheckComputedColumn(provider, ComputedColumn(committed, computed)).Warnings)
+                    reportLines.Add("WARNING: " + w);
             foreach (string w in _joins.UnrelatedJoinWarnings(
                 committed.ViewMetadata, provider, QueryMetadataBuilder.RequestedDataSourceNames(input.ParsedRequest)))
                 reportLines.Add("WARNING: " + w);

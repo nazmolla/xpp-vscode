@@ -1667,6 +1667,84 @@ Instead, specify objects semantically. The tooling will create the correct metad
   - xpp_read_object returns data sources, entity fields, keys, view fields and table collection tables in
     the shape xpp_update_object takes.
 
+== COMPUTED COLUMNS AND VIRTUAL FIELDS (VIEWS AND DATA ENTITIES) ==
+
+  Three kinds of calculated field (survey of the standard application, 10.0.2790):
+  1. Computed column on a view: AxViewFieldComputed* with ViewMethod = a static method of the view that
+     returns the column's SQL expression as str (3,724 standard fields in 1,110 views).
+  2. Computed column on a data entity: unmapped field with IsComputedField Yes and ComputedFieldMethod = a
+     static method of the entity returning str, no parameters (2,413 fields in 745 entities).
+  3. Virtual field on a data entity: unmapped field with IsComputedField No; its value is set in X++ in
+     postLoad() and, when writable, consumed in mapEntityToDataSource() (or insertEntityDataSource /
+     updateEntityDataSource) (1,326 fields in 381 entities).
+
+  WHICH ONE: prefer a computed column. It runs inside the view's SQL when the view or entity is
+  synchronized: fast, filterable and sortable in OData, queries and DMF. Use a virtual field only when the
+  value can't be written as SQL (it calls X++ logic, a number sequence, another service): postLoad runs for
+  every row read, the field can't be filtered or sorted in SQL/OData, and large exports slow down.
+
+  RULES F&O STUDIO CHECKS BEFORE SAVING (every standard method follows them, 6,122 of 6,122):
+  - The method exists, is static and returns str (errors). Entity methods take no parameters; view methods
+    none or one (the branch number of a union query) (warnings otherwise).
+  - Virtual fields: a WARNING when neither the entity nor a Chain of Command class of it has postLoad
+    (1,174 of 1,326 standard virtual fields are on entities with postLoad; the others are write-only).
+  - xpp_read_object marks unmapped/computed fields with kind 'computed' or 'virtual' and the method.
+
+  COMPUTED COLUMN ON A VIEW (as standard CustAgingLegalEntityView does):
+    xpp_update_object AxView MyView: methods ["private static str openAmount()\n{\n    return
+      SysComputedColumn::subtract(\n        SysComputedColumn::returnField(tableStr(MyView),
+      identifierStr(CustTrans), fieldStr(CustTrans, AmountMST)),\n
+      SysComputedColumn::returnField(tableStr(MyView), identifierStr(CustTrans),
+      fieldStr(CustTrans, SettleAmountMST)));\n}"],
+      fields [{name: 'OpenAmount', fieldType: 'ComputedReal', viewMethod: 'openAmount',
+      extendedDataType: 'AmountMST'}]
+    The method and the field can be added in the same call. identifierStr(<data source name>), not the table.
+
+  COMPUTED COLUMN ON A DATA ENTITY (as WHSInboundShipmentOrderLineEntity.getHandlingUnitSymbol):
+    methods ["private static str customerGroup()\n{\n    return SysComputedColumn::returnField(
+      tableStr(MyEntity), dataEntityDataSourceStr(MyEntity, CustTable), fieldStr(CustTable, CustGroup));\n}"],
+    entityFields [{name: 'CustomerGroup', fieldType: 'UnmappedString', extendedDataType: 'CustGroupId',
+      isComputedField: true, computedFieldMethod: 'customerGroup', properties: {AllowEdit: 'No'}}]
+    Computed columns are read-only: imports and OData updates can't write them (set AllowEdit No).
+
+  VIRTUAL FIELD ON A DATA ENTITY (as VRMLanguageEntity.Description):
+    entityFields [{name: 'LanguageDescription', fieldType: 'UnmappedString', extendedDataType:
+      'LanguageDescription', isComputedField: false}]
+    public void postLoad()
+    {
+        super();
+        this.LanguageDescription = LanguageTable::languageId2Description(this.LanguageId);
+    }
+    Writable virtual field: read it in mapEntityToDataSource(DataEntityRuntimeContext _ctx,
+    DataEntityDataSourceRuntimeContext _dsCtx) and set the table buffer of _dsCtx; otherwise set AllowEdit No.
+
+  EXTENSIONS (standard: CustAgingLegalEntityViewCredMan_Extension,
+  InventQualityOrderHeaderEntity_WarehouseOrders_Extension, ProjMaterialUsageCreateEntity_ProjectOperations_Extension):
+  - Extensions have no methods: write the method in a class and reference it as 'Class::method'
+    (21 of 25 standard extension columns; the rest name a method of the base element).
+  - View extension: [ExtensionOf(viewStr(CustAgingLegalEntityView))] internal final class
+    CustAgingLegalEntityViewMy_Extension { internal static str myColumn() { ... } }, field
+    {name, fieldType 'ComputedReal', viewMethod 'CustAgingLegalEntityViewMy_Extension::myColumn'} (saved in
+    the field's Method property).
+  - Entity extension: [ExtensionOf(tableStr(MyEntity))] final class MyEntityMy_Extension
+    { private static str myColumn() { ... } } (standard also uses dataEntityViewStr(MyEntity)); entityFields
+    {name, fieldType, computedFieldMethod 'MyEntityMy_Extension::myColumn'}. Create the class first.
+  - Virtual field in an entity extension: set it in the extension class's postLoad:
+    public void postLoad() { next postLoad(); this.MyField = ...; }
+
+  STAGING: standard staging tables hold computed and virtual fields too (1,788 of 1,795 computed, 999 of
+  1,027 virtual), so DMF exports them; the generated staging table (and an extension's staging table
+  extension) gets them, except Int64 and container fields.
+
+  PITFALLS:
+  - The method returns SQL text, not a value: never select records in it; build the expression with
+    SysComputedColumn (returnField, comparisonField, if, switch, add/subtract/multiply, cast, ...).
+    Field references need the view name (tableStr) and the data source name, not the table name.
+  - A subquery in the SQL string (162 entity and 176 view methods do it) must join on Partition and, for
+    company tables, DataAreaId of the outer row, or it mixes companies and partitions.
+  - Changing the method changes the view's SQL: synchronize the database (deploy with DB sync).
+  - Computed columns can't be written; virtual fields are empty unless postLoad sets them.
+
 == APPROVAL WORKFLOWS ==
 
 Build order (each step references the previous ones): status enum + table field; document query (root =
