@@ -6,17 +6,23 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
-using System.Xml.Linq;
+using XppVsCode.Server.Host;
 
 namespace XppVsCode.Server.Tools
 {
+    /// <summary>The security index (roles, duties, privileges, menu item licenses) through the metadata API.</summary>
+    internal interface ISecurityIndex
+    {
+        SecurityAnalysis.Index Get(bool force = false);
+    }
+
     /// <summary>
     /// Security and license analysis on the metadata of every package (no environment needed): roles (with sub-roles and
     /// role extensions), duties (with duty extensions), privileges (entry points, data entity and table permissions) and
     /// the license properties of menu items. A user's license is decided by the menu items their roles reach: a Read grant
     /// needs the item's ViewUserLicense, any other grant its MaintainUserLicense.
     /// </summary>
-    internal sealed class SecurityAnalysis
+    internal sealed class SecurityAnalysis : ISecurityIndex
     {
         // ── Index ──
 
@@ -74,8 +80,16 @@ namespace XppVsCode.Server.Tools
             public Dictionary<string, HashSet<string>> ParentRoles = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         }
 
-        private static readonly object IndexLock = new object();
-        private static Index _index;
+        private readonly IMetadataReaders _readers;
+        private readonly IModelCatalog _catalog;
+        private readonly object _indexLock = new object();
+        private Index _index;
+
+        public SecurityAnalysis(IMetadataReaders readers, IModelCatalog catalog)
+        {
+            _readers = readers ?? throw new ArgumentNullException(nameof(readers));
+            _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
+        }
 
         private static readonly string[] Types =
         {
@@ -83,112 +97,194 @@ namespace XppVsCode.Server.Tools
             "AxMenuItemDisplay", "AxMenuItemOutput", "AxMenuItemAction", "AxDataEntityView",
         };
 
-        internal static Index Get(bool force = false)
+        /// <summary>
+        /// The security index through the metadata API. What it needs of Microsoft's models is read once and kept on disk
+        /// (keyed by the models' versions and element names); your models are read on every call, so changes made outside
+        /// this process count at once.
+        /// </summary>
+        public Index Get(bool force = false)
         {
-            lock (IndexLock)
+            lock (_indexLock)
             {
-                var folders = CodeSearch.Folders(Types, null).ToList();
-                string key = folders.Count + "-" + folders.Select(f => Directory.GetLastWriteTimeUtc(f.Key).Ticks).Aggregate(17L, (h, t) => unchecked(h * 31 + t));
-                if (!force && _index != null && _index.Key == key) return _index;
-                _index = Build(folders, key);
+                var customModels = _catalog.CustomModels.Select(m => m.Name).ToList();
+                var custom = new HashSet<string>(customModels, StringComparer.OrdinalIgnoreCase);
+                if (force || _reference == null || _referenceGeneration != _readers.Generation)
+                {
+                    _reference = ReferenceDocs(custom, force);
+                    _referenceGeneration = _readers.Generation;
+                }
+                var docs = Types.ToDictionary(t => t, t => _reference[t].Concat(ReadDocs(t, customModels
+                    .SelectMany(m => _readers.NamesInModel(t, m).Select(n => new KeyValuePair<string, string>(n, m))).ToList())).ToList(), StringComparer.Ordinal);
+                _index = Build(docs, custom, _readers.Generation.ToString());
                 return _index;
             }
         }
 
-        private static string L(XElement e) => e.Name.LocalName;
-        private static string Child(XElement e, string name) => e?.Elements().FirstOrDefault(c => L(c) == name)?.Value;
-        private static IEnumerable<XElement> Items(XElement e, string collection) =>
-            e?.Elements().FirstOrDefault(c => L(c) == collection)?.Elements() ?? Enumerable.Empty<XElement>();
+        // What the index needs of Microsoft's models' elements, per type.
+        private Dictionary<string, List<Dictionary<string, object>>> _reference;
+        private int _referenceGeneration = -1;
 
-        private static Grant ParseGrant(XElement owner)
+        private Dictionary<string, List<Dictionary<string, object>>> ReferenceDocs(HashSet<string> custom, bool force)
         {
-            var g = owner?.Elements().FirstOrDefault(c => L(c) == "Grant");
-            bool Allow(string n) => string.Equals(Child(g, n), "Allow", StringComparison.OrdinalIgnoreCase);
-            return new Grant { Read = Allow("Read"), Update = Allow("Update"), Create = Allow("Create"), Delete = Allow("Delete"), Correct = Allow("Correct"), Invoke = Allow("Invoke") };
-        }
-
-        private static Index Build(List<KeyValuePair<string, string>> folders, string key)
-        {
-            var index = new Index { Key = key };
-            try
-            {
-                // Packages only (a Descriptor folder): XppSource and other build folders hold copies named after standard models.
-                foreach (string package in DynamicsConfigurationReader.ReadActiveConfiguration().CustomPackageFolders())
-                    foreach (string model in Directory.GetDirectories(package).Where(m => !string.Equals(Path.GetFileName(m), "Descriptor", StringComparison.OrdinalIgnoreCase)))
-                        index.CustomModels.Add(Path.GetFileName(model));
-            }
-            catch (Exception ex) { McpLogger.Log("Listing custom models failed: " + ex.Message); }
-
-            var docs = new ConcurrentBag<Tuple<string, string, XElement>>();   // type, model, root
-            var files = folders.SelectMany(f => SafeFiles(f.Key).Select(file => Tuple.Create(Path.GetFileName(f.Key), f.Value, file))).ToList();
-            Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = 4 }, f =>
+            var names = Types.ToDictionary(t => t, t => _readers.NamesWithModel(t).Where(n => n.Value == null || !custom.Contains(n.Value)).ToList(), StringComparer.Ordinal);
+            string key = "2|" + string.Join("|", _catalog.Models.Where(m => !m.IsCustom).OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
+                    .Select(m => m.Name + "=" + m.Info.VersionMajor + "." + m.Info.VersionMinor + "." + m.Info.VersionBuild + "." + m.Info.VersionRevision))
+                + "|" + string.Join("|", names.Select(kv => kv.Key + ":" + kv.Value.Count + ":" + string.Join(",", kv.Value.Select(n => n.Key + "@" + n.Value).OrderBy(n => n, StringComparer.OrdinalIgnoreCase)).GetHashCode()));
+            string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XppVsCode", "cache",
+                "security-" + string.Join("_", _catalog.Models.Where(m => !m.IsCustom).Select(m => m.PackageFolder).Distinct()).GetHashCode().ToString("x") + ".json");
+            var serializer = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+            if (!force && File.Exists(file))
             {
                 try
                 {
-                    if (f.Item1 == "AxDataEntityView") { docs.Add(Tuple.Create(f.Item1, f.Item2, new XElement("E", Path.GetFileNameWithoutExtension(f.Item3)))); return; }
-                    docs.Add(Tuple.Create(f.Item1, f.Item2, XDocument.Load(f.Item3).Root));
+                    var cached = serializer.Deserialize<Dictionary<string, object>>(File.ReadAllText(file));
+                    if ((cached["key"] as string) == key)
+                        return ((Dictionary<string, object>)cached["docs"]).ToDictionary(kv => kv.Key,
+                            kv => ((System.Collections.ArrayList)kv.Value).Cast<Dictionary<string, object>>().ToList(), StringComparer.Ordinal);
                 }
-                catch (Exception ex) { McpLogger.Log("Reading " + f.Item3 + " failed: " + ex.Message); }
-            });
-
-            foreach (var d in docs.Where(x => x.Item1 == "AxSecurityPrivilege"))
+                catch (Exception ex) { McpLogger.Log("Reading the security index cache failed: " + ex.Message); }
+            }
+            var docs = Types.ToDictionary(t => t, t => ReadDocs(t, names[t]), StringComparer.Ordinal);
+            try
             {
-                var r = d.Item3;
-                var p = new Privilege { Name = Child(r, "Name"), Label = Child(r, "Label"), Model = d.Item2 };
+                Directory.CreateDirectory(Path.GetDirectoryName(file));
+                File.WriteAllText(file, serializer.Serialize(new Dictionary<string, object> { ["key"] = key, ["docs"] = docs }));
+            }
+            catch (Exception ex) { McpLogger.Log("Writing the security index cache failed: " + ex.Message); }
+            return docs;
+        }
+
+        /// <summary>The elements (name, model) read in parallel through the metadata API, reduced to what the index needs.</summary>
+        private List<Dictionary<string, object>> ReadDocs(string type, List<KeyValuePair<string, string>> names)
+        {
+            // Data entities: only their names and models are needed.
+            if (type == "AxDataEntityView")
+                return names.Select(n => new Dictionary<string, object> { ["Model"] = n.Value, ["Name"] = n.Key }).ToList();
+            var models = names.GroupBy(n => n.Key, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Value, StringComparer.OrdinalIgnoreCase);
+            var read = new ConcurrentBag<Dictionary<string, object>>();
+            _readers.ReadEach(type, models.Keys, (name, element) => read.Add(ToDoc(element, models[name])));
+            // In a stable order (read in parallel).
+            return read.OrderBy(d => V(d, "Name"), StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        private static readonly string[] DocValues = { "Name", "Label", "Object", "ObjectType", "ConfigurationKey", "ViewUserLicense", "MaintainUserLicense" };
+
+        // The element's values (unset ones left out, as the element file leaves them out), its permissions with their grants
+        // and the names of its duties, privileges and sub-roles.
+        private static Dictionary<string, object> ToDoc(object element, string model)
+        {
+            var doc = new Dictionary<string, object> { ["Model"] = model };
+            foreach (string p in DocValues)
+            {
+                string v = MetadataValues.Value(element, p);
+                if (v != null) doc[p] = v;
+            }
+            Dictionary<string, object> Permission(object item, params string[] values)
+            {
+                var d = new Dictionary<string, object> { ["Grant"] = GrantText(MetadataValues.Child(item, "Grant")) };
+                foreach (string p in values)
+                {
+                    string v = MetadataValues.Value(item, p);
+                    if (v != null) d[p] = v;
+                }
+                return d;
+            }
+            void List(string collection, Func<object, object> select)
+            {
+                var items = MetadataValues.Items(element, collection).Select(select).ToList();
+                if (items.Count > 0) doc[collection] = items;
+            }
+            List("EntryPoints", i => Permission(i, "Name", "ObjectType", "ObjectName"));
+            List("DataEntityPermissions", i => Permission(i, "Name"));
+            List("DirectAccessPermissions", i => Permission(i, "Name", "ObjectName"));
+            List("Duties", i => MetadataValues.Value(i, "Name"));
+            List("Privileges", i => MetadataValues.Value(i, "Name"));
+            List("SubRoles", i => MetadataValues.Value(i, "Name"));
+            return doc;
+        }
+
+        private static readonly string[] GrantKinds = { "Read", "Update", "Create", "Delete", "Correct", "Invoke" };
+
+        private static string GrantText(object grant) =>
+            string.Join(",", GrantKinds.Where(g => string.Equals(MetadataValues.Value(grant, g), "Allow", StringComparison.OrdinalIgnoreCase)));
+
+        private static string V(Dictionary<string, object> doc, string key) => doc != null && doc.TryGetValue(key, out object v) ? v as string : null;
+
+        private static IEnumerable<Dictionary<string, object>> Docs(Dictionary<string, object> doc, string collection) =>
+            doc.TryGetValue(collection, out object v) && v is System.Collections.IEnumerable e ? e.OfType<Dictionary<string, object>>() : Enumerable.Empty<Dictionary<string, object>>();
+
+        private static IEnumerable<string> Names(Dictionary<string, object> doc, string collection) =>
+            doc.TryGetValue(collection, out object v) && v is System.Collections.IEnumerable e && !(v is string) ? e.Cast<object>().Select(o => o as string) : Enumerable.Empty<string>();
+
+        private static Grant ParseGrant(Dictionary<string, object> owner)
+        {
+            var allowed = new HashSet<string>((V(owner, "Grant") ?? "").Split(','), StringComparer.OrdinalIgnoreCase);
+            return new Grant { Read = allowed.Contains("Read"), Update = allowed.Contains("Update"), Create = allowed.Contains("Create"), Delete = allowed.Contains("Delete"), Correct = allowed.Contains("Correct"), Invoke = allowed.Contains("Invoke") };
+        }
+
+        private static Index Build(Dictionary<string, List<Dictionary<string, object>>> docs, HashSet<string> customModels, string key)
+        {
+            var index = new Index { Key = key };
+            index.CustomModels.UnionWith(customModels);
+
+            foreach (var r in docs["AxSecurityPrivilege"])
+            {
+                var p = new Privilege { Name = V(r, "Name"), Label = V(r, "Label"), Model = V(r, "Model") };
                 if (p.Name == null) continue;
-                foreach (var ep in Items(r, "EntryPoints"))
-                    p.EntryPoints.Add(new EntryPoint { Name = Child(ep, "Name"), ObjectType = Child(ep, "ObjectType"), ObjectName = Child(ep, "ObjectName"), Grant = ParseGrant(ep) });
-                foreach (var de in Items(r, "DataEntityPermissions"))
-                    p.Entities.Add(new Permission { Name = Child(de, "Name"), Grant = ParseGrant(de) });
-                foreach (var t in Items(r, "DirectAccessPermissions"))
-                    p.Tables.Add(new Permission { Name = Child(t, "ObjectName") ?? Child(t, "Name"), Grant = ParseGrant(t) });
+                foreach (var ep in Docs(r, "EntryPoints"))
+                    p.EntryPoints.Add(new EntryPoint { Name = V(ep, "Name"), ObjectType = V(ep, "ObjectType"), ObjectName = V(ep, "ObjectName"), Grant = ParseGrant(ep) });
+                foreach (var de in Docs(r, "DataEntityPermissions"))
+                    p.Entities.Add(new Permission { Name = V(de, "Name"), Grant = ParseGrant(de) });
+                foreach (var t in Docs(r, "DirectAccessPermissions"))
+                    p.Tables.Add(new Permission { Name = V(t, "ObjectName") ?? V(t, "Name"), Grant = ParseGrant(t) });
                 index.Privileges[p.Name] = p;
             }
-            foreach (var d in docs.Where(x => x.Item1 == "AxSecurityDuty"))
+            foreach (var r in docs["AxSecurityDuty"])
             {
-                var duty = new Duty { Name = Child(d.Item3, "Name"), Label = Child(d.Item3, "Label"), Model = d.Item2 };
+                var duty = new Duty { Name = V(r, "Name"), Label = V(r, "Label"), Model = V(r, "Model") };
                 if (duty.Name == null) continue;
-                foreach (var p in Items(d.Item3, "Privileges")) duty.Privileges.Add(Child(p, "Name"));
+                foreach (string p in Names(r, "Privileges")) duty.Privileges.Add(p);
                 index.Duties[duty.Name] = duty;
             }
-            foreach (var d in docs.Where(x => x.Item1 == "AxSecurityRole"))
+            foreach (var r in docs["AxSecurityRole"])
             {
-                var role = new Role { Name = Child(d.Item3, "Name"), Label = Child(d.Item3, "Label"), Model = d.Item2 };
+                var role = new Role { Name = V(r, "Name"), Label = V(r, "Label"), Model = V(r, "Model") };
                 if (role.Name == null) continue;
-                foreach (var x in Items(d.Item3, "Duties")) role.Duties.Add(Child(x, "Name"));
-                foreach (var x in Items(d.Item3, "Privileges")) role.Privileges.Add(Child(x, "Name"));
-                foreach (var x in Items(d.Item3, "SubRoles")) role.SubRoles.Add(Child(x, "Name"));
+                foreach (string x in Names(r, "Duties")) role.Duties.Add(x);
+                foreach (string x in Names(r, "Privileges")) role.Privileges.Add(x);
+                foreach (string x in Names(r, "SubRoles")) role.SubRoles.Add(x);
                 index.Roles[role.Name] = role;
             }
-            foreach (var d in docs.Where(x => x.Item1 == "AxSecurityDutyExtension"))
+            foreach (var r in docs["AxSecurityDutyExtension"])
             {
-                string name = Child(d.Item3, "Name") ?? "";
+                string name = V(r, "Name") ?? "";
                 if (!index.Duties.TryGetValue(name.Split('.')[0], out var duty)) continue;
-                foreach (var p in Items(d.Item3, "Privileges")) duty.Privileges.Add(Child(p, "Name"));
+                foreach (string p in Names(r, "Privileges")) duty.Privileges.Add(p);
             }
-            foreach (var d in docs.Where(x => x.Item1 == "AxSecurityRoleExtension"))
+            foreach (var r in docs["AxSecurityRoleExtension"])
             {
-                string name = Child(d.Item3, "Name") ?? "";
+                string name = V(r, "Name") ?? "";
                 if (!index.Roles.TryGetValue(name.Split('.')[0], out var role)) continue;
-                role.ExtensionModels.Add(d.Item2);
-                role.ExtensionModelOf[name] = d.Item2;
-                foreach (var x in Items(d.Item3, "Duties")) { string n = Child(x, "Name"); if (role.Duties.Add(n)) role.AddedBy[n] = name; }
-                foreach (var x in Items(d.Item3, "Privileges")) { string n = Child(x, "Name"); if (role.Privileges.Add(n)) role.AddedBy[n] = name; }
-                foreach (var x in Items(d.Item3, "SubRoles")) { string n = Child(x, "Name"); if (role.SubRoles.Add(n)) role.AddedBy[n] = name; }
+                string model = V(r, "Model");
+                role.ExtensionModels.Add(model);
+                role.ExtensionModelOf[name] = model;
+                foreach (string n in Names(r, "Duties")) if (role.Duties.Add(n)) role.AddedBy[n] = name;
+                foreach (string n in Names(r, "Privileges")) if (role.Privileges.Add(n)) role.AddedBy[n] = name;
+                foreach (string n in Names(r, "SubRoles")) if (role.SubRoles.Add(n)) role.AddedBy[n] = name;
             }
-            foreach (var d in docs.Where(x => x.Item1.StartsWith("AxMenuItem", StringComparison.Ordinal)))
-            {
-                var r = d.Item3;
-                string type = d.Item1.Substring("AxMenuItem".Length);
-                var item = new MenuItem
+            foreach (string menuItemType in new[] { "AxMenuItemDisplay", "AxMenuItemOutput", "AxMenuItemAction" })
+                foreach (var r in docs[menuItemType])
                 {
-                    Name = Child(r, "Name"), Type = type, Object = Child(r, "Object"), ObjectType = Child(r, "ObjectType") ?? (type == "Display" ? "Form" : "Class"),
-                    Label = Child(r, "Label"), Model = d.Item2, ConfigurationKey = Child(r, "ConfigurationKey"),
-                    ViewLicense = Child(r, "ViewUserLicense") ?? "None", MaintainLicense = Child(r, "MaintainUserLicense") ?? "None",
-                };
-                if (item.Name != null) index.MenuItems[type + "/" + item.Name] = item;
-            }
-            foreach (var d in docs.Where(x => x.Item1 == "AxDataEntityView")) index.EntityModels[d.Item3.Value] = d.Item2;
+                    string type = menuItemType.Substring("AxMenuItem".Length);
+                    var item = new MenuItem
+                    {
+                        Name = V(r, "Name"), Type = type, Object = V(r, "Object"), ObjectType = V(r, "ObjectType") ?? (type == "Display" ? "Form" : "Class"),
+                        Label = V(r, "Label"), Model = V(r, "Model"), ConfigurationKey = V(r, "ConfigurationKey"),
+                        ViewLicense = V(r, "ViewUserLicense") ?? "None", MaintainLicense = V(r, "MaintainUserLicense") ?? "None",
+                    };
+                    if (item.Name != null) index.MenuItems[type + "/" + item.Name] = item;
+                }
+            foreach (var r in docs["AxDataEntityView"]) index.EntityModels[V(r, "Name")] = V(r, "Model");
 
             foreach (var role in index.Roles.Values)
             {
@@ -206,11 +302,6 @@ namespace XppVsCode.Server.Tools
             if (string.IsNullOrEmpty(key)) return;
             if (!map.TryGetValue(key, out var set)) map[key] = set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             set.Add(value);
-        }
-
-        private static IEnumerable<string> SafeFiles(string dir)
-        {
-            try { return Directory.EnumerateFiles(dir, "*.xml"); } catch { return new string[0]; }
         }
 
         // ── Licenses ──
@@ -459,36 +550,76 @@ namespace XppVsCode.Server.Tools
             };
         }
 
-        // Table -> forms with a data source on it (cached scan of the forms' DataSources).
-        private static Dictionary<string, List<string>> _formTables;
-        private static string _formTablesKey;
-        private static readonly System.Text.RegularExpressions.Regex DataSourceTable =
-            new System.Text.RegularExpressions.Regex(@"<Table>([A-Za-z_][\w]*)</Table>", System.Text.RegularExpressions.RegexOptions.Compiled);
+        // Table -> forms with a data source on it: the forms' data sources through the metadata API. Microsoft's forms are
+        // read once and kept on disk (keyed by the models' versions and form names); your forms are read on every call.
+        private Dictionary<string, List<string>> _formTables;
+        private int _formTablesGeneration = -1;
 
-        private static List<string> FormsUsingTable(string table)
+        private List<string> FormsUsingTable(string table)
         {
-            lock (IndexLock)
+            lock (_indexLock)
             {
-                var folders = CodeSearch.Folders(new[] { "AxForm" }, null).ToList();
-                string key = folders.Count + "-" + folders.Select(f => Directory.GetLastWriteTimeUtc(f.Key).Ticks).Aggregate(17L, (h, t) => unchecked(h * 31 + t));
-                if (_formTables == null || _formTablesKey != key)
+                var custom = new HashSet<string>(_catalog.CustomModels.Select(m => m.Name), StringComparer.OrdinalIgnoreCase);
+                if (_formTables == null || _formTablesGeneration != _readers.Generation)
                 {
-                    var map = new ConcurrentDictionary<string, ConcurrentBag<string>>(StringComparer.OrdinalIgnoreCase);
-                    Parallel.ForEach(folders.SelectMany(f => SafeFiles(f.Key)), new ParallelOptions { MaxDegreeOfParallelism = 4 }, file =>
+                    var forms = _readers.NamesWithModel("AxForm").Where(f => f.Value == null || !custom.Contains(f.Value)).Select(f => f.Key).ToList();
+                    string key = "2|" + string.Join("|", _catalog.Models.Where(m => !m.IsCustom).OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
+                            .Select(m => m.Name + "=" + m.Info.VersionMajor + "." + m.Info.VersionMinor + "." + m.Info.VersionBuild + "." + m.Info.VersionRevision))
+                        + "|" + forms.Count + "|" + string.Join(",", forms.OrderBy(n => n, StringComparer.OrdinalIgnoreCase)).GetHashCode();
+                    string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XppVsCode", "cache",
+                        "form-tables-" + string.Join("_", _catalog.Models.Where(m => !m.IsCustom).Select(m => m.PackageFolder).Distinct()).GetHashCode().ToString("x") + ".json");
+                    var serializer = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+                    _formTables = null;
+                    try
                     {
-                        string text;
-                        try { text = File.ReadAllText(file); } catch { return; }
-                        int ds = text.IndexOf("<DataSources>", StringComparison.Ordinal);
-                        if (ds < 0) return;
-                        int end = text.IndexOf("</DataSources>", ds, StringComparison.Ordinal);
-                        string form = Path.GetFileNameWithoutExtension(file);
-                        foreach (System.Text.RegularExpressions.Match m in DataSourceTable.Matches(end > ds ? text.Substring(ds, end - ds) : text.Substring(ds)))
-                            map.GetOrAdd(m.Groups[1].Value, _ => new ConcurrentBag<string>()).Add(form);
-                    });
-                    _formTables = map.ToDictionary(kv => kv.Key, kv => kv.Value.Distinct(StringComparer.OrdinalIgnoreCase).ToList(), StringComparer.OrdinalIgnoreCase);
-                    _formTablesKey = key;
+                        if (File.Exists(file))
+                        {
+                            var cached = serializer.Deserialize<Dictionary<string, object>>(File.ReadAllText(file));
+                            if ((cached["key"] as string) == key)
+                                _formTables = ((Dictionary<string, object>)cached["tables"]).ToDictionary(kv => kv.Key,
+                                    kv => ((System.Collections.ArrayList)kv.Value).Cast<string>().ToList(), StringComparer.OrdinalIgnoreCase);
+                        }
+                    }
+                    catch (Exception ex) { McpLogger.Log("Reading the form table cache failed: " + ex.Message); }
+                    if (_formTables == null)
+                    {
+                        _formTables = ReadFormTables(forms);
+                        try
+                        {
+                            Directory.CreateDirectory(Path.GetDirectoryName(file));
+                            File.WriteAllText(file, serializer.Serialize(new Dictionary<string, object> { ["key"] = key, ["tables"] = _formTables }));
+                        }
+                        catch (Exception ex) { McpLogger.Log("Writing the form table cache failed: " + ex.Message); }
+                    }
+                    _formTablesGeneration = _readers.Generation;
                 }
-                return _formTables.TryGetValue(table, out var forms) ? forms : new List<string>();
+                var result = _formTables.TryGetValue(table, out var standard) ? standard.ToList() : new List<string>();
+                var mine = ReadFormTables(custom.SelectMany(m => _readers.NamesInModel("AxForm", m)).ToList());
+                if (mine.TryGetValue(table, out var own)) result.AddRange(own.Where(f => !result.Contains(f, StringComparer.OrdinalIgnoreCase)));
+                return result;
+            }
+        }
+
+        private Dictionary<string, List<string>> ReadFormTables(List<string> forms)
+        {
+            var map = new ConcurrentDictionary<string, ConcurrentBag<string>>(StringComparer.OrdinalIgnoreCase);
+            _readers.ReadEach("AxForm", forms, (form, element) =>
+            {
+                foreach (string t in DataSourceTables(MetadataValues.Items(element, "DataSources")))
+                    map.GetOrAdd(t, _ => new ConcurrentBag<string>()).Add(form);
+            });
+            return map.ToDictionary(kv => kv.Key, kv => kv.Value.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList(), StringComparer.OrdinalIgnoreCase);
+        }
+
+        // The tables of data sources, with their referenced and derived data sources.
+        private static IEnumerable<string> DataSourceTables(IEnumerable<object> dataSources)
+        {
+            foreach (var ds in dataSources)
+            {
+                string t = MetadataValues.Value(ds, "Table");
+                if (!string.IsNullOrEmpty(t)) yield return t;
+                foreach (string nested in DataSourceTables(MetadataValues.Items(ds, "ReferencedDataSources").Concat(MetadataValues.Items(ds, "DerivedDataSources"))))
+                    yield return nested;
             }
         }
 
@@ -786,12 +917,12 @@ namespace XppVsCode.Server.Tools
 
         // ── Label texts (en-US) ──
 
-        private static readonly ConcurrentDictionary<string, Dictionary<string, string>> LabelFiles =
+        private readonly ConcurrentDictionary<string, Dictionary<string, string>> LabelFiles =
             new ConcurrentDictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
-        private static Dictionary<string, string> _labelFilePaths;
+        private Dictionary<string, string> _labelFilePaths;
 
         /// <summary>Text of "@File:Id" or legacy "@SYS1234" in en-US; plain text as is; null when not found.</summary>
-        internal static string LabelText(string label)
+        internal string LabelText(string label)
         {
             if (string.IsNullOrWhiteSpace(label)) return null;
             if (!label.StartsWith("@", StringComparison.Ordinal)) return label;
@@ -809,7 +940,7 @@ namespace XppVsCode.Server.Tools
             return texts.TryGetValue(id, out string text) ? text : null;
         }
 
-        private static Dictionary<string, string> ReadLabelFile(string file)
+        private Dictionary<string, string> ReadLabelFile(string file)
         {
             var texts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             try
@@ -817,9 +948,9 @@ namespace XppVsCode.Server.Tools
                 if (_labelFilePaths == null)
                 {
                     var paths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                    foreach (var folder in CodeSearch.Folders(new[] { "AxLabelFile" }, null))
+                    foreach (string folder in _catalog.LabelFolders())
                     {
-                        string dir = Path.Combine(folder.Key, "LabelResources", "en-US");
+                        string dir = Path.Combine(folder, "LabelResources", "en-US");
                         if (!Directory.Exists(dir)) continue;
                         foreach (string f in Directory.EnumerateFiles(dir, "*.label.txt"))
                         {

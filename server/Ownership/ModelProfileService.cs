@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 using Microsoft.Dynamics.AX.Metadata.MetaModel;
 using XppVsCode.Server.Analysis;
 using XppVsCode.Server.MetaModel;
+using XppVsCode.Server.Host;
 
 namespace XppVsCode.Server.Ownership
 {
@@ -34,14 +35,16 @@ namespace XppVsCode.Server.Ownership
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private readonly IMetadataCore _core;
-        private readonly Func<string> _customFolderProvider;
+        private readonly IMetadataReaders _readers;
         private readonly ConcurrentDictionary<string, ModelProfile> _cache =
             new ConcurrentDictionary<string, ModelProfile>(StringComparer.OrdinalIgnoreCase);
 
-        public ModelProfileService(IMetadataCore core, Func<string> customFolderProvider = null)
+        /// <param name="readers">Lists your models' elements through the metadata API; without it (tests) the element
+        /// names come from the metadata service's name lists.</param>
+        public ModelProfileService(IMetadataCore core, IMetadataReaders readers = null)
         {
             _core = core ?? throw new ArgumentNullException(nameof(core));
-            _customFolderProvider = customFolderProvider ?? (() => MetaModelBridge.CustomFolder);
+            _readers = readers;
         }
 
         public void Invalidate() => _cache.Clear();
@@ -221,8 +224,7 @@ namespace XppVsCode.Server.Ownership
         private ModelRoleSummary BuildRoleSummary(ModelInfo model)
         {
             var summary = new ModelRoleSummary();
-            string modelFolder = ResolveModelFolder(model);
-            var elementsByType = CollectModelElementNames(model, modelFolder);
+            var elementsByType = CollectModelElementNames(model);
 
             var prefixCounts = new Dictionary<string, int>(StringComparer.Ordinal);
             var areas = new List<string>();
@@ -442,46 +444,24 @@ namespace XppVsCode.Server.Ownership
             }
         }
 
-        private string ResolveModelFolder(ModelInfo model)
-        {
-            string customRoot = null;
-            try { customRoot = _customFolderProvider?.Invoke(); } catch { }
-            if (string.IsNullOrWhiteSpace(customRoot) || !Directory.Exists(customRoot))
-                return null;
-
-            string direct = Path.Combine(customRoot, model.Module ?? model.Name, model.Name);
-            if (Directory.Exists(direct))
-                return direct;
-
-            foreach (string pkgDir in Directory.EnumerateDirectories(customRoot))
-            {
-                string candidate = Path.Combine(pkgDir, model.Name);
-                if (Directory.Exists(candidate))
-                    return candidate;
-            }
-            return null;
-        }
-
-        private Dictionary<string, List<string>> CollectModelElementNames(ModelInfo model, string modelFolder)
+        private Dictionary<string, List<string>> CollectModelElementNames(ModelInfo model)
         {
             var result = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
 
-            if (!string.IsNullOrEmpty(modelFolder) && Directory.Exists(modelFolder))
+            // Your models: every element type through the metadata API.
+            if (_readers != null && _core.IsCustomModel(model.Name))
             {
-                foreach (string dir in Directory.EnumerateDirectories(modelFolder, "Ax*"))
+                foreach (string type in _readers.ObjectTypes)
                 {
-                    string typeName = Path.GetFileName(dir);
-                    var files = Directory.EnumerateFiles(dir, "*.xml")
-                        .Select(Path.GetFileNameWithoutExtension)
-                        .Where(n => !string.IsNullOrEmpty(n))
-                        .ToList();
-                    if (files.Count > 0)
-                        result[typeName] = files;
+                    var names = _readers.NamesInModel(type, model.Name).Where(n => !string.IsNullOrEmpty(n))
+                        .OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+                    if (names.Count > 0)
+                        result[type] = names;
                 }
                 return result;
             }
 
-            // In-memory / unit-test fallback when custom folder is not backed by disk.
+            // Other models (and tests without readers): the metadata service's name lists.
             TryCollectFromServiceList(result, "AxClass", () => _core.MetaService?.GetClassNames(), model.Name);
             TryCollectFromServiceList(result, "AxTable", () => _core.MetaService?.GetTableNames(), model.Name);
             TryCollectFromServiceList(result, "AxForm", () => _core.MetaService?.GetFormNames(), model.Name);

@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
+using XppVsCode.Server.Host;
 
 namespace XppVsCode.Server.Tools
 {
@@ -19,9 +20,9 @@ namespace XppVsCode.Server.Tools
     ///    element (class, table, form, form data source/control, entity, view, map); a wrapper is a method of the
     ///    extension class that calls (kind MethodCall) the method of the same name - its "next" call. Pre/post handlers and
     ///    delegate subscribers come the same way from their attribute row and the method call on the same line.
-    /// 2. The classes of your own models, read from disk on every refresh, so extensions written since the last build count.
+    /// 2. The classes of your own models, read through the metadata API on every refresh, so extensions written since the last build count.
     /// 3. Form and data event handlers ([FormControlEventHandler], [DataEventHandler], ...), which the cross-reference
-    ///    database does not record: one scan of the reference packages (about a minute the first time), cached on disk.
+    ///    database does not record: one scan of the reference packages' class sources through the metadata API (the source store keeps them on disk).
     /// </summary>
     internal sealed class ExtensionIndex
     {
@@ -72,7 +73,15 @@ namespace XppVsCode.Server.Tools
         private Dictionary<string, List<Handler>> _handlersByTarget;
         private Dictionary<string, List<Handler>> _handlersByClass;
 
-        public ExtensionIndex(XRefQuery xref) { _xref = xref; }
+        private readonly ISourceStore _sources;
+        private readonly IModelCatalog _catalog;
+
+        public ExtensionIndex(XRefQuery xref, ISourceStore sources, IModelCatalog catalog)
+        {
+            _xref = xref;
+            _sources = sources ?? throw new ArgumentNullException(nameof(sources));
+            _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
+        }
 
         private static string CacheFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XppVsCode", "cache");
 
@@ -113,7 +122,7 @@ namespace XppVsCode.Server.Tools
                 if (scanEventHandlers && (_eventPart == null || force))
                 {
                     Status = "scanning form/data event handlers";
-                    _eventPart = LoadEventHandlerPart(force);
+                    _eventPart = LoadEventHandlerPart();
                     Merge();
                 }
                 Status = "ready (" + _byClass.Count + " extension classes, " + _byWrapped.Values.Sum(l => l.Count) + " wrapped methods, "
@@ -323,9 +332,6 @@ WHERE at.Path IN ('/Classes/PostHandlerFor', '/Classes/PreHandlerFor', '/Classes
         private static string Safe(string s) => Regex.Replace(s ?? "default", @"[^\w.-]", "_");
 
         // ── Parts 2 and 3: source scans ──
-
-        private static readonly Regex MethodXml = new Regex(@"<Method>\s*<Name>(\w+)</Name>\s*<Source><!\[CDATA\[([\s\S]*?)\]\]></Source>", RegexOptions.Compiled);
-        private static readonly Regex DeclarationXml = new Regex(@"<Declaration><!\[CDATA\[([\s\S]*?)\]\]></Declaration>", RegexOptions.Compiled);
         private static readonly Regex ExtensionOfAttr = new Regex(@"\[\s*ExtensionOf\s*\(([^\]]*)\)\s*\]", RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex HandlerAttr = new Regex(
             @"\[\s*(PostHandlerFor|PreHandlerFor|SubscribesTo|FormControlEventHandler|FormDataSourceEventHandler|FormDataFieldEventHandler|FormEventHandler|DataEventHandler)\s*\(([^\]]*)\)\s*[,\]]",
@@ -337,70 +343,46 @@ WHERE at.Path IN ('/Classes/PostHandlerFor', '/Classes/PreHandlerFor', '/Classes
 
         private Snapshot ScanCustomModels()
         {
-            var config = DynamicsConfigurationReader.ReadActiveConfiguration();
             var snap = new Snapshot();
             _scannedCustomClasses.Clear();
-            foreach (string file in PackageClassFolders(config.CustomPackageFolders()).SelectMany(d => Directory.EnumerateFiles(d, "*.xml")))
-            {
-                _scannedCustomClasses.Add(Path.GetFileNameWithoutExtension(file));
-                ScanClassFile(file, File.ReadAllText(file), snap, includeXRefKinds: true);
-            }
+            foreach (var model in _catalog.CustomModels)
+                foreach (var unit in _sources.Units(new[] { "AxClass" }, model.Name).Where(u => u.Model.IsCustom))
+                    foreach (var record in _sources.Records(unit).OrderBy(r => r.ObjectName, StringComparer.OrdinalIgnoreCase))
+                    {
+                        _scannedCustomClasses.Add(record.ObjectName);
+                        ScanClass(record, snap, includeXRefKinds: true);
+                    }
             return snap;
         }
 
-        private Snapshot LoadEventHandlerPart(bool force)
+        // Form and data event handlers of Microsoft's classes, from their sources through the metadata API (kept on disk by the source store).
+        private Snapshot LoadEventHandlerPart()
         {
-            var config = DynamicsConfigurationReader.ReadActiveConfiguration();
-            var roots = config.ReferenceMetadataFolders.Where(Directory.Exists).ToList();
-            // The user's packages are scanned by ScanCustomModels; on a shared store they sit among the reference packages.
-            var dirs = PackageClassFolders(roots.SelectMany(Directory.GetDirectories).Where(p => !config.IsCustomPath(p))).ToList();
-            string key = dirs.Count + "-" + string.Join(";", dirs.Select(d => Directory.GetLastWriteTimeUtc(d).Ticks)).GetHashCode();
-            string file = Path.Combine(CacheFolder, "event-handlers-" + Safe(string.Join("_", roots).GetHashCode().ToString()) + ".json");
-            var serializer = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
-            if (!force && File.Exists(file))
-            {
-                try
-                {
-                    var cached = serializer.Deserialize<Snapshot>(File.ReadAllText(file));
-                    if (cached?.Key == key) return cached;
-                }
-                catch (Exception ex) { McpLogger.Log("Reading the extension index cache failed: " + ex.Message); }
-            }
-            var snap = new Snapshot { Key = key };
+            var snap = new Snapshot();
             var found = new System.Collections.Concurrent.ConcurrentBag<Handler>();
-            Parallel.ForEach(dirs.SelectMany(d => Directory.EnumerateFiles(d, "*.xml")), new ParallelOptions { MaxDegreeOfParallelism = 4 }, path =>
-            {
-                string text;
-                try { text = File.ReadAllText(path); } catch { return; }
-                if (text.IndexOf("EventHandler(", StringComparison.Ordinal) < 0) return;
-                var local = new Snapshot();
-                ScanClassFile(path, text, local, includeXRefKinds: false);
-                foreach (var h in local.Handlers) found.Add(h);
-            });
-            snap.Handlers = found.ToList();
-            Directory.CreateDirectory(CacheFolder);
-            File.WriteAllText(file, serializer.Serialize(snap));
+            foreach (var unit in _sources.Units(new[] { "AxClass" }, null).Where(u => !u.Model.IsCustom))
+                Parallel.ForEach(_sources.Records(unit), new ParallelOptions { MaxDegreeOfParallelism = 4 }, record =>
+                {
+                    if (!record.Sources.Any(s => s.Value.IndexOf("EventHandler(", StringComparison.Ordinal) >= 0)) return;
+                    var local = new Snapshot();
+                    ScanClass(record, local, includeXRefKinds: false);
+                    foreach (var h in local.Handlers) found.Add(h);
+                });
+            // In a stable order (the scan runs in parallel).
+            snap.Handlers = found.OrderBy(h => h.Class, StringComparer.OrdinalIgnoreCase).ThenBy(h => h.Method, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(h => h.Target, StringComparer.OrdinalIgnoreCase).ThenBy(h => h.Event, StringComparer.OrdinalIgnoreCase).ToList();
             return snap;
         }
 
-        private static IEnumerable<string> PackageClassFolders(IEnumerable<string> packages)
+        /// <summary>Extension declarations, wrappers and handler attributes of one class.</summary>
+        private static void ScanClass(SourceRecord record, Snapshot snap, bool includeXRefKinds)
         {
-            foreach (string package in packages)
-                foreach (string model in Directory.GetDirectories(package))
-                {
-                    string dir = Path.Combine(model, "AxClass");
-                    if (Directory.Exists(dir)) yield return dir;
-                }
-        }
-
-        /// <summary>Extension declarations, wrappers and handler attributes of one class file.</summary>
-        private static void ScanClassFile(string path, string xml, Snapshot snap, bool includeXRefKinds)
-        {
-            string className = Path.GetFileNameWithoutExtension(path);
-            var methods = MethodXml.Matches(xml).Cast<Match>().Select(m => new { Name = m.Groups[1].Value, Source = m.Groups[2].Value }).ToList();
+            string className = record.ObjectName;
+            var methods = record.Sources.Where(s => s.Key.Length == 2 && s.Key[1] != "classDeclaration")
+                .Select(s => new { Name = s.Key[1], Source = s.Value }).ToList();
             if (includeXRefKinds)
             {
-                string declaration = DeclarationXml.Match(xml).Groups[1].Value;
+                string declaration = record.Sources.FirstOrDefault(s => s.Key.Length == 2 && s.Key[1] == "classDeclaration").Value ?? "";
                 var ext = ExtensionOfAttr.Match(declaration);
                 if (ext.Success)
                 {

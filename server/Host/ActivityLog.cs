@@ -3,52 +3,77 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Web.Script.Serialization;
-using XppVsCode.Server.MetaModel;
 
 namespace XppVsCode.Server.Host
 {
+    /// <summary>Copies of your elements as the metadata API reads them, for the Copilot Activity view's diffs.</summary>
+    internal interface IElementSnapshots
+    {
+        /// <summary>Writes the element's metadata to a snapshot file and returns its path; null when it is not one of your elements.</summary>
+        string Save(string objectType, string objectName);
+    }
+
+    /// <summary>Snapshots through the metadata API: the element is read (a provider of its own, any thread) and serialized
+    /// by the API's MetadataSerializer (the element file format), so before and after compare as they would on disk.</summary>
+    internal sealed class ElementSnapshots : IElementSnapshots
+    {
+        private const int MaxSnapshots = 200;
+        private readonly IMetadataReaders _readers;
+        private readonly IModelCatalog _catalog;
+
+        public ElementSnapshots(IMetadataReaders readers, IModelCatalog catalog)
+        {
+            _readers = readers ?? throw new ArgumentNullException(nameof(readers));
+            _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
+        }
+
+        public string Save(string objectType, string objectName)
+        {
+            if (string.IsNullOrEmpty(objectType) || string.IsNullOrEmpty(objectName)) return null;
+            // Element names (extensions have a dot: CustTable.MyExtension); nothing that can leave the snapshot folder.
+            if (!System.Text.RegularExpressions.Regex.IsMatch(objectType, @"^Ax\w+$") || !System.Text.RegularExpressions.Regex.IsMatch(objectName, @"^\w+(\.\w+)?$")) return null;
+            if (!_readers.IsObjectType(objectType)) return null;
+            try
+            {
+                bool mine = _catalog.CustomModels.Any(m => _readers.NamesInModel(objectType, m.Name).Contains(objectName, StringComparer.OrdinalIgnoreCase));
+                object element = mine ? _readers.Read(objectType, objectName) : null;
+                if (element == null) return null;
+                string folder = Path.Combine(ActivityLog.Folder, "snapshots");
+                Directory.CreateDirectory(folder);
+                string copy = Path.Combine(folder, DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + "_" + objectType + "_" + objectName + ".xml");
+                File.WriteAllText(copy, new Microsoft.Dynamics.AX.Metadata.Core.IO.MetadataSerializer().Serialize((Microsoft.Dynamics.AX.Metadata.Core.MetaModel.INamedObject)element),
+                    new System.Text.UTF8Encoding(false));
+                foreach (var old in new DirectoryInfo(folder).GetFiles("*.xml").OrderByDescending(f => f.Name).Skip(MaxSnapshots))
+                    old.Delete();
+                return copy;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException)
+            {
+                Log.Write("Activity snapshot failed: " + ex.Message);
+                return null;
+            }
+        }
+    }
+
     /// <summary>
     /// What the agent asked the MCP server (one JSON line per tool call) for the extension's Copilot Activity view, plus a
-    /// copy of each of your elements before an agent changes or deletes it, so the change can be reviewed as a diff.
+    /// snapshot of each of your elements before and after an agent changes or deletes it, so the change can be reviewed as a diff.
     /// Only the MCP server Copilot starts writes it; the extension's own server processes don't.
     /// </summary>
     internal static class ActivityLog
     {
         private const long MaxBytes = 2 * 1024 * 1024;
         private const int MaxArgumentChars = 400;
-        private const int MaxSnapshots = 200;
         private static readonly object Gate = new object();
 
         public static bool Enabled { get; set; }
 
-        private static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XppVsCode");
+        internal static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XppVsCode");
 
-        /// <summary>Copies an element file of your models before a write; null when it doesn't exist yet (create).</summary>
-        public static string Snapshot(string objectType, string objectName)
-        {
-            if (!Enabled || string.IsNullOrEmpty(objectType) || string.IsNullOrEmpty(objectName))
-                return null;
-            try
-            {
-                string file = ElementFile(objectType, objectName);
-                if (file == null) return null;
-                string folder = Path.Combine(Folder, "snapshots");
-                Directory.CreateDirectory(folder);
-                string copy = Path.Combine(folder, DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + "_" + objectType + "_" + objectName + ".xml");
-                File.Copy(file, copy, true);
-                foreach (var old in new DirectoryInfo(folder).GetFiles("*.xml").OrderByDescending(f => f.Name).Skip(MaxSnapshots))
-                    old.Delete();
-                return copy;
-            }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-            {
-                Log.Write("Activity snapshot failed: " + ex.Message);
-                return null;
-            }
-        }
-
-        /// <param name="write">The tool changes the element (its file after the call is kept next to the one before).</param>
-        public static void Write(string tool, string arguments, long ms, bool ok, string objectType, string objectName, string snapshot, bool write)
+        /// <param name="write">The tool changes the element (its snapshot after the call is kept next to the one before).</param>
+        /// <param name="before">Snapshot before the call (null for a create).</param>
+        /// <param name="after">Snapshot after the call (null when it failed or the element is gone).</param>
+        public static void Write(string tool, string arguments, long ms, bool ok, string objectType, string objectName, string before, string after, bool write)
         {
             if (!Enabled) return;
             var entry = new Dictionary<string, object>
@@ -61,8 +86,8 @@ namespace XppVsCode.Server.Host
                 ["objectType"] = objectType,
                 ["objectName"] = objectName,
                 ["write"] = write,
-                ["before"] = snapshot,
-                ["after"] = write && ok ? ElementFile(objectType, objectName) : null,
+                ["before"] = before,
+                ["after"] = write && ok ? after : null,
             };
             try
             {
@@ -82,23 +107,6 @@ namespace XppVsCode.Server.Host
             {
                 Log.Write("Activity log failed: " + ex.Message);
             }
-        }
-
-        /// <summary>The element's file in the custom metadata folder: &lt;folder&gt;\&lt;package&gt;\&lt;model&gt;\&lt;type&gt;\&lt;name&gt;.xml.</summary>
-        private static string ElementFile(string objectType, string objectName)
-        {
-            if (string.IsNullOrEmpty(objectType) || string.IsNullOrEmpty(objectName)) return null;
-            // Element names (extensions have a dot: CustTable.MyExtension); nothing that can leave the type folder.
-            if (!System.Text.RegularExpressions.Regex.IsMatch(objectType, @"^Ax\w+$") || !System.Text.RegularExpressions.Regex.IsMatch(objectName, @"^\w+(\.\w+)?$")) return null;
-            string root = MetaModelBridge.CustomFolder;
-            if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return null;
-            foreach (string package in Directory.EnumerateDirectories(root))
-                foreach (string model in Directory.EnumerateDirectories(package))
-                {
-                    string file = Path.Combine(model, objectType, objectName + ".xml");
-                    if (File.Exists(file)) return file;
-                }
-            return null;
         }
     }
 }

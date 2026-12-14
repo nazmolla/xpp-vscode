@@ -13,10 +13,14 @@ namespace XppVsCode.Server.Host
     {
         private const string DefaultLanguage = "en-US";
         private readonly DynamicsMetadataConfig _config;
+        private readonly IModelCatalog _models;
 
-        public LabelStore(DynamicsMetadataConfig config)
+        /// <param name="models">The models through the metadata API: tells which label files are the user's (shared stores
+        /// included). Without it only a separate custom metadata folder is writable.</param>
+        public LabelStore(DynamicsMetadataConfig config, IModelCatalog models = null)
         {
             _config = config;
+            _models = models;
         }
 
         public string FindLabelFile(string labelFileId, string language)
@@ -40,7 +44,7 @@ namespace XppVsCode.Server.Host
             return null;
         }
 
-        public bool IsWritable(string path) => _config.IsCustomPath(path);
+        public bool IsWritable(string path) => _models != null ? _models.IsCustomPath(path) : _config.IsCustomPath(path);
 
         // Label file IDs and languages become file names.
         internal static bool IsLabelFileId(string id) => !string.IsNullOrEmpty(id) && Regex.IsMatch(id, @"^[A-Za-z0-9_]+$");

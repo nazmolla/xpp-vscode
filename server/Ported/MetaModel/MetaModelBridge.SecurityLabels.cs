@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using XppVsCode.Server.Host;
 
 namespace XppVsCode.Server.MetaModel
 {
@@ -17,41 +18,76 @@ namespace XppVsCode.Server.MetaModel
         private readonly Dictionary<string, Dictionary<string, LabelEntry>> _labelTexts =
             new Dictionary<string, Dictionary<string, LabelEntry>>(StringComparer.OrdinalIgnoreCase);
 
-        private static readonly System.Text.RegularExpressions.Regex LabelElement =
-            new System.Text.RegularExpressions.Regex(@"<Label>([^<]*)</Label>", System.Text.RegularExpressions.RegexOptions.Compiled);
-
         /// <summary>
-        /// Object name to label text (en-US) for a security type, built once per server. Reads only the Label element of
-        /// each object's file in the type folders (about 4 s for 20,000 privileges; the metadata API needs minutes).
+        /// Object name to label text (en-US) for a security type, built once per metadata load through the metadata API.
+        /// The label references of Microsoft's models are kept on disk (keyed by the models' versions and the object names),
+        /// your models are read every time the index is built.
         /// </summary>
         private Dictionary<string, string> SecurityLabelIndex(string objectType)
         {
-            if (_labelIndex.TryGetValue(objectType, out var cached)) return cached;
+            if (_labelIndex.TryGetValue(objectType, out var cached) && _labelIndexGeneration == _host.Generation) return cached;
+            if (_labelIndexGeneration != _host.Generation)
+            {
+                _labelIndex.Clear();
+                _labelIndexGeneration = _host.Generation;
+            }
             var sw = Stopwatch.StartNew();
+            var custom = new HashSet<string>(_models.CustomModels.Select(m => m.Name), StringComparer.OrdinalIgnoreCase);
+            var names = _readers.NamesWithModel(objectType);
+            var reference = names.Where(n => n.Value == null || !custom.Contains(n.Value)).Select(n => n.Key).ToList();
+            string key = "1|" + string.Join("|", _models.Models.Where(m => !m.IsCustom).OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
+                    .Select(m => m.Name + "=" + m.Info.VersionMajor + "." + m.Info.VersionMinor + "." + m.Info.VersionBuild + "." + m.Info.VersionRevision))
+                + "|" + reference.Count + "|" + string.Join(",", reference.OrderBy(n => n, StringComparer.OrdinalIgnoreCase)).GetHashCode();
+            string file = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XppVsCode", "cache", "labels-" + objectType + ".json");
+            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+            Dictionary<string, string> labels = null;
+            try
+            {
+                if (System.IO.File.Exists(file))
+                {
+                    var stored = serializer.Deserialize<Dictionary<string, object>>(System.IO.File.ReadAllText(file));
+                    if ((stored["key"] as string) == key)
+                        labels = ((Dictionary<string, object>)stored["labels"]).ToDictionary(kv => kv.Key, kv => kv.Value as string, StringComparer.OrdinalIgnoreCase);
+                }
+            }
+            catch (Exception ex) { LogIgnored("Reading the security label cache", ex); }
+            if (labels == null)
+            {
+                labels = ReadLabels(objectType, reference);
+                try
+                {
+                    System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file));
+                    System.IO.File.WriteAllText(file, serializer.Serialize(new Dictionary<string, object> { ["key"] = key, ["labels"] = labels }));
+                }
+                catch (Exception ex) { LogIgnored("Writing the security label cache", ex); }
+            }
+            // Your models win over a reference element of the same name.
+            foreach (var kv in ReadLabels(objectType, names.Where(n => n.Value != null && custom.Contains(n.Value)).Select(n => n.Key).ToList()))
+                labels[kv.Key] = kv.Value;
+
             var index = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            var config = DynamicsConfigurationReader.ReadActiveConfiguration();
-            foreach (string root in config.MetadataRoots().Where(System.IO.Directory.Exists))
-                foreach (string package in System.IO.Directory.GetDirectories(root))
-                    foreach (string model in System.IO.Directory.GetDirectories(package))
-                    {
-                        string folder = System.IO.Path.Combine(model, objectType);
-                        if (!System.IO.Directory.Exists(folder)) continue;
-                        foreach (string file in System.IO.Directory.GetFiles(folder, "*.xml"))
-                        {
-                            string name = System.IO.Path.GetFileNameWithoutExtension(file);
-                            if (index.ContainsKey(name)) continue;   // custom roots come first
-                            try
-                            {
-                                var m = LabelElement.Match(System.IO.File.ReadAllText(file));
-                                string text = m.Success ? ResolveLabelText(System.Net.WebUtility.HtmlDecode(m.Groups[1].Value)) : null;
-                                if (!string.IsNullOrEmpty(text)) index[name] = text;
-                            }
-                            catch (Exception ex) { LogIgnored("Reading the label of " + file, ex); }
-                        }
-                    }
+            foreach (var kv in labels.OrderBy(l => l.Key, StringComparer.OrdinalIgnoreCase))
+            {
+                string text = ResolveLabelText(kv.Value);
+                if (!string.IsNullOrEmpty(text)) index[kv.Key] = text;
+            }
             BridgeLogStatic("security label index " + objectType + ": " + index.Count + " labels in " + sw.ElapsedMilliseconds + " ms");
             _labelIndex[objectType] = index;
             return index;
+        }
+
+        private int _labelIndexGeneration = -1;
+
+        /// <summary>The Label property of the elements (name to label reference or text), read in parallel through the metadata API.</summary>
+        private Dictionary<string, string> ReadLabels(string objectType, List<string> names)
+        {
+            var labels = new System.Collections.Concurrent.ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            _readers.ReadEach(objectType, names, (name, element) =>
+            {
+                string label = MetadataValues.Value(element, "Label");
+                if (!string.IsNullOrEmpty(label)) labels[name] = label;
+            });
+            return new Dictionary<string, string>(labels, StringComparer.OrdinalIgnoreCase);
         }
 
         /// <summary>Text of "@File:Id" or legacy "@SYS1234" in en-US; plain text is returned as is.</summary>

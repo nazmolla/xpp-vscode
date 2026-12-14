@@ -368,10 +368,7 @@ namespace XppVsCode.Server.MetaModel
             // Ownership is where the model lives: Customization=DoNotAllow only seals a model against others' overlayering,
             // and partners seal their own models too.
             if (info != null && config.HasCustom)
-            {
-                string package = Path.Combine(config.CustomMetadataFolder, info.Module ?? info.Name);
-                return File.Exists(Path.Combine(package, "Descriptor", info.Name + ".xml")) && config.IsCustomPath(package);
-            }
+                return _models.IsCustomModel(info.Name);
 
             string lower = modelName.ToLowerInvariant();
             string[] standard = {

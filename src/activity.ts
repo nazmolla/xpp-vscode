@@ -95,14 +95,14 @@ export class ActivityView implements vscode.TreeDataProvider<Activity>, vscode.D
     }
 }
 
-/** The element file before the agent's change against its current file (a create shows the new file). */
+/** The element before the agent's change against its state after it (snapshots the server writes; a create shows the new element). */
 export async function showChanges(entry: Activity): Promise<void> {
     // The server writes element files and their snapshots; anything else in the log is not opened.
     const isXml = (file?: string) => !!file && path.isAbsolute(file) && file.toLowerCase().endsWith('.xml');
     const after = isXml(entry.after) ? vscode.Uri.file(entry.after!) : undefined;
     const before = isXml(entry.before) ? vscode.Uri.file(entry.before!) : undefined;
     if (before && after) {
-        await vscode.commands.executeCommand('vscode.diff', before, after, `${entry.objectName} (before Copilot ↔ now)`);
+        await vscode.commands.executeCommand('vscode.diff', before, after, `${entry.objectName} (before ↔ after Copilot)`);
     } else if (after) {
         await vscode.window.showTextDocument(after, { preview: true });
     } else if (before) {

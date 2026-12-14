@@ -622,7 +622,7 @@ namespace XppVsCode.Server.Tests
         private static (FakeMetadataWorld world, OwnershipClassifier classifier, OwnershipPolicy agentPolicy, OwnershipPolicy uiPolicy) CreateFixture()
         {
             var world = new FakeMetadataWorld();
-            var profiles = new ModelProfileService(world, () => @"C:\NonExistentCustomRoot");
+            var profiles = new ModelProfileService(world);
             var classifier = new OwnershipClassifier(world, profiles);
             var agentPolicy = new OwnershipPolicy(CallerKind.Agent, classifier, profiles);
             var uiPolicy = new OwnershipPolicy(CallerKind.ExtensionUi, classifier, profiles);
@@ -936,7 +936,7 @@ namespace XppVsCode.Server.Tests
                 isCustom: true,
                 moduleReferences: new[] { "ApplicationSuite", "XvsOwnerPkg" });
 
-            var profiles = new ModelProfileService(world, () => @"C:\NonExistentCustomRoot");
+            var profiles = new ModelProfileService(world);
             var classifier = new OwnershipClassifier(world, profiles);
             var policy = new OwnershipPolicy(CallerKind.Agent, classifier, profiles);
             return (world, new CodeExtensionValidator(world, policy));

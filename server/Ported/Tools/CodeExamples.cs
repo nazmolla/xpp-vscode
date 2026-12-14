@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
+using XppVsCode.Server.Host;
 
 namespace XppVsCode.Server.Tools
 {
@@ -18,8 +19,17 @@ namespace XppVsCode.Server.Tools
     internal sealed class CodeExamples
     {
         private readonly XRefQuery _xref;
+        private readonly ICodeSearch _search;
+        private readonly IMetadataReaders _readers;
+        private readonly IModelCatalog _catalog;
 
-        public CodeExamples(XRefQuery xref) { _xref = xref; }
+        public CodeExamples(XRefQuery xref, ICodeSearch search, IMetadataReaders readers, IModelCatalog catalog)
+        {
+            _xref = xref;
+            _search = search ?? throw new ArgumentNullException(nameof(search));
+            _readers = readers ?? throw new ArgumentNullException(nameof(readers));
+            _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
+        }
 
         internal sealed class Example
         {
@@ -198,20 +208,15 @@ ORDER BY (SELECT COUNT(*) FROM [References] r3 WHERE r3.TargetId = t.Id)",
             return found;
         }
 
-        /// <summary>Models of the custom metadata folder (the user's own), excluded from standard examples.</summary>
-        private static HashSet<string> CustomModels()
+        /// <summary>The user's own models (and their packages), excluded from standard examples.</summary>
+        private HashSet<string> CustomModels()
         {
             var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            try
+            foreach (var model in _catalog.CustomModels)
             {
-                foreach (string package in DynamicsConfigurationReader.ReadActiveConfiguration().CustomPackageFolders())
-                {
-                    set.Add(Path.GetFileName(package));
-                    foreach (string model in Directory.GetDirectories(package).Where(m => !string.Equals(Path.GetFileName(m), "Descriptor", StringComparison.OrdinalIgnoreCase)))
-                        set.Add(Path.GetFileName(model));
-                }
+                set.Add(model.Package);
+                set.Add(model.Name);
             }
-            catch (Exception ex) { McpLogger.Log("Listing custom models failed: " + ex.Message); }
             return set;
         }
 
@@ -302,47 +307,43 @@ GROUP BY " + obj;
                 .Select(kv => ToExample("/Classes/" + kv.Key, null, kv.Value.Key / 10.0, kv.Value.Value)).ToList();
         }
 
-        // Forms by Design pattern: a cached scan of the forms' Design element (patterns are not in the cross-reference database).
-        private static Dictionary<string, List<string>> _formPatterns;
-        private static readonly object FormPatternLock = new object();
-        private static readonly Regex DesignPattern = new Regex(@"<Design>[\s\S]*?<Pattern(?:\s[^>]*)?>([^<]+)</Pattern>", RegexOptions.Compiled);
+        // Forms by Design pattern (patterns are not in the cross-reference database): every form's Design.Pattern through the
+        // metadata API, kept on disk for Microsoft's models (keyed by their versions and form names); your forms are read
+        // on every call. Smaller forms come first: the size of the form's metadata as the API serializes it.
+        private Dictionary<string, List<string>> _formPatterns;
+        private string _formPatternsKey;
+        private readonly object FormPatternLock = new object();
 
-        private static List<Example> FormsWithPattern(string pattern, int max)
+        private List<Example> FormsWithPattern(string pattern, int max)
         {
+            Dictionary<string, List<string>> patterns;
             lock (FormPatternLock)
             {
-                var files = CodeSearch.Folders(new[] { "AxForm" }, null).SelectMany(f => SafeFiles(f.Key).Select(x => x + "|" + f.Value)).ToList();
-                string key = files.Count + "-" + CodeSearch.Folders(new[] { "AxForm" }, null)
-                    .Select(f => Directory.GetLastWriteTimeUtc(f.Key).Ticks).Aggregate(17L, (h, t) => unchecked(h * 31 + t));
-                string cacheFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XppVsCode", "cache", "form-patterns.json");
+                var custom = new HashSet<string>(_catalog.CustomModels.Select(m => m.Name), StringComparer.OrdinalIgnoreCase);
+                var reference = _readers.NamesWithModel("AxForm").Where(f => f.Value == null || !custom.Contains(f.Value)).ToList();
+                string key = "2|" + string.Join("|", _catalog.Models.Where(m => !m.IsCustom).OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
+                    .Select(m => m.Name + "=" + m.Info.VersionMajor + "." + m.Info.VersionMinor + "." + m.Info.VersionBuild + "." + m.Info.VersionRevision))
+                    + "|" + reference.Count + "|" + string.Join(",", reference.Select(f => f.Key).OrderBy(n => n, StringComparer.OrdinalIgnoreCase)).GetHashCode();
+                string cacheFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XppVsCode", "cache", "form-patterns-api.json");
                 var serializer = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
-                if (_formPatterns == null && File.Exists(cacheFile))
+                if (_formPatternsKey != key && File.Exists(cacheFile))
                 {
                     try
                     {
                         var cached = serializer.Deserialize<Dictionary<string, object>>(File.ReadAllText(cacheFile));
                         if ((cached["key"] as string) == key)
+                        {
                             _formPatterns = ((Dictionary<string, object>)cached["forms"]).ToDictionary(kv => kv.Key,
                                 kv => ((System.Collections.ArrayList)kv.Value).Cast<string>().ToList(), StringComparer.OrdinalIgnoreCase);
+                            _formPatternsKey = key;
+                        }
                     }
                     catch (Exception ex) { McpLogger.Log("Reading the form pattern cache failed: " + ex.Message); }
                 }
-                if (_formPatterns == null)
+                if (_formPatternsKey != key)
                 {
-                    var map = new System.Collections.Concurrent.ConcurrentDictionary<string, System.Collections.Concurrent.ConcurrentBag<string>>(StringComparer.OrdinalIgnoreCase);
-                    System.Threading.Tasks.Parallel.ForEach(files, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 4 }, entry =>
-                    {
-                        string file = entry.Substring(0, entry.LastIndexOf('|'));
-                        string text;
-                        try { text = File.ReadAllText(file); } catch { return; }
-                        int design = text.IndexOf("<Design>", StringComparison.Ordinal);
-                        if (design < 0) return;
-                        var m = DesignPattern.Match(text, design);
-                        if (!m.Success) return;
-                        map.GetOrAdd(m.Groups[1].Value.Trim(), _ => new System.Collections.Concurrent.ConcurrentBag<string>())
-                            .Add(Path.GetFileNameWithoutExtension(file) + "|" + entry.Substring(entry.LastIndexOf('|') + 1) + "|" + new FileInfo(file).Length);
-                    });
-                    _formPatterns = map.ToDictionary(kv => kv.Key, kv => kv.Value.ToList(), StringComparer.OrdinalIgnoreCase);
+                    _formPatterns = ScanFormPatterns(reference);
+                    _formPatternsKey = key;
                     try
                     {
                         Directory.CreateDirectory(Path.GetDirectoryName(cacheFile));
@@ -350,17 +351,36 @@ GROUP BY " + obj;
                     }
                     catch (Exception ex) { McpLogger.Log("Writing the form pattern cache failed: " + ex.Message); }
                 }
+                patterns = _formPatterns.ToDictionary(kv => kv.Key, kv => kv.Value.ToList(), StringComparer.OrdinalIgnoreCase);
+                foreach (var kv in ScanFormPatterns(custom.SelectMany(m => _readers.NamesInModel("AxForm", m).Select(n => new KeyValuePair<string, string>(n, m))).ToList()))
+                {
+                    if (!patterns.TryGetValue(kv.Key, out var list)) patterns[kv.Key] = list = new List<string>();
+                    list.AddRange(kv.Value);
+                }
             }
-            if (!_formPatterns.TryGetValue(pattern, out var forms)) return new List<Example>();
+            if (!patterns.TryGetValue(pattern, out var forms)) return new List<Example>();
             return forms.Select(f => f.Split('|')).OrderBy(f => long.Parse(f[2])).Take(max)
                 .Select((f, i) => new Example { ObjectType = "AxForm", ObjectName = f[0], Model = f[1], Score = 90 - i, Reason = "form with the " + pattern + " pattern" })
                 .ToList();
         }
 
-        private static IEnumerable<string> SafeFiles(string dir)
+        /// <summary>Pattern -> "form|model|size" of the given forms (name, model).</summary>
+        private Dictionary<string, List<string>> ScanFormPatterns(List<KeyValuePair<string, string>> forms)
         {
-            try { return Directory.EnumerateFiles(dir, "*.xml"); } catch { return new string[0]; }
+            var models = forms.GroupBy(f => f.Key, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Value, StringComparer.OrdinalIgnoreCase);
+            var map = new System.Collections.Concurrent.ConcurrentDictionary<string, System.Collections.Concurrent.ConcurrentBag<string>>(StringComparer.OrdinalIgnoreCase);
+            _readers.ReadEach("AxForm", models.Keys, (name, form) =>
+            {
+                string pattern = MetadataValues.Value(MetadataValues.Child(form, "Design"), "Pattern")?.Trim();
+                if (string.IsNullOrEmpty(pattern)) return;
+                map.GetOrAdd(pattern, _ => new System.Collections.Concurrent.ConcurrentBag<string>()).Add(name + "|" + models[name] + "|" + SerializedSize(form));
+            });
+            return map.ToDictionary(kv => kv.Key, kv => kv.Value.ToList(), StringComparer.OrdinalIgnoreCase);
         }
+
+        /// <summary>Size of the element's metadata as the API serializes it (its element file's length).</summary>
+        private static long SerializedSize(object element) =>
+            System.Text.Encoding.UTF8.GetByteCount(new Microsoft.Dynamics.AX.Metadata.Core.IO.MetadataSerializer().Serialize((Microsoft.Dynamics.AX.Metadata.Core.MetaModel.INamedObject)element));
 
         private static Example ToExample(string path, string model, double score, string reason)
         {
@@ -384,8 +404,8 @@ GROUP BY " + obj;
             @"\[\s*(?:[^\]]*,\s*)?SysObsolete(?:Attribute)?\s*\(\s*(?:(?:""((?:[^""\\]|\\.)*)""|'((?:[^'\\]|\\.)*)'|(@?[\w:]+))\s*)?(?:,\s*(true|false))?",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-        private static List<Dictionary<string, object>> _obsolete;
-        private static string _obsoleteKey;
+        private List<Dictionary<string, object>> _obsolete;
+        private string _obsoleteKey;
 
         public Dictionary<string, object> Obsolete()
         {
@@ -427,7 +447,7 @@ GROUP BY " + obj;
             }
         }
 
-        private static List<Dictionary<string, object>> BuildObsolete(SqlConnection conn)
+        private List<Dictionary<string, object>> BuildObsolete(SqlConnection conn)
         {
             var paths = Column(conn, @"SELECT DISTINCT s.Path FROM [References] r JOIN Names t ON t.Id = r.TargetId JOIN Names s ON s.Id = r.SourceId
 WHERE t.Path IN ('/Classes/SysObsoleteAttribute', '/Classes/SysObsolete') AND r.Kind = 7");
@@ -437,7 +457,7 @@ WHERE t.Path IN ('/Classes/SysObsoleteAttribute', '/Classes/SysObsolete') AND r.
                 var parts = group.Key.Split('/');
                 string objectType = XRefQuery.TypeOfFolder(parts[0]);
                 if (objectType == null || parts.Length < 2) continue;
-                var sources = CodeSearch.SourcesOf(objectType, parts[1]);
+                var sources = _search.SourcesOf(objectType, parts[1]);
                 foreach (string path in group)
                 {
                     var p = path.TrimStart('/').Split('/');
@@ -458,25 +478,17 @@ WHERE t.Path IN ('/Classes/SysObsoleteAttribute', '/Classes/SysObsolete') AND r.
             return items;
         }
 
-        private static readonly Regex MenuItemObject = new Regex(@"<Object>([^<]+)</Object>", RegexOptions.Compiled);
-        private static readonly Regex MenuItemObjectType = new Regex(@"<ObjectType>([^<]+)</ObjectType>", RegexOptions.Compiled);
-
-        /// <summary>The cross-reference path of what a menu item opens (Object / ObjectType of its metadata; forms by default).</summary>
-        private static string MenuItemTarget(string objectType, string name)
+        /// <summary>The cross-reference path of what a menu item opens (its Object / ObjectType through the metadata API; forms by default).</summary>
+        private string MenuItemTarget(string objectType, string name)
         {
-            foreach (var folder in CodeSearch.Folders(new[] { objectType }, null))
-            {
-                string file = Path.Combine(folder.Key, name + ".xml");
-                if (!File.Exists(file)) continue;
-                string text;
-                try { text = File.ReadAllText(file); } catch { continue; }
-                var obj = MenuItemObject.Match(text);
-                if (!obj.Success) return null;
-                string kind = MenuItemObjectType.Match(text) is var t && t.Success ? t.Groups[1].Value.Trim() : "Form";
-                string targetFolder = kind == "Class" ? "Classes" : kind == "SSRSReport" ? "Reports" : kind == "Form" ? "Forms" : null;
-                return targetFolder == null ? null : "/" + targetFolder + "/" + obj.Groups[1].Value.Trim();
-            }
-            return null;
+            if (!_readers.IsObjectType(objectType)) return null;
+            object item = _readers.Read(objectType, name);
+            if (item == null) return null;
+            string obj = MetadataValues.Value(item, "Object");
+            if (string.IsNullOrWhiteSpace(obj)) return null;
+            string kind = MetadataValues.Value(item, "ObjectType")?.Trim() ?? "Form";
+            string targetFolder = kind == "Class" ? "Classes" : kind == "SSRSReport" ? "Reports" : kind == "Form" ? "Forms" : null;
+            return targetFolder == null ? null : "/" + targetFolder + "/" + obj.Trim();
         }
 
         // ── SQL helpers ──

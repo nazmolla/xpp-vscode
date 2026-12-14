@@ -35,14 +35,21 @@ namespace XppVsCode.Server.MetaModel
         private readonly IMetadataCore _core;
         private readonly LabelStore _labels;
         private readonly ITableRelations _relations;
+        private readonly Tools.ISecurityIndex _security;
+        private readonly IMetadataReaders _readers;
+        private readonly IModelCatalog _catalog;
         private readonly Dictionary<string, KeyValuePair<DateTime, Dictionary<string, string>>> _labelCache =
             new Dictionary<string, KeyValuePair<DateTime, Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
 
-        public DataLineageService(IMetadataCore core, LabelStore labels, ITableRelations relations)
+        public DataLineageService(IMetadataCore core, LabelStore labels, ITableRelations relations, Tools.ISecurityIndex security,
+            IMetadataReaders readers, IModelCatalog catalog)
         {
             _core = core ?? throw new ArgumentNullException(nameof(core));
             _labels = labels ?? throw new ArgumentNullException(nameof(labels));
             _relations = relations ?? throw new ArgumentNullException(nameof(relations));
+            _security = security ?? throw new ArgumentNullException(nameof(security));
+            _readers = readers ?? throw new ArgumentNullException(nameof(readers));
+            _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         }
 
         /// <summary>

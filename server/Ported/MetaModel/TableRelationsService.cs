@@ -10,6 +10,7 @@ using System.Web.Script.Serialization;
 using Microsoft.Dynamics.AX.Metadata.MetaModel;
 using Microsoft.Dynamics.AX.Metadata.Providers;
 using Microsoft.Dynamics.AX.Metadata.Service;
+using XppVsCode.Server.Host;
 using static XppVsCode.Server.MetaModel.MetaModelBridge;
 
 namespace XppVsCode.Server.MetaModel
@@ -19,10 +20,14 @@ namespace XppVsCode.Server.MetaModel
     internal sealed class TableRelationsService : ITableRelations
     {
         private readonly IMetadataCore _core;
+        private readonly IMetadataReaders _readers;
+        private readonly IModelCatalog _catalog;
 
-        public TableRelationsService(IMetadataCore core)
+        public TableRelationsService(IMetadataCore core, IMetadataReaders readers, IModelCatalog catalog)
         {
             _core = core;
+            _readers = readers ?? throw new ArgumentNullException(nameof(readers));
+            _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         }
 
         private IMetaModelService MetaService => _core.MetaService;
@@ -106,10 +111,11 @@ namespace XppVsCode.Server.MetaModel
 
         // ── Incoming relations ──
 
-        private static readonly object RelationIndexLock = new object();
-        private static Dictionary<string, HashSet<string>> _relationIndex;
-        private static string _relationIndexKey;
-        private static readonly Regex RelatedTablePattern = new Regex(@"<RelatedTable>\s*([A-Za-z_]\w*)\s*</RelatedTable>", RegexOptions.Compiled);
+        private readonly object _relationIndexLock = new object();
+        private Dictionary<string, HashSet<string>> _referenceRelations;
+        private string _referenceRelationsKey;
+        private int _referenceGeneration = -1;
+        private static readonly Regex TableName = new Regex(@"^[A-Za-z_]\w*$", RegexOptions.Compiled);
 
         /// <summary>Tables (and table extensions' base tables) that have a relation to the table.</summary>
         public string IncomingRelationsJson(string tableName, bool force)
@@ -124,73 +130,95 @@ namespace XppVsCode.Server.MetaModel
             });
         }
 
-        private static Dictionary<string, HashSet<string>> RelationIndex(bool force, out bool fromCache)
+        // Microsoft's tables are read through the metadata API once and kept on disk (keyed by their models' versions and the
+        // table names); your tables and table extensions are read on every call.
+        private Dictionary<string, HashSet<string>> RelationIndex(bool force, out bool fromCache)
         {
-            lock (RelationIndexLock)
+            lock (_relationIndexLock)
             {
-                var config = DynamicsConfigurationReader.ReadActiveConfiguration();
-                var roots = config.ReferenceMetadataFolders.Concat(new[] { config.CustomMetadataFolder })
-                    .Where(d => !string.IsNullOrEmpty(d) && Directory.Exists(d)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                var dirs = new List<string>();
-                foreach (string root in roots)
-                    foreach (string package in Directory.GetDirectories(root))
-                        foreach (string model in Directory.GetDirectories(package))
-                            foreach (string kind in new[] { "AxTable", "AxTableExtension" })
-                            {
-                                string dir = Path.Combine(model, kind);
-                                if (Directory.Exists(dir)) dirs.Add(dir);
-                            }
-                string key = dirs.Count + "-" + string.Join(";", dirs.Select(d => Directory.GetLastWriteTimeUtc(d).Ticks)).GetHashCode();
+                var customModels = _catalog.CustomModels.Select(m => m.Name).ToList();
+                var custom = new HashSet<string>(customModels, StringComparer.OrdinalIgnoreCase);
+                bool Mine(KeyValuePair<string, string> n) => n.Value != null && custom.Contains(n.Value);
                 fromCache = true;
-                if (!force && _relationIndex != null && _relationIndexKey == key) return _relationIndex;
-
-                string cacheFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XppVsCode", "cache");
-                string file = Path.Combine(cacheFolder, "relations-" + string.Join("_", roots).GetHashCode().ToString("x") + ".json");
-                var serializer = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
-                if (!force && File.Exists(file))
+                if (force || _referenceRelations == null || _referenceGeneration != _readers.Generation)
                 {
-                    try
+                var tables = _readers.NamesWithModel("AxTable");
+                var extensions = _readers.NamesWithModel("AxTableExtension");
+                string key = "1|" + string.Join("|", _catalog.Models.Where(m => !m.IsCustom).OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
+                        .Select(m => m.Name + "=" + m.Info.VersionMajor + "." + m.Info.VersionMinor + "." + m.Info.VersionBuild + "." + m.Info.VersionRevision))
+                    + "|" + Signature(tables.Where(n => !Mine(n))) + "|" + Signature(extensions.Where(n => !Mine(n)));
+                _referenceGeneration = _readers.Generation;
+                if (force || _referenceRelations == null || _referenceRelationsKey != key)
+                {
+                    string cacheFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XppVsCode", "cache");
+                    string file = Path.Combine(cacheFolder, "relations-api-" + string.Join("_", _catalog.Models.Where(m => !m.IsCustom).Select(m => m.PackageFolder).Distinct()).GetHashCode().ToString("x") + ".json");
+                    var serializer = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+                    _referenceRelations = null;
+                    if (!force && File.Exists(file))
                     {
-                        var cached = serializer.Deserialize<Dictionary<string, object>>(File.ReadAllText(file));
-                        if (cached != null && (cached["key"] as string) == key)
+                        try
                         {
-                            var map = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
-                            foreach (var kv in (Dictionary<string, object>)cached["incoming"])
-                                map[kv.Key] = new HashSet<string>(((IEnumerable)kv.Value).Cast<object>().Select(o => o.ToString()), StringComparer.OrdinalIgnoreCase);
-                            _relationIndex = map; _relationIndexKey = key;
-                            return map;
+                            var cached = serializer.Deserialize<Dictionary<string, object>>(File.ReadAllText(file));
+                            if (cached != null && (cached["key"] as string) == key)
+                            {
+                                var map = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+                                foreach (var kv in (Dictionary<string, object>)cached["incoming"])
+                                    map[kv.Key] = new HashSet<string>(((IEnumerable)kv.Value).Cast<object>().Select(o => o.ToString()), StringComparer.OrdinalIgnoreCase);
+                                _referenceRelations = map;
+                            }
                         }
+                        catch (Exception ex) { LogIgnored("Reading the relation index cache", ex); }
                     }
-                    catch (Exception ex) { LogIgnored("Reading the relation index cache", ex); }
-                }
-
-                fromCache = false;
-                var found = new ConcurrentDictionary<string, ConcurrentDictionary<string, byte>>(StringComparer.OrdinalIgnoreCase);
-                Parallel.ForEach(dirs.SelectMany(d => Directory.EnumerateFiles(d, "*.xml")), new ParallelOptions { MaxDegreeOfParallelism = 4 }, path =>
-                {
-                    string text;
-                    try { text = File.ReadAllText(path); } catch { return; }
-                    int start = text.IndexOf("<Relations>", StringComparison.Ordinal);
-                    if (start < 0) return;
-                    int end = text.IndexOf("</Relations>", start, StringComparison.Ordinal);
-                    string source = Path.GetFileNameWithoutExtension(path).Split('.')[0];
-                    foreach (Match m in RelatedTablePattern.Matches(end > start ? text.Substring(start, end - start) : text.Substring(start)))
-                        if (!m.Groups[1].Value.Equals(source, StringComparison.OrdinalIgnoreCase))
-                            found.GetOrAdd(m.Groups[1].Value, _ => new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase))[source] = 0;
-                });
-                var result = found.ToDictionary(kv => kv.Key, kv => new HashSet<string>(kv.Value.Keys, StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
-                try
-                {
-                    Directory.CreateDirectory(cacheFolder);
-                    File.WriteAllText(file, serializer.Serialize(new Dictionary<string, object>
+                    if (_referenceRelations == null)
                     {
-                        ["key"] = key, ["incoming"] = result.ToDictionary(kv => kv.Key, kv => kv.Value.ToList()),
-                    }));
+                        fromCache = false;
+                        _referenceRelations = ReadRelations(tables.Where(n => !Mine(n)).Select(n => n.Key), extensions.Where(n => !Mine(n)).Select(n => n.Key));
+                        try
+                        {
+                            Directory.CreateDirectory(cacheFolder);
+                            File.WriteAllText(file, serializer.Serialize(new Dictionary<string, object>
+                            {
+                                ["key"] = key, ["incoming"] = _referenceRelations.ToDictionary(kv => kv.Key, kv => kv.Value.ToList()),
+                            }));
+                        }
+                        catch (Exception ex) { LogIgnored("Writing the relation index cache", ex); }
+                    }
+                    _referenceRelationsKey = key;
                 }
-                catch (Exception ex) { LogIgnored("Writing the relation index cache", ex); }
-                _relationIndex = result; _relationIndexKey = key;
+                }
+                var result = _referenceRelations.ToDictionary(kv => kv.Key, kv => new HashSet<string>(kv.Value, StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
+                foreach (var kv in ReadRelations(customModels.SelectMany(m => _readers.NamesInModel("AxTable", m)).ToList(), customModels.SelectMany(m => _readers.NamesInModel("AxTableExtension", m)).ToList()))
+                {
+                    if (!result.TryGetValue(kv.Key, out var set)) result[kv.Key] = set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    set.UnionWith(kv.Value);
+                }
                 return result;
             }
+        }
+
+        private static string Signature(IEnumerable<KeyValuePair<string, string>> names)
+        {
+            var list = names.Select(n => n.Key + "@" + n.Value).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+            return list.Count + ":" + string.Join(",", list).GetHashCode().ToString("x");
+        }
+
+        /// <summary>Related table -> tables (extensions: their base table) whose relations point to it, through the metadata API.</summary>
+        private Dictionary<string, HashSet<string>> ReadRelations(IEnumerable<string> tables, IEnumerable<string> extensions)
+        {
+            var found = new ConcurrentDictionary<string, ConcurrentDictionary<string, byte>>(StringComparer.OrdinalIgnoreCase);
+            void Visit(string name, object element)
+            {
+                string source = name.Split('.')[0];
+                foreach (object relation in Items(element.GetType().GetProperty("Relations")?.GetValue(element)))
+                {
+                    string related = (GetStringProperty(relation, "RelatedTable") ?? "").Trim();
+                    if (!TableName.IsMatch(related) || related.Equals(source, StringComparison.OrdinalIgnoreCase)) continue;
+                    found.GetOrAdd(related, _ => new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase))[source] = 0;
+                }
+            }
+            _readers.ReadEach("AxTable", tables, Visit);
+            _readers.ReadEach("AxTableExtension", extensions, Visit);
+            return found.ToDictionary(kv => kv.Key, kv => new HashSet<string>(kv.Value.Keys, StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
         }
     }
 }
