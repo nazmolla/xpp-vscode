@@ -348,6 +348,23 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 string rawType = PatchJsonReader.ReadString(d, "$type", "fieldType", "FieldType")?.Trim();
                 string compMethod = PatchJsonReader.ReadString(d, "computedFieldMethod", "ComputedFieldMethod")?.Trim();
                 bool? isComp = PatchJsonReader.ReadOptionalBool(d, "isComputedField", itemPath, errors);
+                string kind = PatchJsonReader.ReadString(d, "kind", "Kind")?.Trim();
+                if (!string.IsNullOrEmpty(kind))
+                {
+                    // 'kind' is what xpp_read_object shows; on input it must agree with the other keys.
+                    bool computedKind = kind.Equals("computed", StringComparison.OrdinalIgnoreCase);
+                    bool virtualKind = kind.Equals("virtual", StringComparison.OrdinalIgnoreCase);
+                    if (!computedKind && !virtualKind)
+                        errors.Add(new ValidationIssue(itemPath + ".kind", "kind '" + kind + "' is not known: 'computed' (SQL column from a static method) or 'virtual' (set in X++ postLoad); mapped fields have no kind."));
+                    else if (!string.IsNullOrWhiteSpace(dataField))
+                        errors.Add(new ValidationIssue(itemPath + ".kind", "Entity field '" + name + "' has a dataField (mapped) and kind '" + kind + "' (unmapped): remove one."));
+                    else if (isComp.HasValue && isComp.Value != computedKind)
+                        errors.Add(new ValidationIssue(itemPath + ".kind", "kind '" + kind + "' contradicts isComputedField " + isComp.Value.ToString().ToLowerInvariant() + "."));
+                    else if (virtualKind && !string.IsNullOrWhiteSpace(compMethod))
+                        errors.Add(new ValidationIssue(itemPath + ".kind", "A virtual field has no computedFieldMethod (its value is set in postLoad); use kind 'computed' for a computed column."));
+                    else
+                        isComp = computedKind;
+                }
                 string edt = PatchJsonReader.ReadString(d, "extendedDataType", "ExtendedDataType")?.Trim();
                 string enumType = PatchJsonReader.ReadString(d, "enumType", "EnumType")?.Trim();
 
@@ -510,6 +527,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
         private readonly IReadOutputWriter _readOutput;
         private readonly IDataModelReadShapes _readShapes;
         private readonly IQueryJoinRules _joins;
+        private readonly IComputedFieldRules _computedFields;
 
         // Staging table generated for the entity being saved (planned in ValidateReferences, created after the entity).
         private readonly System.Runtime.CompilerServices.ConditionalWeakTable<AxDataEntityView, StagingPlan> _staging =
@@ -532,6 +550,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             IReadOutputWriter readOutput,
             IDataModelReadShapes readShapes,
             IQueryJoinRules joins,
+            IComputedFieldRules computedFields,
             DataEntityIncrementalPatcher patcher = null,
             IElementTemplate<AxDataEntityView> template = null,
             Action<string, string> onCompanionElementCreated = null)
@@ -550,7 +569,20 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             _readOutput = readOutput ?? throw new ArgumentNullException(nameof(readOutput));
             _readShapes = readShapes ?? throw new ArgumentNullException(nameof(readShapes));
             _joins = joins ?? throw new ArgumentNullException(nameof(joins));
+            _computedFields = computedFields ?? throw new ArgumentNullException(nameof(computedFields));
         }
+
+        internal static ComputedColumnReference ComputedColumn(string entityName, IEnumerable<AxMethod> methods, AxDataEntityViewUnmappedField field, bool isExtension) =>
+            new ComputedColumnReference
+            {
+                IsEntity = true,
+                IsExtension = isExtension,
+                ElementName = entityName,
+                FieldName = field.Name,
+                Path = "Fields[" + field.Name + "].ComputedFieldMethod",
+                Method = field.ComputedFieldMethod,
+                ElementMethods = methods,
+            };
 
         protected override IReadOnlyList<ValidationIssue> ValidateReferences(AxDataEntityView candidate, IMetadataProvider provider, bool isCreate)
         {
@@ -603,10 +635,6 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                     dsTables[kv.Key] = kv.Value;
             }
 
-            var methodNames = new HashSet<string>(
-                (candidate.Methods ?? Enumerable.Empty<AxMethod>()).Where(m => m != null && !string.IsNullOrEmpty(m.Name)).Select(m => m.Name),
-                StringComparer.OrdinalIgnoreCase);
-
             var entityFieldNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (candidate.Fields != null)
             {
@@ -635,12 +663,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                     else if (f is AxDataEntityViewUnmappedField unmapped)
                     {
                         if (unmapped.IsComputedField == NoYes.Yes)
-                        {
-                            if (string.IsNullOrWhiteSpace(unmapped.ComputedFieldMethod))
-                                issues.Add(new ValidationIssue(fPath + ".ComputedFieldMethod", "Computed unmapped field '" + f.Name + "' requires ComputedFieldMethod."));
-                            else if (!methodNames.Contains(unmapped.ComputedFieldMethod))
-                                issues.Add(new ValidationIssue(fPath + ".ComputedFieldMethod", "ComputedFieldMethod '" + unmapped.ComputedFieldMethod + "' not found in entity Methods."));
-                        }
+                            issues.AddRange(_computedFields.CheckComputedColumn(provider, ComputedColumn(candidate.Name, candidate.Methods, unmapped, false)).Errors);
                         if (!string.IsNullOrWhiteSpace(unmapped.ExtendedDataType) && !DataModelReferenceLookup.EdtExists(provider, unmapped.ExtendedDataType))
                             issues.Add(new ValidationIssue(fPath + ".ExtendedDataType", "EDT '" + unmapped.ExtendedDataType + "' not found."));
                         if (unmapped is AxDataEntityViewUnmappedFieldEnum ue
@@ -710,6 +733,14 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
 
             foreach (string w in _joins.UnrelatedJoinWarnings(
                 committed.ViewMetadata, provider, QueryMetadataBuilder.RequestedDataSourceNames(input.ParsedRequest)))
+                reportLines.Add("WARNING: " + w);
+
+            var fields = (committed.Fields ?? Enumerable.Empty<AxDataEntityViewField>()).ToList();
+            foreach (var computed in fields.OfType<AxDataEntityViewUnmappedField>().Where(u => u.IsComputedField == NoYes.Yes))
+                foreach (string w in _computedFields.CheckComputedColumn(provider, ComputedColumn(committed.Name, committed.Methods, computed, false)).Warnings)
+                    reportLines.Add("WARNING: " + w);
+            foreach (string w in _computedFields.VirtualFieldWarnings(provider, committed.Name,
+                fields.Where(_computedFields.IsVirtualField).Select(f => f.Name), committed.Methods, isExtension: false))
                 reportLines.Add("WARNING: " + w);
         }
 

@@ -23,7 +23,12 @@ namespace XppVsCode.Server.ElementTypes
 
     public sealed class TableMethodMembers : ITableMethodMembers
     {
-        private const string ExtensionSuffix = "_Extension";
+        private readonly IChainOfCommandClasses _extensionClasses;
+
+        public TableMethodMembers(IChainOfCommandClasses extensionClasses)
+        {
+            _extensionClasses = extensionClasses ?? throw new ArgumentNullException(nameof(extensionClasses));
+        }
 
         public bool IsTableMethod(IMetadataProvider provider, string tableName, string member, AxTable unsavedTable = null)
         {
@@ -40,7 +45,7 @@ namespace XppVsCode.Server.ElementTypes
                 if (HasMethod(table.Methods, member)) return true;
                 name = table.Extends;
             }
-            return tables.Any(t => HasExtensionClassMethod(provider, t, member));
+            return tables.Any(t => _extensionClasses.ExtensionClassesOf(provider, t, "tableStr").Any(c => HasMethod(c.Methods, member)));
         }
 
         private static AxTable Read(IMetadataProvider provider, string name)
@@ -50,30 +55,5 @@ namespace XppVsCode.Server.ElementTypes
 
         private static bool HasMethod(IEnumerable<AxMethod> methods, string member) =>
             methods != null && methods.Any(m => m != null && string.Equals(m.Name, member, StringComparison.OrdinalIgnoreCase));
-
-        // Chain of Command classes must end with _Extension; by convention their name contains the extended table's name,
-        // which keeps this to a few class reads instead of every extension class.
-        private static bool HasExtensionClassMethod(IMetadataProvider provider, string tableName, string member)
-        {
-            IEnumerable<string> names;
-            try { names = provider?.Classes?.GetPrimaryKeys(); } catch { names = null; }
-            if (names == null) return false;
-            foreach (string className in names)
-            {
-                if (className == null
-                    || !className.EndsWith(ExtensionSuffix, StringComparison.OrdinalIgnoreCase)
-                    || className.IndexOf(tableName, StringComparison.OrdinalIgnoreCase) < 0)
-                    continue;
-                AxClass cls;
-                try { cls = provider.Classes.Read(className); } catch { cls = null; }
-                var target = cls == null ? null : XppTarget.ParseExtensionOf(cls.Declaration);
-                if (target != null
-                    && string.Equals(target.Kind, "tableStr", StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(target.Element, tableName, StringComparison.OrdinalIgnoreCase)
-                    && HasMethod(cls.Methods, member))
-                    return true;
-            }
-            return false;
-        }
     }
 }

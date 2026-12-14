@@ -216,10 +216,25 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
     {
         private readonly ExtensionModificationCatalog _catalog;
 
-        public ViewExtensionRuleSet(ExtensionModificationCatalog catalog = null)
+        private readonly IComputedFieldRules _computedFields;
+
+        public ViewExtensionRuleSet(IComputedFieldRules computedFields, ExtensionModificationCatalog catalog = null)
         {
+            _computedFields = computedFields ?? throw new ArgumentNullException(nameof(computedFields));
             _catalog = catalog ?? new ExtensionModificationCatalog();
         }
+
+        /// <summary>The computed column of an extension field: a static method of a class ('Class::method') or of the base view.</summary>
+        internal static ComputedColumnReference ComputedColumn(AxView baseView, AxViewFieldComputed comp) => new ComputedColumnReference
+        {
+            IsEntity = false,
+            IsExtension = true,
+            ElementName = baseView.Name,
+            FieldName = comp.Name,
+            Path = "Fields[" + comp.Name + "]." + (string.IsNullOrWhiteSpace(comp.ViewMethod) ? "Method" : "ViewMethod"),
+            Method = !string.IsNullOrWhiteSpace(comp.ViewMethod) ? comp.ViewMethod : comp.Method,
+            ElementMethods = baseView.Methods,
+        };
 
         public string ExtensionObjectType => "AxViewExtension";
         public string BaseObjectType => "AxView";
@@ -330,8 +345,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 }
                 else if (f is AxViewFieldComputed comp)
                 {
-                    if (string.IsNullOrWhiteSpace(comp.ViewMethod) && string.IsNullOrWhiteSpace(comp.Method))
-                        issues.Add(new ValidationIssue("Fields[" + f.Name + "].ViewMethod", "Computed field '" + f.Name + "' requires ViewMethod (or Method Class::Method)."));
+                    issues.AddRange(_computedFields.CheckComputedColumn(provider, ComputedColumn(baseElement, comp)).Errors);
                 }
             }
 
@@ -393,11 +407,18 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
     /// </summary>
     public sealed class AxViewExtensionHandler : ElementHandler<AxViewExtension>
     {
+        private readonly IComputedFieldRules _computedFields;
+        private readonly IReadOutputWriter _readOutput;
+        private readonly IDataModelReadShapes _readShapes;
+
         public AxViewExtensionHandler(
             Func<IMetadataProvider> providerAccessor,
             ISchemaValidator schemaValidator,
             IMetadataGraphMapper graphMapper,
             IPlatformValidatorRunner validatorRunner,
+            IComputedFieldRules computedFields,
+            IReadOutputWriter readOutput,
+            IDataModelReadShapes readShapes,
             ExtensionModificationCatalog extensionCatalog = null,
             ViewExtensionPatcher patcher = null,
             ViewExtensionRuleSet ruleSet = null,
@@ -410,13 +431,28 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 graphMapper,
                 validatorRunner,
                 patcher: patcher ?? new ViewExtensionPatcher(graphMapper),
-                extensionRules: ruleSet ?? new ViewExtensionRuleSet(extensionCatalog))
+                extensionRules: ruleSet ?? new ViewExtensionRuleSet(computedFields, extensionCatalog))
         {
+            _computedFields = computedFields ?? throw new ArgumentNullException(nameof(computedFields));
+            _readOutput = readOutput ?? throw new ArgumentNullException(nameof(readOutput));
+            _readShapes = readShapes ?? throw new ArgumentNullException(nameof(readShapes));
+        }
+
+        protected override void OnAfterCommit(AxViewExtension committed, IMetadataProvider provider, ElementWriteInput input, bool isCreate, List<string> reportLines)
+        {
+            if (!DataModelReferenceLookup.TrySplitExtensionName(committed.Name, out string baseName, out _)) return;
+            AxView baseView;
+            try { baseView = provider.Views.Read(baseName); } catch { baseView = null; }
+            if (baseView == null) return;
+            foreach (var comp in (committed.Fields ?? Enumerable.Empty<AxViewField>()).OfType<AxViewFieldComputed>())
+                foreach (string w in _computedFields.CheckComputedColumn(provider, ViewExtensionRuleSet.ComputedColumn(baseView, comp)).Warnings)
+                    reportLines.Add("WARNING: " + w);
         }
 
         protected override void EnrichReadResult(AxViewExtension element, IMetadataProvider provider, ReadObjectResult result)
         {
             result.Properties = DataModelReferenceLookup.ExtractPropertyModifications(element.PropertyModifications);
+            _readOutput.AddReadArray(result, "fields", _readShapes.ViewFieldsForRead(element.Fields));
         }
     }
 }

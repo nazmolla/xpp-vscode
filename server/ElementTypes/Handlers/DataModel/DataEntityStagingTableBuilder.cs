@@ -15,6 +15,13 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
 
         /// <summary>The staging table as Visual Studio's data entity wizard creates it; null with <paramref name="error"/> when it can't be built.</summary>
         AxTable BuildStagingTable(AxDataEntityView entity, string stagingName, IMetadataProvider provider, List<string> notStaged, out string error);
+
+        /// <summary>
+        /// The staging field of an unmapped (computed or virtual) entity field, named after it; null when it is not staged
+        /// (Int64 and container fields, as the wizard does). Standard staging tables hold 1,803 of 1,811 computed and 1,000
+        /// of 1,028 virtual fields of their entities and entity extensions.
+        /// </summary>
+        AxTableField UnmappedStagingField(AxDataEntityViewUnmappedField field);
     }
 
     /// <summary>Builds the staging table Visual Studio's data entity wizard generates (survey of PackagesLocalDirectory 10.0.2790.108).</summary>
@@ -157,16 +164,28 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                 return copy;
             }
             if (ef is AxDataEntityViewUnmappedField unmapped)
-            {
-                string kind = unmapped.GetType().Name.Substring("AxDataEntityViewUnmappedField".Length);
-                if (kind == "Int64" || kind == "Container") return null;
-                AxTableField f = DataModelReferenceLookup.InstantiateTableField(DataModelReferenceLookup.NormalizeFieldBaseKind(kind) ?? "String", ef.Name);
-                if (f == null) return null;
-                if (!string.IsNullOrWhiteSpace(unmapped.ExtendedDataType)) f.ExtendedDataType = unmapped.ExtendedDataType;
-                if (unmapped is AxDataEntityViewUnmappedFieldEnum ue && f is AxTableFieldEnum fe && string.IsNullOrWhiteSpace(unmapped.ExtendedDataType)) fe.EnumType = ue.EnumType;
-                return f;
-            }
+                return UnmappedField(unmapped);
             return null;
+        }
+
+        public AxTableField UnmappedStagingField(AxDataEntityViewUnmappedField field)
+        {
+            var staged = field == null ? null : UnmappedField(field);
+            if (staged == null) return null;
+            staged.Name = field.Name;
+            if (!string.IsNullOrWhiteSpace(field.Label)) staged.Label = field.Label;
+            return staged;
+        }
+
+        private static AxTableField UnmappedField(AxDataEntityViewUnmappedField unmapped)
+        {
+            string kind = unmapped.GetType().Name.Substring("AxDataEntityViewUnmappedField".Length);
+            if (kind == "Int64" || kind == "Container") return null;
+            AxTableField f = DataModelReferenceLookup.InstantiateTableField(DataModelReferenceLookup.NormalizeFieldBaseKind(kind) ?? "String", unmapped.Name);
+            if (f == null) return null;
+            if (!string.IsNullOrWhiteSpace(unmapped.ExtendedDataType)) f.ExtendedDataType = unmapped.ExtendedDataType;
+            if (unmapped is AxDataEntityViewUnmappedFieldEnum ue && f is AxTableFieldEnum fe && string.IsNullOrWhiteSpace(unmapped.ExtendedDataType)) fe.EnumType = ue.EnumType;
+            return f;
         }
     }
 }

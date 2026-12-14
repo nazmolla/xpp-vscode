@@ -198,6 +198,13 @@ namespace XppVsCode.Server.MetaModel
             }
 
             var dataSources = RootDataSources(entity).ToList();
+            var virtualFields = fields.OfType<AxDataEntityViewUnmappedField>()
+                .Where(f => f.IsComputedField != Microsoft.Dynamics.AX.Metadata.Core.MetaModel.NoYes.Yes).Select(f => f.Name).ToList();
+            if (virtualFields.Count > 0 && (Yes("DataManagementEnabled") || Yes("IsPublic")))
+                yield return Finding("EntityVirtualFields", "Info", entity.Name + " has " + virtualFields.Count + " virtual field(s) (" + string.Join(", ", virtualFields.Take(10))
+                    + (virtualFields.Count > 10 ? ", ..." : "") + ") and is " + (Yes("DataManagementEnabled") ? "used by data management" : "public (OData)")
+                    + ": postLoad computes them in X++ for every row, so large exports and OData reads slow down, and they can't be filtered or sorted.",
+                    "When a value can be written as SQL, make it a computed column (isComputedField true + a static str computedFieldMethod built with SysComputedColumn); keep virtual fields for logic SQL can't express (xpp_get_guide('computed columns')).");
             var root = dataSources.FirstOrDefault();
             string rootName = root == null ? null : MetaModelBridge.GetStringProperty(root, "Name");
             string rootTable = root == null ? null : MetaModelBridge.GetStringProperty(root, "Table");

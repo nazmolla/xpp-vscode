@@ -103,8 +103,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers
                 new AxEnumExtensionHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, catalog),
 
                 // 7-8. Views & ViewExtensions
-                new AxViewHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, rules.ReadOutput, rules.ReadShapes, rules.QueryJoins),
-                new AxViewExtensionHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, catalog),
+                new AxViewHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, rules.ReadOutput, rules.ReadShapes, rules.QueryJoins, rules.ComputedFields),
+                new AxViewExtensionHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, rules.ComputedFields, rules.ReadOutput, rules.ReadShapes, catalog),
 
                 // 9-10. Maps & MapExtensions
                 new AxMapHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner),
@@ -126,6 +126,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers
                     rules.ReadOutput,
                     rules.ReadShapes,
                     rules.QueryJoins,
+                    rules.ComputedFields,
                     onCompanionElementCreated: onCompanionElementCreated),
                 new AxDataEntityViewExtensionHandler(
                     providerAccessor,
@@ -135,6 +136,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers
                     rules.EntityFieldMapping,
                     rules.ReadOutput,
                     rules.ReadShapes,
+                    rules.ComputedFields,
+                    rules.StagingTableBuilder,
                     catalog,
                     onCompanionElementCreated: onCompanionElementCreated),
 

@@ -43,7 +43,7 @@ namespace XppVsCode.Server.Tests
                 SchemaProvider = new MetadataSchemaProvider(EmptyRegistry);
                 Validator = new SchemaValidator(SchemaProvider, new RequestKeyUsage(() => "{\"tools\":[]}"));
                 GraphMapper = new MetadataGraphMapper(SchemaProvider);
-                PlatformValidators = new PlatformValidatorRunner(new PlatformDiagnosticPolicy(new ClassHierarchy(), new TableMethodMembers()), EmptyRegistry);
+                PlatformValidators = new PlatformValidatorRunner(new PlatformDiagnosticPolicy(new ClassHierarchy(), new TableMethodMembers(new ChainOfCommandClasses())), EmptyRegistry);
 
                 MetadataAssembly = typeof(AxTable).Assembly;
                 CoreAssembly = AppDomain.CurrentDomain.GetAssemblies()
@@ -1848,6 +1848,56 @@ namespace XppVsCode.Server.Tests
 
             private static object GetDefaultValue(Type t) =>
                 t == null || t == typeof(void) || !t.IsValueType ? null : Activator.CreateInstance(t);
+        }
+    }
+
+    public class ComputedFieldRulesTests
+    {
+        private static ComputedFieldFindings Check(string source, bool isEntity = true, string method = "col") =>
+            new ComputedFieldRules(new ChainOfCommandClasses()).CheckComputedColumn(null, new ComputedColumnReference
+            {
+                IsEntity = isEntity,
+                ElementName = "XvsCfCmpEntity",
+                FieldName = "Col",
+                Path = "Fields[Col].ComputedFieldMethod",
+                Method = method,
+                ElementMethods = new[] { new AxMethod { Name = "col", Source = source } },
+            });
+
+        [Fact]
+        public void StaticStrMethodWithoutParametersPasses()
+        {
+            var f = Check("private static str col()\n{\n    return '1';\n}");
+            Assert.Empty(f.Errors);
+            Assert.Empty(f.Warnings);
+        }
+
+        [Theory]
+        [InlineData("private str col()\n{\n    return '1';\n}", "must be static")]
+        [InlineData("private static int col()\n{\n    return 1;\n}", "must return str")]
+        public void InstanceOrNonStrMethodIsRefusedWithAnExample(string source, string expected)
+        {
+            var f = Check(source);
+            var error = Assert.Single(f.Errors);
+            Assert.Contains(expected, error.Format());
+            Assert.Contains("private static str col()", error.Format());
+        }
+
+        [Fact]
+        public void MissingMethodIsRefused()
+        {
+            var f = Check("private static str col()\n{\n    return '1';\n}", method: "other");
+            Assert.Contains("does not exist", Assert.Single(f.Errors).Format());
+            Assert.Contains("isComputedField false", Check("", method: "").Errors.Single().Format());
+        }
+
+        [Fact]
+        public void ParametersWarnOnEntitiesButOneIsFineOnViews()
+        {
+            const string oneParameter = "public static str col(int _branch)\n{\n    return '1';\n}";
+            Assert.Single(Check(oneParameter).Warnings);
+            Assert.Empty(Check(oneParameter, isEntity: false).Warnings);
+            Assert.Single(Check("public static str col(int _a, int _b)\n{\n    return '1';\n}", isEntity: false).Warnings);
         }
     }
 }
