@@ -11,7 +11,7 @@ const listed = new Set([...contract.slice(contract.indexOf('['), contract.indexO
 // test/server (BridgeRegistryTests) checks the same against the running registry.
 const dispatcher = read('server/Ported/MetaModel/MetaModelBridgeServer.cs');
 const body = dispatcher.slice(dispatcher.indexOf('private void RegisterActions('));
-const served = new Set([...body.matchAll(/\ba\.Add\("(\w+)"/g)].map(m => m[1]));
+const served = new Set([...body.matchAll(/\ba\.Add(?:Change)?\("(\w+)"/g)].map(m => m[1]));
 for (const m of read('server/Ported/Tools/ToolRouter.cs').matchAll(/new MetaModel\.BridgeAction\("(\w+)"/g)) served.add(m[1]);
 
 const used = new Set();
