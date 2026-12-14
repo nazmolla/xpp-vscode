@@ -171,7 +171,9 @@ namespace XppVsCode.Server
                 Compatibility = new ExtensionCompatibilityService(bridge, bridge, readers, catalog),
                 Reports = bridge,
                 AgentWrites = ActivityLog.Enabled ? bridge : null,
-                Checkpoints = allowData ? bridge : null,
+                // The extension's own processes (--allow-data) and the agent's server (--activity-log: Claude's plugin lets the
+                // user list and revert an agent's checkpoint from the chat) read and revert checkpoints.
+                Checkpoints = allowData || ActivityLog.Enabled ? bridge : null,
                 ModelProfiles = modelProfiles,
                 OwnershipClassifier = ownershipClassifier,
                 OwnershipPolicy = ownershipPolicy,
