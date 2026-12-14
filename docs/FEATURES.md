@@ -1,12 +1,16 @@
 # F&O Studio for VS Code
 
-Develop Dynamics 365 Finance and Operations (D365FO) X++ code in VS Code, without Visual Studio. F&O Studio is for X++ developers on Windows who work on unified developer environments (UDE), cloud-hosted environments or VHD environments.
+**Dynamics 365 Finance and Operations (D365FO) in VS Code, no Visual Studio — with an AI that builds through Microsoft's own metadata API.** Write, build, deploy and debug X++ in VS Code on unified developer environments (UDE), cloud-hosted or VHD environments (Windows), and let Copilot agents do real D365FO work for developers and functional consultants.
 
 Documentation for every feature, with end-to-end scenarios: [nazmolla.github.io/xpp-vscode/docs](https://nazmolla.github.io/xpp-vscode/docs/).
 
-- **No Visual Studio needed.** You get the Application Explorer, element and form designers, the SSRS report designer, X++ code navigation (including Chain of Command implementations), build, best practice checks, deployment packages, deploy, database sync and the debugger. They use the same metadata API, compiler and scripts as Visual Studio, and projects (`.rnrproj`, `.axpp`) open in both.
-- **Copilot works on the real metadata.** The agent tools read, create, extend and build elements through the metadata API. They change only your own models, every write is all or nothing, and you can revert a whole Copilot session.
-- **Tools Visual Studio doesn't have:** a report preview with Microsoft's report engine and a scanned-form overlay, an agent that builds reports from a scanned form, table data and SQL with query plans, static and live performance analysis, a built-in trace (`.etl`) analyzer, license and segregation-of-duties analysis, upgrade readiness and a pre-deploy checklist.
+- **Validated before it saves.** Agent writes are checked against the request schema, referenced elements, Microsoft's platform validators and rules drawn from Microsoft's standard objects. A refused write saves nothing (all or nothing), and only your own models change.
+- **Every agent change can be undone.** Revert everything Copilot changed since a checkpoint (start one before a step to undo just that step); a scope limits what it may change, and Copilot Activity lists every tool call.
+- **Only through Microsoft's metadata API**, compiler and scripts, as Visual Studio uses them: never hand-written XML, and projects (`.rnrproj`, `.axpp`) open in both.
+- **UDE first, no Visual Studio needed:** deploy your local build, database sync, SysTest tests, the debugger and SQL with just-in-time credentials.
+- **A real IDE for people:** Application Explorer, element, form and report designers, form and report preview, Chain of Command navigation, table data and SQL with query plans, a trace (`.etl`) analyzer.
+- **Agents for the whole team:** [25 Copilot agents](agents.md) for developers and functional consultants on 47 agent tools, with security and license analysis, performance, upgrade readiness, BI and Fabric planning, and reports built from a scanned form.
+- **Open source and free** (Apache-2.0), no telemetry.
 
 ![Application Explorer filtered on CustGroup](images/aot.png)
 

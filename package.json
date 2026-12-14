@@ -3027,7 +3027,7 @@
     "changelog": "node scripts/changelog.js",
     "build:tools": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-pdb2pdb.ps1",
     "build": "npm run build:server && npm run build:tools && npm run compile",
-    "agents": "node scripts/build-agents.js",
+    "agents": "node scripts/build-agents.js && node scripts/gen-agents-doc.js",
     "package": "npm run build:tools && node scripts/changelog.js && vsce package --readme-path docs/FEATURES.md --baseContentUrl https://github.com/nazmolla/xpp-vscode/blob/HEAD/docs --baseImagesUrl https://github.com/nazmolla/xpp-vscode/raw/HEAD/docs",
     "publish": "node -e \"console.error('Releases are built, signed and published by .github/workflows/release.yml: set the version in package.json, update the What is new section of docs/FEATURES.md, then push a tag vX.Y.Z.'); process.exit(1)\""
   },
