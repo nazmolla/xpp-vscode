@@ -6,6 +6,7 @@ using System.Text;
 using System.Web.Script.Serialization;
 using System.Xml.Linq;
 using Microsoft.Dynamics.AX.Metadata.MetaModel;
+using XppVsCode.Server.Host;
 using XppVsCode.Server.Tools;
 using static XppVsCode.Server.MetaModel.MetaModelBridge;
 
@@ -524,67 +525,43 @@ namespace XppVsCode.Server.MetaModel
             public string Name, Model, Table;
         }
 
-        private static List<AggregateMeasurementInfo> ScanAggregateMeasurements(HashSet<string> modelFilter, HashSet<string> nameFilter)
+        private List<AggregateMeasurementInfo> ScanAggregateMeasurements(HashSet<string> modelFilter, HashSet<string> nameFilter)
         {
-            var result = new List<AggregateMeasurementInfo>();
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var kv in CodeSearch.Folders(new[] { "AxAggregateMeasurement" }, null))
+            var names = _readers.NamesWithModel("AxAggregateMeasurement")
+                .Where(n => (modelFilter == null || (n.Value != null && modelFilter.Contains(n.Value))) && (nameFilter == null || nameFilter.Contains(n.Key)))
+                .GroupBy(n => n.Key, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Value, StringComparer.OrdinalIgnoreCase);
+            var result = new System.Collections.Concurrent.ConcurrentBag<AggregateMeasurementInfo>();
+            _readers.ReadEach("AxAggregateMeasurement", names.Keys, (name, element) =>
             {
-                string model = kv.Value;
-                if (modelFilter != null && !modelFilter.Contains(model)) continue;
-                foreach (string file in Directory.EnumerateFiles(kv.Key, "*.xml"))
+                var info = new AggregateMeasurementInfo { Name = name, Model = names[name] };
+                foreach (var mg in MetadataValues.Items(element, "MeasureGroups"))
                 {
-                    string name = Path.GetFileNameWithoutExtension(file);
-                    if (nameFilter != null && !nameFilter.Contains(name)) continue;
-                    if (!seen.Add(name)) continue;
-                    try
+                    info.MeasureGroupCount++;
+                    string tbl = MetadataValues.Value(mg, "Table");
+                    if (!string.IsNullOrWhiteSpace(tbl) && !info.MeasureGroupTables.Contains(tbl, StringComparer.OrdinalIgnoreCase))
+                        info.MeasureGroupTables.Add(tbl.Trim());
+                    info.CalculatedMeasureCount += MetadataValues.Items(mg, "CalculatedMeasures").Count();
+                    foreach (var dim in MetadataValues.Items(mg, "Dimensions"))
                     {
-                        var doc = XDocument.Load(file);
-                        var info = new AggregateMeasurementInfo { Name = name, Model = model };
-                        foreach (var mg in doc.Descendants().Where(e => e.Name.LocalName == "AxMeasureGroup"))
-                        {
-                            info.MeasureGroupCount++;
-                            string tbl = mg.Elements().FirstOrDefault(e => e.Name.LocalName == "Table")?.Value;
-                            if (!string.IsNullOrWhiteSpace(tbl) && !info.MeasureGroupTables.Contains(tbl, StringComparer.OrdinalIgnoreCase))
-                                info.MeasureGroupTables.Add(tbl.Trim());
-                            info.CalculatedMeasureCount += mg.Descendants().Count(e => e.Name.LocalName == "AxCalculatedMeasure");
-                            foreach (var dim in mg.Descendants().Where(e => e.Name.LocalName == "AxDimension"))
-                            {
-                                string dn = dim.Elements().FirstOrDefault(e => e.Name.LocalName == "DimensionName")?.Value;
-                                if (!string.IsNullOrWhiteSpace(dn) && !info.DimensionNames.Contains(dn, StringComparer.OrdinalIgnoreCase))
-                                    info.DimensionNames.Add(dn.Trim());
-                            }
-                        }
-                        result.Add(info);
+                        string dn = MetadataValues.Value(dim, "DimensionName");
+                        if (!string.IsNullOrWhiteSpace(dn) && !info.DimensionNames.Contains(dn, StringComparer.OrdinalIgnoreCase))
+                            info.DimensionNames.Add(dn.Trim());
                     }
-                    catch { }
                 }
-            }
+                result.Add(info);
+            });
             return result.OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase).ToList();
         }
 
-        private static List<AggregateDimensionInfo> ScanAggregateDimensions(HashSet<string> modelFilter)
+        private List<AggregateDimensionInfo> ScanAggregateDimensions(HashSet<string> modelFilter)
         {
-            var result = new List<AggregateDimensionInfo>();
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var kv in CodeSearch.Folders(new[] { "AxAggregateDimension" }, null))
-            {
-                string model = kv.Value;
-                if (modelFilter != null && !modelFilter.Contains(model)) continue;
-                foreach (string file in Directory.EnumerateFiles(kv.Key, "*.xml"))
-                {
-                    string name = Path.GetFileNameWithoutExtension(file);
-                    if (!seen.Add(name)) continue;
-                    try
-                    {
-                        var doc = XDocument.Load(file);
-                        string tbl = doc.Root?.Elements().FirstOrDefault(e => e.Name.LocalName == "Table")?.Value;
-                        result.Add(new AggregateDimensionInfo { Name = name, Model = model, Table = tbl?.Trim() });
-                    }
-                    catch { }
-                }
-            }
-            return result;
+            var names = _readers.NamesWithModel("AxAggregateDimension")
+                .Where(n => modelFilter == null || (n.Value != null && modelFilter.Contains(n.Value)))
+                .GroupBy(n => n.Key, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Value, StringComparer.OrdinalIgnoreCase);
+            var result = new System.Collections.Concurrent.ConcurrentBag<AggregateDimensionInfo>();
+            _readers.ReadEach("AxAggregateDimension", names.Keys, (name, element) =>
+                result.Add(new AggregateDimensionInfo { Name = name, Model = names[name], Table = MetadataValues.Value(element, "Table")?.Trim() }));
+            return result.OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase).ToList();
         }
 
         // ── SQL View generators & Markdown/CSV renderers ──

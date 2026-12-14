@@ -19,10 +19,12 @@ namespace XppVsCode.Server.MetaModel
     internal sealed class ProjectPackageService : IProjectPackageService
     {
         private readonly IMetadataCore _core;
+        private readonly IMetadataReaders _readers;
 
-        public ProjectPackageService(IMetadataCore core)
+        public ProjectPackageService(IMetadataCore core, IMetadataReaders readers)
         {
             _core = core;
+            _readers = readers ?? throw new ArgumentNullException(nameof(readers));
         }
 
         private IMetaModelService MetaService => _core.MetaService;
@@ -65,14 +67,19 @@ namespace XppVsCode.Server.MetaModel
                 {
                     string[] parts = include.Split('\\');
                     if (parts.Length != 2) continue;
-                    string file = Path.Combine(metadataPath, model.Name, parts[0], parts[1] + ".xml");
-                    if (!File.Exists(file))
+                    // The element as the metadata API reads and serializes it (the .axpp element format).
+                    object element = _readers.IsObjectType(parts[0])
+                        && _readers.NamesInModel(parts[0], model.Name).Contains(parts[1], StringComparer.OrdinalIgnoreCase)
+                        ? _readers.Read(parts[0], parts[1]) : null;
+                    if (element == null)
                     {
                         missing.Add(include);
                         continue;
                     }
-                    string entry = "ProjectItem\\" + RelativePath(file, metadataPath);
-                    zip.CreateEntryFromFile(file, entry);
+                    string entry = "ProjectItem\\" + model.Name + "\\" + parts[0] + "\\" + parts[1] + ".xml";
+                    using (var stream = zip.CreateEntry(entry).Open())
+                    using (var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false)))
+                        writer.Write(new Microsoft.Dynamics.AX.Metadata.Core.IO.MetadataSerializer().Serialize((Microsoft.Dynamics.AX.Metadata.Core.MetaModel.INamedObject)element));
                     log.Add(include);
                     foreach (string content in DependentContent(parts[0], parts[1], Path.Combine(metadataPath, model.Name)))
                     {
@@ -164,23 +171,32 @@ namespace XppVsCode.Server.MetaModel
                         descriptor = new DataContractSerializer(typeof(AxppDescriptor)).ReadObject(stream) as AxppDescriptor;
 
                 string metadataPath = Path.GetFullPath(Path.Combine(CustomFolder, model.Module));
+                var saveInfo = new ModelSaveInfo { Id = model.Id, Layer = model.Layer };
                 foreach (var entry in zip.Entries.Where(e => IsElementEntry(e.FullName)))
                 {
                     var element = ElementOfEntry(entry.FullName);
-                    string target = Path.Combine(metadataPath, model.Name, element.Item1, element.Item2 + ".xml");
-                    if (File.Exists(target) && !overwrite)
+                    Type type = _readers.ElementType(element.Item1);
+                    if (type == null)
+                    {
+                        skipped.Add(element.Item1 + "\\" + element.Item2 + " (unknown element type)");
+                        continue;
+                    }
+                    bool exists = ElementFileExists(model, element.Item1, element.Item2);
+                    if (exists && !overwrite)
                     {
                         skipped.Add(element.Item1 + "\\" + element.Item2);
                         continue;
                     }
-                    ExtractSafely(entry, target, metadataPath);
-                    imported.Add(element.Item1 + "\\" + element.Item2);
+                    // Label text files and resource content are not metadata: they go next to the element as files.
                     if (descriptor != null && descriptor.ContentResourceDictionary.TryGetValue(entry.FullName, out string contentName))
                     {
                         var content = zip.GetEntry(contentName) ?? zip.Entries.FirstOrDefault(e => e.FullName.Equals(contentName, StringComparison.OrdinalIgnoreCase));
                         if (content != null)
                             ExtractSafely(content, Path.Combine(metadataPath, RetargetModel(contentName.Substring("ProjectItem\\".Length), model.Name)), metadataPath);
                     }
+                    // The element itself through the metadata API: its reader parses the archived element, its provider saves it.
+                    Save(element.Item1, ParseElement(entry, type), saveInfo, exists);
+                    imported.Add(element.Item1 + "\\" + element.Item2);
                 }
 
                 string projectFolder = Path.Combine(targetFolder, Path.GetFileNameWithoutExtension(projectEntry.Name));
@@ -201,6 +217,44 @@ namespace XppVsCode.Server.MetaModel
             });
         }
 
+        /// <summary>The archived element parsed by the metadata API (the disk provider reads it from a temporary file).</summary>
+        private object ParseElement(ZipArchiveEntry entry, Type type)
+        {
+            string temp = Path.Combine(Path.GetTempPath(), "fno-axpp-" + Guid.NewGuid().ToString("N"), type.Name, Path.GetFileName(entry.FullName));
+            Directory.CreateDirectory(Path.GetDirectoryName(temp));
+            try
+            {
+                entry.ExtractToFile(temp, overwrite: true);
+                var disk = _core.MetadataProvider as Microsoft.Dynamics.AX.Metadata.Storage.DiskProviders.IDiskMetadataProvider
+                    ?? throw new InvalidOperationException("The metadata provider can't read element files.");
+                var fromFile = typeof(Microsoft.Dynamics.AX.Metadata.Storage.DiskProviders.IDiskMetadataProvider).GetMethods()
+                    .First(m => m.Name == "FromFile" && m.IsGenericMethodDefinition && m.GetParameters().Length == 2).MakeGenericMethod(type);
+                var args = new object[] { temp, null };
+                if (!(bool)fromFile.Invoke(disk, args) || args[1] == null)
+                    throw new InvalidDataException("The metadata API could not read " + entry.FullName + ".");
+                return args[1];
+            }
+            finally
+            {
+                try { Directory.Delete(Path.GetDirectoryName(Path.GetDirectoryName(temp)), true); } catch (IOException) { }
+            }
+        }
+
+        /// <summary>Creates or updates an element through the metadata provider of its type.</summary>
+        private void Save(string objectType, object element, ModelSaveInfo saveInfo, bool exists)
+        {
+            Type type = _readers.ElementType(objectType);
+            var property = typeof(Microsoft.Dynamics.AX.Metadata.Providers.IMetadataProvider).GetProperties()
+                .FirstOrDefault(p => p.GetIndexParameters().Length == 0 && new[] { p.PropertyType }.Concat(p.PropertyType.GetInterfaces())
+                    .Any(i => i.GetMethod("Read", new[] { typeof(string) })?.ReturnType == type));
+            object sub = property?.GetValue(_core.MetadataProvider);
+            var save = sub == null ? null : new[] { property.PropertyType }.Concat(property.PropertyType.GetInterfaces())
+                .Select(i => i.GetMethod(exists ? "Update" : "Create", new[] { type, typeof(ModelSaveInfo) })).FirstOrDefault(m => m != null);
+            if (save == null) throw new InvalidOperationException(objectType + " can't be saved through the metadata API.");
+            try { save.Invoke(sub, new[] { element, saveInfo }); }
+            catch (System.Reflection.TargetInvocationException ex) { throw ex.InnerException ?? ex; }
+        }
+
         private static IEnumerable<string> ProjectIncludes(string projectFile)
         {
             XNamespace ns = "http://schemas.microsoft.com/developer/msbuild/2003";
@@ -211,7 +265,7 @@ namespace XppVsCode.Server.MetaModel
         }
 
         // Label files and resources keep their content next to the element; the descriptor maps one to the other.
-        private static IEnumerable<string> DependentContent(string objectType, string objectName, string modelFolder)
+        private IEnumerable<string> DependentContent(string objectType, string objectName, string modelFolder)
         {
             if (objectType == "AxLabelFile")
             {
@@ -225,10 +279,9 @@ namespace XppVsCode.Server.MetaModel
             }
             else if (objectType == "AxResource")
             {
-                string descriptor = Path.Combine(modelFolder, "AxResource", objectName + ".xml");
-                var root = XDocument.Load(descriptor).Root;
-                if (root == null) throw new InvalidDataException("Resource descriptor is empty: " + objectName);
-                string Val(string name) => root.Elements().FirstOrDefault(e => e.Name.LocalName == name)?.Value?.Trim();
+                var resource = _readers.Read("AxResource", objectName);
+                if (resource == null) throw new InvalidDataException("Resource not found through the metadata API: " + objectName);
+                string Val(string name) => MetadataValues.Value(resource, name)?.Trim();
                 string content = ResourceContentPath(modelFolder, objectName, Val("FileName"), Val("RelativeUriInModelStore"));
                 yield return content;
             }
@@ -278,7 +331,8 @@ namespace XppVsCode.Server.MetaModel
         private bool ElementFileExists(ModelInfo archived, string objectType, string objectName)
         {
             var model = MetaService.GetModel(archived.Name);
-            return model != null && File.Exists(Path.Combine(CustomFolder, model.Module, model.Name, objectType, objectName + ".xml"));
+            return model != null && _readers.IsObjectType(objectType)
+                && _readers.NamesInModel(objectType, model.Name).Contains(objectName, StringComparer.OrdinalIgnoreCase);
         }
 
         // An exported item's path starts with its source model's folder; content goes to the target model's folder.

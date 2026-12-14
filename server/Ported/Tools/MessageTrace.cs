@@ -4,6 +4,7 @@ using System.Data.SqlClient;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using XppVsCode.Server.Host;
 
 namespace XppVsCode.Server.Tools
 {
@@ -15,9 +16,17 @@ namespace XppVsCode.Server.Tools
     internal sealed class MessageTrace
     {
         private readonly XRefQuery _xref;
-        private readonly CodeSearch _search = new CodeSearch();
+        private readonly ICodeSearch _search;
+        private readonly IMetadataReaders _readers;
+        private readonly IModelCatalog _catalog;
 
-        public MessageTrace(XRefQuery xref) { _xref = xref; }
+        public MessageTrace(XRefQuery xref, ICodeSearch search, IMetadataReaders readers, IModelCatalog catalog)
+        {
+            _xref = xref;
+            _search = search ?? throw new ArgumentNullException(nameof(search));
+            _readers = readers ?? throw new ArgumentNullException(nameof(readers));
+            _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
+        }
 
         private sealed class LabelEntry
         {
@@ -27,17 +36,17 @@ namespace XppVsCode.Server.Tools
             public int LiteralLength;
         }
 
-        private static readonly Dictionary<string, List<LabelEntry>> Indexes = new Dictionary<string, List<LabelEntry>>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, List<LabelEntry>> Indexes = new Dictionary<string, List<LabelEntry>>(StringComparer.OrdinalIgnoreCase);
         // Label references by their exact text (short texts too), per language: field labels such as "Site".
-        private static readonly Dictionary<string, Dictionary<string, List<string>>> TextIndexes =
+        private readonly Dictionary<string, Dictionary<string, List<string>>> TextIndexes =
             new Dictionary<string, Dictionary<string, List<string>>>(StringComparer.OrdinalIgnoreCase);
-        private static readonly object IndexLock = new object();
+        private readonly object IndexLock = new object();
         private static readonly Regex Placeholder = new Regex(@"%\d", RegexOptions.Compiled);
 
         private static string NormalText(string text) => Regex.Replace(text ?? "", @"\s+", " ").Trim().TrimEnd('.', ' ');
 
         /// <summary>Every label text of one language from all packages (custom first), built once per server.</summary>
-        private static List<LabelEntry> LabelIndex(string language)
+        private List<LabelEntry> LabelIndex(string language)
         {
             lock (IndexLock)
             {
@@ -46,9 +55,9 @@ namespace XppVsCode.Server.Tools
                 var byText = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
                 var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 string suffix = "." + language + ".label.txt";
-                foreach (var folder in CodeSearch.Folders(new[] { "AxLabelFile" }, null))
+                foreach (string folder in _catalog.LabelFolders())
                 {
-                    string dir = Path.Combine(folder.Key, "LabelResources", language);
+                    string dir = Path.Combine(folder, "LabelResources", language);
                     if (!Directory.Exists(dir)) continue;
                     foreach (string path in Directory.EnumerateFiles(dir, "*.label.txt"))
                     {
@@ -91,7 +100,7 @@ namespace XppVsCode.Server.Tools
         }
 
         /// <summary>Labels whose whole text is the given text (any file), e.g. every "Customer group" label.</summary>
-        private static List<string> LabelsWithText(string text, string language)
+        private List<string> LabelsWithText(string text, string language)
         {
             LabelIndex(language);
             lock (IndexLock)
@@ -106,7 +115,7 @@ namespace XppVsCode.Server.Tools
         }
 
         /// <summary>Labels whose literal parts all occur in the message, in order.</summary>
-        private static List<Match> MatchLabels(string message, string language, int max)
+        private List<Match> MatchLabels(string message, string language, int max)
         {
             string msg = Regex.Replace(message ?? "", @"\s+", " ").Trim();
             var matches = new List<Match>();
@@ -221,7 +230,7 @@ namespace XppVsCode.Server.Tools
         internal const string PlatformMandatoryLabel = "@SYS26332";
 
         /// <summary>The field label in a platform mandatory-field message ("Customer group"), or null for other messages.</summary>
-        private static string MandatoryFieldLabel(string message, string language)
+        private string MandatoryFieldLabel(string message, string language)
         {
             var platform = LabelIndex(language).FirstOrDefault(l => l.Reference.Equals(PlatformMandatoryLabel, StringComparison.OrdinalIgnoreCase));
             if (platform == null) return null;
@@ -246,7 +255,7 @@ namespace XppVsCode.Server.Tools
 
         /// <summary>Table fields labelled with the field label (their own label or their EDT's, inherited EDTs included) whose
         /// Mandatory property is Yes on the table or in a table extension.</summary>
-        private static MandatorySearch FindMandatoryFields(SqlConnection conn, string fieldLabel, string language)
+        private MandatorySearch FindMandatoryFields(SqlConnection conn, string fieldLabel, string language)
         {
             var search = new MandatorySearch();
             search.LabelIds.AddRange(LabelsWithText(fieldLabel, language).Take(80));
@@ -345,27 +354,34 @@ namespace XppVsCode.Server.Tools
             return rows;
         }
 
-        /// <summary>The fields whose Mandatory property is Yes in their table or in one of its extensions (read from the
-        /// metadata files; the cross-reference database has no properties).</summary>
-        private static List<Dictionary<string, object>> MandatoryOf(List<FieldRef> fields)
+        /// <summary>The fields whose Mandatory property is Yes in their table or in one of its extensions (read through the
+        /// metadata API; the cross-reference database has no properties).</summary>
+        private List<Dictionary<string, object>> MandatoryOf(List<FieldRef> fields)
         {
             var result = new List<Dictionary<string, object>>();
             if (fields.Count == 0) return result;
             var files = TableFiles();
-            foreach (var table in fields.GroupBy(f => f.Table, StringComparer.OrdinalIgnoreCase).Take(400))
+            var tables = fields.GroupBy(f => f.Table, StringComparer.OrdinalIgnoreCase).Take(400).ToList();
+            // Read the tables and their extensions in parallel first.
+            var elements = new System.Collections.Concurrent.ConcurrentDictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+            var wanted = tables.Where(t => files.ContainsKey(t.Key)).SelectMany(t => files[t.Key].Select(f => f.Extension ?? t.Key)).ToList();
+            _readers.ReadEach("AxTable", wanted.Where(n => n.IndexOf('.') < 0).Distinct(StringComparer.OrdinalIgnoreCase), (n, e) => elements["AxTable/" + n] = e);
+            _readers.ReadEach("AxTableExtension", wanted.Where(n => n.IndexOf('.') > 0).Distinct(StringComparer.OrdinalIgnoreCase), (n, e) => elements["AxTableExtension/" + n] = e);
+            foreach (var table in tables)
             {
                 if (!files.TryGetValue(table.Key, out var tableFiles)) continue;
                 var names = new HashSet<string>(table.Select(f => f.Field), StringComparer.OrdinalIgnoreCase);
                 foreach (var file in tableFiles)
                 {
-                    System.Xml.Linq.XDocument doc;
-                    try { doc = System.Xml.Linq.XDocument.Load(file.Path); } catch { continue; }
-                    foreach (var element in doc.Descendants().Where(e => e.Name.LocalName == "AxTableField" || e.Name.LocalName == "AxTableFieldModification"))
+                    if (!elements.TryGetValue((file.Extension == null ? "AxTable/" : "AxTableExtension/") + (file.Extension ?? table.Key), out object element)) continue;
+                    var members = MetadataValues.Items(element, "Fields").Select(f => Tuple.Create(f, true))
+                        .Concat(MetadataValues.Items(element, "FieldModifications").Select(f => Tuple.Create(f, false)));
+                    foreach (var member in members)
                     {
-                        string name = element.Elements().FirstOrDefault(c => c.Name.LocalName == "Name")?.Value;
-                        string mandatoryValue = element.Elements().FirstOrDefault(c => c.Name.LocalName == "Mandatory")?.Value;
+                        string name = MetadataValues.Value(member.Item1, "Name");
+                        string mandatoryValue = MetadataValues.Value(member.Item1, "Mandatory");
                         if (name == null || !names.Contains(name) || !"Yes".Equals(mandatoryValue, StringComparison.OrdinalIgnoreCase)) continue;
-                        bool added = element.Name.LocalName == "AxTableField";
+                        bool added = member.Item2;
                         result.Add(new Dictionary<string, object>
                         {
                             ["table"] = table.Key, ["field"] = name, ["model"] = file.Model,
@@ -378,35 +394,32 @@ namespace XppVsCode.Server.Tools
             return result.OrderBy(f => (string)f["table"], StringComparer.OrdinalIgnoreCase).ThenBy(f => (string)f["field"], StringComparer.OrdinalIgnoreCase).ToList();
         }
 
-        private sealed class TableFile { public string Path, Model, Extension; }
+        private sealed class TableFile { public string Model, Extension; }
 
-        private static Dictionary<string, List<TableFile>> _tableFiles;
-        private static DateTime _tableFilesAt;
+        private Dictionary<string, List<TableFile>> _tableFiles;
+        private int _tableFilesGeneration = -1;
 
-        /// <summary>Table and table extension files by table name (refreshed every few minutes for new custom elements).</summary>
-        private static Dictionary<string, List<TableFile>> TableFiles()
+        /// <summary>Tables and table extensions by table name, through the metadata API (once per metadata load): your
+        /// models first, then by package and model.</summary>
+        private Dictionary<string, List<TableFile>> TableFiles()
         {
             lock (IndexLock)
             {
-                if (_tableFiles != null && DateTime.UtcNow - _tableFilesAt < TimeSpan.FromMinutes(5)) return _tableFiles;
+                if (_tableFiles != null && _tableFilesGeneration == _readers.Generation) return _tableFiles;
+                var order = _catalog.Models.ToDictionary(m => m.Name, m => (m.IsCustom ? "0|" : "1|") + m.Package + "|" + m.Name, StringComparer.OrdinalIgnoreCase);
+                string Order(string model) => model != null && order.TryGetValue(model, out string o) ? o : "2|";
+                var entries = _readers.NamesWithModel("AxTable").Select(t => new { Table = t.Key, File = new TableFile { Model = t.Value }, Sort = Order(t.Value) + "|0" })
+                    .Concat(_readers.NamesWithModel("AxTableExtension").Where(e => e.Key.IndexOf('.') > 0)
+                        .Select(e => new { Table = e.Key.Substring(0, e.Key.IndexOf('.')), File = new TableFile { Model = e.Value, Extension = e.Key }, Sort = Order(e.Value) + "|1|" + e.Key }))
+                    .OrderBy(e => e.Sort, StringComparer.OrdinalIgnoreCase);
                 var map = new Dictionary<string, List<TableFile>>(StringComparer.OrdinalIgnoreCase);
-                foreach (var folder in CodeSearch.Folders(new[] { "AxTable", "AxTableExtension" }, null))
+                foreach (var e in entries)
                 {
-                    bool extension = Path.GetFileName(folder.Key).Equals("AxTableExtension", StringComparison.OrdinalIgnoreCase);
-                    IEnumerable<string> paths;
-                    try { paths = Directory.EnumerateFiles(folder.Key, "*.xml").ToList(); } catch { continue; }
-                    foreach (string path in paths)
-                    {
-                        string name = Path.GetFileNameWithoutExtension(path);
-                        string table = extension && name.IndexOf('.') > 0 ? name.Substring(0, name.IndexOf('.')) : name;
-                        if (!map.TryGetValue(table, out var list)) map[table] = list = new List<TableFile>();
-                        // Custom folders come first: a table in several roots counts once.
-                        if (!extension && list.Any(f => f.Extension == null)) continue;
-                        list.Add(new TableFile { Path = path, Model = folder.Value, Extension = extension ? name : null });
-                    }
+                    if (!map.TryGetValue(e.Table, out var list)) map[e.Table] = list = new List<TableFile>();
+                    list.Add(e.File);
                 }
                 _tableFiles = map;
-                _tableFilesAt = DateTime.UtcNow;
+                _tableFilesGeneration = _readers.Generation;
                 return map;
             }
         }
@@ -414,7 +427,7 @@ namespace XppVsCode.Server.Tools
         private static readonly Regex Raise = new Regex(@"\b(throw|error|warning|checkFailed|info|Box::\w+|addMessage|Message::)\b", RegexOptions.IgnoreCase);
 
         /// <summary>Places that use a label (cross-reference database), with the code line; raising code first, tests last.</summary>
-        private static List<Dictionary<string, object>> Usages(SqlConnection conn, string reference, int max, out int total, Func<string, bool> related = null)
+        private List<Dictionary<string, object>> Usages(SqlConnection conn, string reference, int max, out int total, Func<string, bool> related = null)
         {
             var rows = new List<Tuple<string, int>>();
             using (var cmd = new SqlCommand(
@@ -449,7 +462,7 @@ namespace XppVsCode.Server.Tools
                 string name = parts[1];
                 var member = parts.Skip(2).Select(p => p == "DataFields" ? "Fields" : p).ToArray();
                 if (!seen.Add(type + "/" + name + "/" + string.Join("/", member))) continue;
-                if (!sourceCache.TryGetValue(type + "/" + name, out var sources)) sourceCache[type + "/" + name] = sources = CodeSearch.SourcesOf(type, name);
+                if (!sourceCache.TryGetValue(type + "/" + name, out var sources)) sourceCache[type + "/" + name] = sources = _search.SourcesOf(type, name);
                 var source = sources?.FirstOrDefault(s => member.Length >= 2 && s.Key.Length >= 2
                     && string.Equals(s.Key[s.Key.Length - 1], member[member.Length - 1], StringComparison.OrdinalIgnoreCase)
                     && (member.Length == 2 || s.Key.Length < 3 || string.Equals(s.Key[s.Key.Length - 3], member[member.Length - 3], StringComparison.OrdinalIgnoreCase)));

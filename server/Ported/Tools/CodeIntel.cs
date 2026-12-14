@@ -38,20 +38,25 @@ namespace XppVsCode.Server.Tools
             "SecurityRoleExtension", "SecurityDutyExtension", "QuerySimpleExtension",
         };
 
-        public CodeIntel(XRefQuery xref, BridgeClient bridge)
+        public CodeIntel(XRefQuery xref, BridgeClient bridge, ExtensionIndex index, CodeExamples examples, MessageTrace messages,
+            ICodeSearch search, SecurityAnalysis security, Host.IModelCatalog catalog)
         {
             _xref = xref;
             _bridge = bridge;
-            _index = new ExtensionIndex(xref);
-            _examples = new CodeExamples(xref);
-            _messages = new MessageTrace(xref);
+            _index = index ?? throw new ArgumentNullException(nameof(index));
+            _examples = examples ?? throw new ArgumentNullException(nameof(examples));
+            _messages = messages ?? throw new ArgumentNullException(nameof(messages));
+            _search = search ?? throw new ArgumentNullException(nameof(search));
+            _security = security ?? throw new ArgumentNullException(nameof(security));
+            _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         }
 
         private readonly MessageTrace _messages;
 
         private readonly CodeExamples _examples;
-        private readonly CodeSearch _search = new CodeSearch();
-        private readonly SecurityAnalysis _security = new SecurityAnalysis();
+        private readonly ICodeSearch _search;
+        private readonly SecurityAnalysis _security;
+        private readonly Host.IModelCatalog _catalog;
 
         public string Handle(string action, string body)
         {
@@ -550,7 +555,7 @@ namespace XppVsCode.Server.Tools
             var config = DynamicsConfigurationReader.ReadActiveConfiguration();
             var store = new LabelStore(config);
             var result = new List<Dictionary<string, object>>();
-            foreach (string file in config.CustomPackageFolders().SelectMany(p => Directory.EnumerateFiles(p, "*." + language + ".label.txt", SearchOption.AllDirectories)))
+            foreach (string file in _catalog.CustomPackageFolders().SelectMany(p => Directory.EnumerateFiles(p, "*." + language + ".label.txt", SearchOption.AllDirectories)))
             {
                 string fileId = Path.GetFileName(file);
                 fileId = fileId.Substring(0, fileId.Length - ("." + language + ".label.txt").Length);

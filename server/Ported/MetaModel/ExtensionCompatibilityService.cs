@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Web.Script.Serialization;
 using Microsoft.Dynamics.AX.Metadata.MetaModel;
+using XppVsCode.Server.Host;
 using Microsoft.Dynamics.AX.Metadata.Providers;
 using Microsoft.Dynamics.AX.Metadata.Service;
 using Microsoft.Dynamics.AX.Metadata.Storage;
@@ -38,11 +39,15 @@ namespace XppVsCode.Server.MetaModel
 
         private readonly IMetadataCore _core;
         private readonly IObjectStore _objects;
+        private readonly IMetadataReaders _readers;
+        private readonly IModelCatalog _catalog;
 
-        public ExtensionCompatibilityService(IMetadataCore core, IObjectStore objects)
+        public ExtensionCompatibilityService(IMetadataCore core, IObjectStore objects, IMetadataReaders readers, IModelCatalog catalog)
         {
             _core = core;
             _objects = objects;
+            _readers = readers ?? throw new ArgumentNullException(nameof(readers));
+            _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         }
 
         private sealed class Finding
@@ -137,9 +142,7 @@ namespace XppVsCode.Server.MetaModel
 
             // Chain of Command: methods your models wrap more than once (the order of the wrappers is not defined).
             var wrappers = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
-            string root = MetaModelBridge.CustomFolder;
-            foreach (string package in Directory.Exists(root) ? Directory.EnumerateDirectories(root) : Enumerable.Empty<string>())
-                foreach (string model in Directory.EnumerateDirectories(package))
+            foreach (string model in CustomModelsInFolderOrder())
                     foreach (string name in Names(model, "AxClass"))
                     {
                         var cls = _core.MetaService.GetClass(name);
@@ -149,7 +152,7 @@ namespace XppVsCode.Server.MetaModel
                         {
                             string key = Describe(target) + "." + method.Name;
                             if (!wrappers.TryGetValue(key, out var list)) wrappers[key] = list = new List<string>();
-                            list.Add(cls.Name + " (" + Path.GetFileName(model) + ")");
+                            list.Add(cls.Name + " (" + model + ")");
                         }
                     }
             var myClasses = Set(Names(folder, "AxClass"));
@@ -297,7 +300,7 @@ namespace XppVsCode.Server.MetaModel
                     }
                 }
             }
-            foreach (string type in Directory.EnumerateDirectories(folder, "Ax*Extension").Select(Path.GetFileName))
+            foreach (string type in _readers.ObjectTypes.Where(t => t.EndsWith("Extension", StringComparison.Ordinal)))
                 foreach (string name in Names(folder, type))
                 {
                     extensions++;
@@ -517,10 +520,7 @@ namespace XppVsCode.Server.MetaModel
 
         private IEnumerable<AxFormExtension> FormExtensionsOf(string formName)
         {
-            string root = MetaModelBridge.CustomFolder;
-            if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) yield break;
-            foreach (string package in Directory.EnumerateDirectories(root))
-                foreach (string model in Directory.EnumerateDirectories(package))
+            foreach (string model in CustomModelsInFolderOrder())
                     foreach (string extension in Names(model, "AxFormExtension").Where(n => n.StartsWith(formName + ".", StringComparison.OrdinalIgnoreCase)))
                     {
                         var ext = _core.MetaService.GetFormExtension(extension);
@@ -542,21 +542,17 @@ namespace XppVsCode.Server.MetaModel
             }
         }
 
-        private string ModelFolder(string modelName)
-        {
-            if (string.IsNullOrWhiteSpace(modelName) || !_core.IsCustomModel(modelName)) return null;
-            string root = MetaModelBridge.CustomFolder;
-            if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return null;
-            return Directory.EnumerateDirectories(root)
-                .Select(package => Path.Combine(package, modelName))
-                .FirstOrDefault(Directory.Exists);
-        }
+        /// <summary>The model's name when it is one of yours, else null.</summary>
+        private string ModelFolder(string modelName) =>
+            string.IsNullOrWhiteSpace(modelName) || !_core.IsCustomModel(modelName) ? null : _catalog.Find(modelName)?.Name;
 
-        private static IEnumerable<string> Names(string modelFolder, string type)
-        {
-            string folder = Path.Combine(modelFolder, type);
-            return Directory.Exists(folder) ? Directory.EnumerateFiles(folder, "*.xml").Select(Path.GetFileNameWithoutExtension) : Enumerable.Empty<string>();
-        }
+        /// <summary>Your models by package, then name.</summary>
+        private IEnumerable<string> CustomModelsInFolderOrder() =>
+            _catalog.CustomModels.OrderBy(m => m.Package, StringComparer.OrdinalIgnoreCase).ThenBy(m => m.Name, StringComparer.OrdinalIgnoreCase).Select(m => m.Name);
+
+        /// <summary>The model's elements of a type through the metadata API, by name.</summary>
+        private IEnumerable<string> Names(string modelName, string type) =>
+            _readers.NamesInModel(type, modelName).OrderBy(n => n, StringComparer.OrdinalIgnoreCase);
 
         /// <summary>Names of a collection property the metadata API exposes (read by reflection; absent collections give nothing).</summary>
         private static IEnumerable<string> Names(object element, string collection)

@@ -183,7 +183,7 @@ namespace XppVsCode.Server
 
         /// <summary>
         /// Cloud-hosted and VHD environments keep every package in PackagesLocalDirectory, which is then both the custom
-        /// and the reference folder; the user's own packages are told apart by their descriptors.
+        /// and the reference folder; the user's own packages are told apart by their models' publisher (Host.ModelCatalog).
         /// </summary>
         public bool SharedStore => HasCustom && ReferenceMetadataFolders.Contains(CustomMetadataFolder, StringComparer.OrdinalIgnoreCase);
 
@@ -192,51 +192,16 @@ namespace XppVsCode.Server
             (HasCustom ? new[] { CustomMetadataFolder } : new string[0]).Concat(ReferenceMetadataFolders)
                 .Where(r => !string.IsNullOrWhiteSpace(r)).Distinct(StringComparer.OrdinalIgnoreCase);
 
-        /// <summary>Package folders of the user's own models.</summary>
-        public IEnumerable<string> CustomPackageFolders()
-        {
-            if (!HasCustom || !Directory.Exists(CustomMetadataFolder)) return Enumerable.Empty<string>();
-            return Directory.GetDirectories(CustomMetadataFolder)
-                .Where(p => Directory.Exists(Path.Combine(p, "Descriptor")) && (!SharedStore || !IsStandardPackage(p)));
-        }
-
-        /// <summary>True when the file or folder belongs to one of the user's own packages.</summary>
+        /// <summary>
+        /// True when the path is in the custom metadata folder of a separate store. On a shared store (cloud-hosted and VHD
+        /// environments keep every package there) only the metadata API's model catalog (<see cref="Host.IModelCatalog"/>)
+        /// tells the user's packages from Microsoft's, so this answers false there.
+        /// </summary>
         public bool IsCustomPath(string path)
         {
-            if (!HasCustom) return false;
+            if (!HasCustom || SharedStore) return false;
             string root = Path.GetFullPath(CustomMetadataFolder).TrimEnd('\\') + "\\";
-            string full = Path.GetFullPath(path);
-            if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return false;
-            if (!SharedStore) return true;
-            string package = full.Substring(root.Length).Split('\\')[0];
-            return package.Length > 0 && !IsStandardPackage(Path.Combine(root, package));
+            return Path.GetFullPath(path).StartsWith(root, StringComparison.OrdinalIgnoreCase);
         }
-
-        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> StandardPackages =
-            new System.Collections.Concurrent.ConcurrentDictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-
-        // Microsoft's when every model in it names Microsoft as the publisher. Not Customization=DoNotAllow: partners seal their own models too.
-        private static bool IsStandardPackage(string packageFolder)
-        {
-            string key = Path.GetFullPath(packageFolder).TrimEnd('\\');
-            if (StandardPackages.TryGetValue(key, out bool known)) return known;
-            var models = new List<System.Xml.Linq.XElement>();
-            try
-            {
-                foreach (string descriptor in Directory.EnumerateFiles(Path.Combine(key, "Descriptor"), "*.xml"))
-                    models.Add(System.Xml.Linq.XDocument.Load(descriptor).Root);
-            }
-            catch
-            {
-                // Unreadable now (e.g. being written): treated as standard, so nothing is edited, and asked again next time.
-                return true;
-            }
-            bool standard = models.Count > 0 && models.All(m =>
-                DescriptorValue(m, "Publisher").StartsWith("Microsoft", StringComparison.OrdinalIgnoreCase));
-            return StandardPackages[key] = standard;
-        }
-
-        private static string DescriptorValue(System.Xml.Linq.XElement model, string name) =>
-            model?.Elements().FirstOrDefault(e => e.Name.LocalName == name)?.Value.Trim() ?? "";
     }
 }

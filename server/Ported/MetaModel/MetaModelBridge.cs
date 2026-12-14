@@ -26,6 +26,8 @@ namespace XppVsCode.Server.MetaModel
     public sealed partial class MetaModelBridge : IObjectStore, IMetadataDiscovery, IElementDesigner, IProjectService, IFormPatternApplier
     {
         private readonly MetadataHost _host;
+        private readonly IModelCatalog _models;
+        private readonly IMetadataReaders _readers;
         private readonly LabelStore _labels;
         private readonly ISecurityGrantPolicy _grants;
         private readonly IQueryJoinRules _queryJoins;
@@ -36,9 +38,12 @@ namespace XppVsCode.Server.MetaModel
         private DateTime _lastProjectStateWrite;
 
         internal MetaModelBridge(MetadataHost host, LabelStore labels, ISecurityGrantPolicy grants, IQueryJoinRules queryJoins,
-            XppVsCode.Server.ElementTypes.Handlers.UserInterface.IFormFieldRules formFields, string projectFile, string projectStateFile = null, string[] workspaceFolders = null)
+            XppVsCode.Server.ElementTypes.Handlers.UserInterface.IFormFieldRules formFields, string projectFile, string projectStateFile = null, string[] workspaceFolders = null,
+            IModelCatalog models = null, IMetadataReaders readers = null)
         {
             _host = host;
+            _models = models ?? new ModelCatalog(host);
+            _readers = readers ?? new MetadataReaders(host);
             _labels = labels;
             _grants = grants ?? throw new ArgumentNullException(nameof(grants));
             _queryJoins = queryJoins ?? throw new ArgumentNullException(nameof(queryJoins));

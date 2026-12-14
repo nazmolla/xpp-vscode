@@ -16,6 +16,28 @@ using Xunit;
 
 namespace XppVsCode.Server.Tests
 {
+    /// <summary>The agent tools composed as Program.Run does, over a metadata host that never loads (no metadata folders).</summary>
+    internal static class TestRouters
+    {
+        public static ToolRouter Create(BridgeClient bridge, IToolListFormat listFormat = null)
+        {
+            var host = new MetadataHost(new DynamicsMetadataConfig());
+            var catalog = new ModelCatalog(host);
+            var readers = new MetadataReaders(host);
+            var xref = new XRefQuery(catalog);
+            var codeSearch = new CodeSearch(new SourceStore(catalog, readers));
+            return new ToolRouter(bridge, new ModelObjectLister(catalog, readers), xref, codeSearch,
+                new CodeExamples(xref, codeSearch, readers, catalog), new SecurityAnalysis(readers, catalog),
+                new MessageTrace(xref, codeSearch, readers, catalog), new ElementSnapshots(readers, catalog), catalog, listFormat ?? new FullToolList());
+        }
+
+        public static SecurityAnalysis Security()
+        {
+            var host = new MetadataHost(new DynamicsMetadataConfig());
+            return new SecurityAnalysis(new MetadataReaders(host), new ModelCatalog(host));
+        }
+    }
+
     public class ResourceExportTests
     {
         [Fact]
@@ -641,7 +663,7 @@ namespace XppVsCode.Server.Tests
         private static MetaModelBridgeServer CreateWithXRef()
         {
             var server = BridgeDispatchTests.Create(new WritePolicyStub());
-            new ToolRouter(new BridgeClient(server)).AddXRefActions(server.Actions);
+            TestRouters.Create(new BridgeClient(server)).AddXRefActions(server.Actions);
             return server;
         }
 
@@ -736,7 +758,7 @@ namespace XppVsCode.Server.Tests
     /// <summary>Agent tool registry and discovery (tools/list): every listed tool is served and every served tool is listed.</summary>
     public class ToolRegistryTests
     {
-        private static ToolRouter CreateRouter() => new ToolRouter(new BridgeClient(BridgeDispatchTests.Create(new AllowAll())));
+        private static ToolRouter CreateRouter() => TestRouters.Create(new BridgeClient(BridgeDispatchTests.Create(new AllowAll())));
 
         private sealed class AllowAll : IWritePolicy
         {
@@ -766,7 +788,7 @@ namespace XppVsCode.Server.Tests
         [Fact]
         public void CompactToolListHasSummariesAndTheSchemaToolServesFullDefinitions()
         {
-            var router = new ToolRouter(new BridgeClient(BridgeDispatchTests.Create(new AllowAll())), new CompactToolList());
+            var router = TestRouters.Create(new BridgeClient(BridgeDispatchTests.Create(new AllowAll())), new CompactToolList());
             var tools = ((System.Collections.ArrayList)ToolsList(router)["tools"]).Cast<Dictionary<string, object>>().ToList();
             Assert.Equal(ExpectedTools, tools.Select(t => (string)t["name"]));
             var create = tools.Single(t => (string)t["name"] == "xpp_create_object");
@@ -847,7 +869,7 @@ namespace XppVsCode.Server.Tests
         [Fact]
         public void WriteToolsOnStandardObjectsReachThePolicy()
         {
-            var router = new ToolRouter(new BridgeClient(BridgeDispatchTests.Create(new DenyStd())));
+            var router = TestRouters.Create(new BridgeClient(BridgeDispatchTests.Create(new DenyStd())));
             string response = router.HandleToolCall("4", "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"xpp_update_object\",\"arguments\":{\"objectType\":\"AxClass\",\"objectName\":\"Std\"}}}");
             Assert.Contains("standard object refused", response);
             Assert.DoesNotContain("bridge reached", response);
@@ -892,7 +914,7 @@ namespace XppVsCode.Server.Tests
         [InlineData("access")]
         public void SecurityOpsWithoutAnObjectNameAskForIt(string op)
         {
-            var result = new SecurityAnalysis().Handle(op, k => null, k => k == "objects" ? new[] { "AxSecurityRole:X" } : null, k => false);
+            var result = TestRouters.Security().Handle(op, k => null, k => k == "objects" ? new[] { "AxSecurityRole:X" } : null, k => false);
             Assert.Equal(false, result["success"]);
             Assert.Contains("objectName", (string)result["message"]);
         }

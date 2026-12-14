@@ -68,12 +68,15 @@ namespace XppVsCode.Server
         private static void Run(DynamicsMetadataConfig config, string projectFile, string projectStateFile, string[] workspaceFolders, bool allowData, string rulesFile, bool fullToolList)
         {
             CallerKind callerKind = ActivityLog.Enabled ? CallerKind.Agent : CallerKind.ExtensionUi;
-            var labels = new LabelStore(config);
+            var host = new MetadataHost(config);
+            var catalog = new ModelCatalog(host);
+            var readers = new MetadataReaders(host);
+            var labels = new LabelStore(config, catalog);
             var grantPolicy = new SecurityGrantPolicy();
             var queryJoins = new QueryJoinRules();
             var formFields = new FormFieldRules();
-            var bridge = new MetaModelBridge(new MetadataHost(config), labels, grantPolicy, queryJoins, formFields, projectFile, projectStateFile, workspaceFolders);
-            var modelProfiles = new ModelProfileService(bridge);
+            var bridge = new MetaModelBridge(host, labels, grantPolicy, queryJoins, formFields, projectFile, projectStateFile, workspaceFolders, catalog, readers);
+            var modelProfiles = new ModelProfileService(bridge, readers);
             var ownershipClassifier = new OwnershipClassifier(bridge, modelProfiles);
             var ownershipPolicy = new OwnershipPolicy(callerKind, ownershipClassifier, modelProfiles);
             var codeExtValidator = new CodeExtensionValidator(bridge, ownershipPolicy);
@@ -119,7 +122,7 @@ namespace XppVsCode.Server
                 elementSystem.GraphMapper,
                 elementSystem.ValidatorRunner);
 
-            var relations = new TableRelationsService(bridge);
+            var relations = new TableRelationsService(bridge, readers, catalog);
             var ruleServices = elementSystem.Rules;
             var conformance = new ModelConformanceChecker(
                 elementSystem.Registry,
@@ -138,22 +141,29 @@ namespace XppVsCode.Server
                 bridge,
                 bridge,
                 ActivityLog.Enabled ? bridge : null);
+            // The agent tools' metadata services: everything through the metadata API, readable from any thread.
+            var xref = new XRefQuery(catalog);
+            var sources = new SourceStore(catalog, readers);
+            var codeSearch = new CodeSearch(sources);
+            var security = new SecurityAnalysis(readers, catalog);
+            var examples = new CodeExamples(xref, codeSearch, readers, catalog);
+            var messages = new MessageTrace(xref, codeSearch, readers, catalog);
             var services = new BridgeServices
             {
                 Objects = bridge,
                 Discovery = bridge,
                 Designer = bridge,
                 Projects = bridge,
-                Builds = new BuildService(bridge),
+                Builds = new BuildService(bridge, readers, catalog),
                 Policy = bridge,
                 Models = new ModelService(bridge, modelProfiles),
                 Labels = new LabelService(bridge, labels),
-                Packages = new ProjectPackageService(bridge),
+                Packages = new ProjectPackageService(bridge, readers),
                 Relations = relations,
                 DataShape = new TableDataShapeService(bridge),
-                DataLineage = new DataLineageService(bridge, labels, relations),
+                DataLineage = new DataLineageService(bridge, labels, relations, security, readers, catalog),
                 Performance = new PerformanceAnalysisService(bridge),
-                Compatibility = new ExtensionCompatibilityService(bridge, bridge),
+                Compatibility = new ExtensionCompatibilityService(bridge, bridge, readers, catalog),
                 Reports = bridge,
                 AgentWrites = ActivityLog.Enabled ? bridge : null,
                 Checkpoints = allowData ? bridge : null,
@@ -168,10 +178,12 @@ namespace XppVsCode.Server
             var bridgeServer = new MetaModelBridgeServer(services);
             var client = new BridgeClient(bridgeServer);
             // Tool search by default: tools/list has names and summaries, xpp_get_tool_schema the full definitions.
-            var router = new ToolRouter(client, fullToolList ? (IToolListFormat)new FullToolList() : new CompactToolList());
+            var router = new ToolRouter(client, new ModelObjectLister(catalog, readers), xref, codeSearch, examples, security, messages,
+                new ElementSnapshots(readers, catalog), catalog, fullToolList ? (IToolListFormat)new FullToolList() : new CompactToolList());
+            var codeIntel = new CodeIntel(xref, client, new ExtensionIndex(xref, sources, catalog), examples, messages, codeSearch, security, catalog);
             router.VerifyCreateObjectEnumCoverage(elementSystem.Registry);
             router.AddXRefActions(bridgeServer.Actions);
-            new McpStdioServer(router, client, Version, allowData ? new DataQueryService() : null, rulesFile).Run();
+            new McpStdioServer(router, client, codeIntel, Version, allowData ? new DataQueryService() : null, rulesFile).Run();
         }
 
         private static string ArgValue(string[] args, string name)

@@ -1,33 +1,28 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Text;
+using XppVsCode.Server.Host;
 
 namespace XppVsCode.Server.Tools
 {
     /// <summary>
-    /// Lists objects in a D365FO model by enumerating metadata file names on disk
-    /// (&lt;Root&gt;\&lt;Package&gt;\&lt;Model&gt;\&lt;AxType&gt;\&lt;Name&gt;.xml). Runs entirely in the MCP
-    /// server process: no MetaModel API, no VS UI thread, no XML parsing.
+    /// Lists the objects of a D365FO model per type through the metadata API (the model manifest and each type's
+    /// ListObjectsForModel). Runs on any thread: the readers use metadata providers of their own.
     /// </summary>
     internal sealed class ModelObjectLister
     {
         private const int DefaultLimit = 200;
         private const int MaxLimit = 1000;
-        private static readonly TimeSpan CacheTtl = TimeSpan.FromMinutes(5);
 
-        private sealed class ModelLocation
+        private readonly IModelCatalog _catalog;
+        private readonly IMetadataReaders _readers;
+
+        public ModelObjectLister(IModelCatalog catalog, IMetadataReaders readers)
         {
-            public string Name;
-            public string Package;
-            public string Folder;
-            public bool IsCustom;
+            _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
+            _readers = readers ?? throw new ArgumentNullException(nameof(readers));
         }
-
-        private readonly object _lock = new object();
-        private Dictionary<string, ModelLocation> _models;
-        private DateTime _modelsLoadedUtc;
 
         public string Handle(string idToken, string json)
         {
@@ -67,15 +62,12 @@ namespace XppVsCode.Server.Tools
             }
         }
 
-        private static string BuildSummary(ModelLocation model)
-        {
-            var counts = new List<KeyValuePair<string, int>>();
-            foreach (string dir in Directory.EnumerateDirectories(model.Folder, "Ax*"))
-            {
-                int n = Directory.EnumerateFiles(dir, "*.xml").Count();
-                if (n > 0) counts.Add(new KeyValuePair<string, int>(Path.GetFileName(dir), n));
-            }
+        private List<KeyValuePair<string, int>> Counts(ModelEntry model) =>
+            _readers.ObjectTypes.Select(t => new KeyValuePair<string, int>(t, _readers.NamesInModel(t, model.Name).Count)).Where(c => c.Value > 0).ToList();
 
+        private string BuildSummary(ModelEntry model)
+        {
+            var counts = Counts(model);
             var sb = new StringBuilder();
             AppendModelHeader(sb, model);
             sb.AppendLine("Total objects: " + counts.Sum(c => c.Value));
@@ -88,23 +80,19 @@ namespace XppVsCode.Server.Tools
             return sb.ToString();
         }
 
-        private static string BuildListing(string idToken, ModelLocation model, string objectType,
+        private string BuildListing(string idToken, ModelEntry model, string objectType,
             string nameFilter, int offset, int limit)
         {
-            string typeFolder = Path.Combine(model.Folder, objectType);
-            if (!Directory.Exists(typeFolder))
+            var all = _readers.IsObjectType(objectType) ? _readers.NamesInModel(objectType, model.Name) : new List<string>();
+            if (all.Count == 0)
             {
-                var available = Directory.EnumerateDirectories(model.Folder, "Ax*")
-                    .Where(d => Directory.EnumerateFiles(d, "*.xml").Any())
-                    .Select(Path.GetFileName)
-                    .OrderBy(n => n, StringComparer.OrdinalIgnoreCase);
+                var available = Counts(model).Select(c => c.Key).OrderBy(n => n, StringComparer.OrdinalIgnoreCase);
                 return JsonHelpers.BuildToolResult(idToken,
                     "Model '" + model.Name + "' has no " + objectType + " objects. Types present: "
                     + string.Join(", ", available));
             }
 
-            var names = Directory.EnumerateFiles(typeFolder, "*.xml")
-                .Select(Path.GetFileNameWithoutExtension);
+            IEnumerable<string> names = all;
             if (!string.IsNullOrWhiteSpace(nameFilter))
             {
                 string f = nameFilter.Trim();
@@ -127,100 +115,44 @@ namespace XppVsCode.Server.Tools
             return JsonHelpers.BuildToolResult(idToken, sb.ToString().TrimEnd());
         }
 
-        private static void AppendModelHeader(StringBuilder sb, ModelLocation model)
+        private static void AppendModelHeader(StringBuilder sb, ModelEntry model)
         {
             sb.AppendLine("Model: " + model.Name + "  Package: " + model.Package
                 + "  (" + (model.IsCustom ? "custom, editable" : "reference, read-only") + ")");
         }
 
-        private ModelLocation ResolveModel(string modelName, out string error)
+        private ModelEntry ResolveModel(string modelName, out string error)
         {
             error = null;
-            lock (_lock)
+            var models = _catalog.Models;
+            var model = _catalog.Find(modelName);
+            if (model != null) return model;
+
+            // Agents often pass the package name (ApplicationSuite) instead of the model (Foundation).
+            var inPackage = models.Where(m => string.Equals(m.Package, modelName, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (inPackage.Count == 1) return inPackage[0];
+
+            if (models.Count == 0)
             {
-                bool fresh = _models != null && DateTime.UtcNow - _modelsLoadedUtc < CacheTtl;
-                if (!fresh) LoadModels();
-
-                // A miss on a cached index may be a newly created model; rebuild once.
-                if (!_models.TryGetValue(modelName, out var model) && fresh)
-                {
-                    LoadModels();
-                    _models.TryGetValue(modelName, out model);
-                }
-                if (model != null) return model;
-
-                // Agents often pass the package name (ApplicationSuite) instead of the model (Foundation).
-                var inPackage = _models.Values.Where(m => string.Equals(m.Package, modelName, StringComparison.OrdinalIgnoreCase))
-                    .Distinct().ToList();
-                if (inPackage.Count == 1) return inPackage[0];
-
-                if (_models.Count == 0)
-                {
-                    error = "No D365FO metadata folders found. Check the active D365FO configuration (XPPConfig) on this machine.";
-                    return null;
-                }
-                if (inPackage.Count > 1)
-                {
-                    error = "'" + modelName + "' is a package with several models: " + string.Join(", ", inPackage.Select(m => m.Name).Distinct())
-                        + ". Pass one of these model names.";
-                    return null;
-                }
-
-                var similar = _models.Keys
-                    .Where(k => k.IndexOf(modelName, StringComparison.OrdinalIgnoreCase) >= 0)
-                    .OrderBy(k => k, StringComparer.OrdinalIgnoreCase)
-                    .Take(10)
-                    .ToList();
-                error = "Model '" + modelName + "' not found."
-                    + (similar.Count > 0 ? " Similar models: " + string.Join(", ", similar) : " Use xpp_list_models to see model names.");
+                error = "No D365FO metadata folders found. Check the active D365FO configuration (XPPConfig) on this machine.";
                 return null;
             }
-        }
-
-        private void LoadModels()
-        {
-            var models = new Dictionary<string, ModelLocation>(StringComparer.OrdinalIgnoreCase);
-            var config = DynamicsConfigurationReader.ReadActiveConfiguration();
-
-            // Custom root first so custom models win over same-named reference copies.
-            var roots = new List<KeyValuePair<string, bool>>();
-            if (config.HasCustom) roots.Add(new KeyValuePair<string, bool>(config.CustomMetadataFolder, true));
-            foreach (string r in config.ReferenceMetadataFolders) roots.Add(new KeyValuePair<string, bool>(r, false));
-            if (roots.Count == 0)
+            if (inPackage.Count > 1)
             {
-                foreach (string r in new[] { @"K:\AosService\PackagesLocalDirectory", @"C:\AosService\PackagesLocalDirectory" })
-                    if (Directory.Exists(r)) roots.Add(new KeyValuePair<string, bool>(r, false));
+                error = "'" + modelName + "' is a package with several models: " + string.Join(", ", inPackage.Select(m => m.Name).Distinct().OrderBy(n => n, StringComparer.OrdinalIgnoreCase))
+                    + ". Pass one of these model names.";
+                return null;
             }
 
-            foreach (var root in roots)
-            {
-                if (!Directory.Exists(root.Key)) continue;
-                foreach (string packageDir in Directory.EnumerateDirectories(root.Key))
-                {
-                    string descriptorDir = Path.Combine(packageDir, "Descriptor");
-                    if (!Directory.Exists(descriptorDir)) continue;
-
-                    foreach (string descriptor in Directory.EnumerateFiles(descriptorDir, "*.xml"))
-                    {
-                        string name = Path.GetFileNameWithoutExtension(descriptor);
-                        string modelFolder = Path.Combine(packageDir, name);
-                        if (models.ContainsKey(name) || !Directory.Exists(modelFolder)) continue;
-                        models[name] = new ModelLocation
-                        {
-                            Name = name,
-                            Package = Path.GetFileName(packageDir),
-                            Folder = modelFolder,
-                            IsCustom = root.Value && config.IsCustomPath(packageDir)
-                        };
-                    }
-                }
-            }
-
-            _models = models;
-            _modelsLoadedUtc = DateTime.UtcNow;
-            McpLogger.Log("ModelObjectLister indexed " + models.Count + " models from " + roots.Count + " root(s).");
+            var similar = models.Select(m => m.Name)
+                .Where(k => k.IndexOf(modelName, StringComparison.OrdinalIgnoreCase) >= 0)
+                .OrderBy(k => k, StringComparer.OrdinalIgnoreCase)
+                .Take(10)
+                .ToList();
+            error = "Model '" + modelName + "' not found."
+                + (similar.Count > 0 ? " Similar models: " + string.Join(", ", similar) : " Use xpp_list_models to see model names.");
+            return null;
         }
-
         private static int ParseInt(string s, int fallback) =>
             int.TryParse(s, out int v) ? v : fallback;
     }

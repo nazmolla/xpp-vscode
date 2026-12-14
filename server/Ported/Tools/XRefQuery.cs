@@ -18,6 +18,13 @@ namespace XppVsCode.Server.Tools
         private const string KnownSchemaVersionPrefix = "1.0.";
         private static readonly TimeSpan HealthTtl = TimeSpan.FromMinutes(2);
 
+        private readonly Host.IModelCatalog _models;
+
+        public XRefQuery(Host.IModelCatalog models)
+        {
+            _models = models ?? throw new ArgumentNullException(nameof(models));
+        }
+
         private static readonly Dictionary<string, string> TypeToFolder = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             { "AxClass", "Classes" }, { "AxTable", "Tables" }, { "AxForm", "Forms" }, { "AxEnum", "Enums" },
@@ -352,7 +359,7 @@ namespace XppVsCode.Server.Tools
             lock (_lock) _health = null;
         }
 
-        private static Health CheckHealth()
+        private Health CheckHealth()
         {
             var h = new Health { CheckedUtc = DateTime.UtcNow };
             var config = DynamicsConfigurationReader.ReadActiveConfiguration();
@@ -421,7 +428,7 @@ namespace XppVsCode.Server.Tools
                     using (var r = cmd.ExecuteReader())
                         while (r.Read()) modules.Add(r.GetString(0));
 
-                    var missing = config.CustomPackageFolders().Select(Path.GetFileName).Where(p => !modules.Contains(p)).ToList();
+                    var missing = _models.CustomModels.Select(m => m.Package).Distinct(StringComparer.OrdinalIgnoreCase).Where(p => !modules.Contains(p)).ToList();
                     if (missing.Count > 0)
                         h.Warnings.Add("Custom package(s) not in the cross-reference database: " + string.Join(", ", missing)
                             + ". References from their code are NOT included; build them with 'Build cross reference data' enabled.");
@@ -551,7 +558,7 @@ namespace XppVsCode.Server.Tools
 
         // ── Rendering ──
 
-        private static string Render(Health health, string objectType, string objectName, string memberName, int kind,
+        private string Render(Health health, string objectType, string objectName, string memberName, int kind,
             List<RefRow> rows, int max)
         {
             var sb = new StringBuilder();
@@ -588,24 +595,8 @@ namespace XppVsCode.Server.Tools
             return sb.ToString().TrimEnd();
         }
 
-        private static HashSet<string> _loadedPackages;
-
-        // Packages whose metadata is on this machine (folders under the custom and reference metadata roots).
-        private static HashSet<string> LoadedPackages()
-        {
-            if (_loadedPackages != null) return _loadedPackages;
-            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            try
-            {
-                var config = DynamicsConfigurationReader.ReadActiveConfiguration();
-                foreach (string root in config.MetadataRoots().Where(System.IO.Directory.Exists))
-                    foreach (string dir in System.IO.Directory.GetDirectories(root))
-                        if (System.IO.Directory.Exists(System.IO.Path.Combine(dir, "Descriptor")))
-                            set.Add(System.IO.Path.GetFileName(dir));
-            }
-            catch (Exception ex) { McpLogger.Log("Listing packages failed: " + ex.Message); }
-            return _loadedPackages = set;
-        }
+        // Packages whose metadata is on this machine (the metadata API's installed models).
+        private HashSet<string> LoadedPackages() => new HashSet<string>(_models.Packages(), StringComparer.OrdinalIgnoreCase);
 
         private static void AppendWarnings(StringBuilder sb, Health health)
         {

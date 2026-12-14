@@ -566,7 +566,7 @@ namespace XppVsCode.Server.MetaModel
                 .Select(d => new KeyValuePair<string, string>(StrVal(d, "name"), displayNames[StrVal(d, "name")])).ToList();
             var targetTableSet = new HashSet<string>(descs.Select(d => StrVal(d, "name")), StringComparer.OrdinalIgnoreCase);
 
-            var secIndex = SecurityAnalysis.Get();
+            var secIndex = _security.Get();
             var xdsPolicies = ScanSecurityPolicies();
             var specs = new List<BiSecurityRole>();
             var roleSummaries = new List<Dictionary<string, object>>();
@@ -866,33 +866,23 @@ namespace XppVsCode.Server.MetaModel
             public List<string> ConstrainedTables = new List<string>();
         }
 
-        private static List<SecurityPolicyInfo> ScanSecurityPolicies()
+        private List<SecurityPolicyInfo> ScanSecurityPolicies()
         {
-            var result = new List<SecurityPolicyInfo>();
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var kv in CodeSearch.Folders(new[] { "AxSecurityPolicy" }, null))
+            var result = new System.Collections.Concurrent.ConcurrentBag<SecurityPolicyInfo>();
+            var models = _readers.NamesWithModel("AxSecurityPolicy").GroupBy(n => n.Key, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Value, StringComparer.OrdinalIgnoreCase);
+            var order = _catalog.Models.ToDictionary(m => m.Name, m => (m.IsCustom ? "0|" : "1|") + m.Package + "|" + m.Name + "|", StringComparer.OrdinalIgnoreCase);
+            _readers.ReadEach("AxSecurityPolicy", models.Keys, (name, element) =>
             {
-                foreach (string file in Directory.EnumerateFiles(kv.Key, "*.xml"))
-                {
-                    string name = Path.GetFileNameWithoutExtension(file);
-                    if (!seen.Add(name)) continue;
-                    try
-                    {
-                        var root = XDocument.Load(file).Root;
-                        if (root == null) continue;
-                        var info = ParseSecurityPolicy(root, name);
-                        if (info != null) result.Add(info);
-                    }
-                    catch (System.Xml.XmlException) { }
-                    catch (IOException) { }
-                }
-            }
-            return result;
+                var info = ParseSecurityPolicy(element, name);
+                if (info != null) result.Add(info);
+            });
+            // In the order of the models (yours first, then by package and model), then by name.
+            return result.OrderBy(r => (models[r.Name] != null && order.TryGetValue(models[r.Name], out string o) ? o : "2|") + r.Name, StringComparer.OrdinalIgnoreCase).ToList();
         }
 
-        internal static SecurityPolicyInfo ParseSecurityPolicy(XElement root, string name)
+        internal static SecurityPolicyInfo ParseSecurityPolicy(object policy, string name)
         {
-            string Val(string el) => root.Elements().FirstOrDefault(e => e.Name.LocalName == el)?.Value?.Trim() ?? "";
+            string Val(string property) => MetadataValues.Value(policy, property)?.Trim() ?? "";
             if (string.Equals(Val("Enabled"), "No", StringComparison.OrdinalIgnoreCase)) return null;
             var info = new SecurityPolicyInfo
             {
@@ -901,14 +891,20 @@ namespace XppVsCode.Server.MetaModel
                 ContextString = Val("ContextString"), Operation = Val("Operation"),
             };
             info.UsesMyTempTable = info.Query.StartsWith("My", StringComparison.Ordinal) || info.PrimaryTable.StartsWith("My", StringComparison.Ordinal);
-            foreach (var ct in root.Descendants().Where(e => e.Name.LocalName == "AxSecurityPolicyConstrainedEntity"
-                || e.Name.LocalName == "AxSecurityPolicyConstrainedTable" || e.Name.LocalName == "AxSecurityPolicyConstrainedExpression"))
+            AddConstrainedTables(info, MetadataValues.Items(policy, "ConstrainedTables"));
+            return info;
+        }
+
+        // Expressions nest their own constrained tables.
+        private static void AddConstrainedTables(SecurityPolicyInfo info, IEnumerable<object> entities)
+        {
+            foreach (var ct in entities)
             {
-                string ctName = ct.Elements().FirstOrDefault(e => e.Name.LocalName == "Name")?.Value?.Trim();
+                string ctName = MetadataValues.Value(ct, "Name")?.Trim();
                 if (!string.IsNullOrEmpty(ctName) && !info.ConstrainedTables.Contains(ctName, StringComparer.OrdinalIgnoreCase))
                     info.ConstrainedTables.Add(ctName);
+                AddConstrainedTables(info, MetadataValues.Items(ct, "ConstrainedTables"));
             }
-            return info;
         }
 
         private static List<SecurityAnalysis.Privilege> CollectRolePrivileges(SecurityAnalysis.Index idx, string roleName)

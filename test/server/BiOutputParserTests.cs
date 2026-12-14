@@ -19,18 +19,21 @@ namespace XppVsCode.Server.Tests
         [Fact]
         public void XdsInventoryIncludesNestedPolymorphicEntitiesAndPolicyContext()
         {
-            var root = XElement.Parse(@"<AxSecurityPolicy xmlns:i='http://www.w3.org/2001/XMLSchema-instance'>
-                <PrimaryTable>XvsPrimary</PrimaryTable><Query>XvsQuery</Query>
-                <ContextType>RoleName</ContextType><ContextString>XvsContext</ContextString><RoleName>XvsRole</RoleName><Operation>AllOperations</Operation>
-                <ConstrainedTables><AxSecurityPolicyConstrainedEntity i:type='AxSecurityPolicyConstrainedExpression'>
-                <Name>XvsParent</Name><ConstrainedTables><AxSecurityPolicyConstrainedEntity i:type='AxSecurityPolicyConstrainedTable'>
-                <Name>XvsChild</Name></AxSecurityPolicyConstrainedEntity></ConstrainedTables>
-                </AxSecurityPolicyConstrainedEntity></ConstrainedTables></AxSecurityPolicy>");
+            var child = new Microsoft.Dynamics.AX.Metadata.MetaModel.AxSecurityPolicyConstrainedTable { Name = "XvsChild" };
+            var parent = new Microsoft.Dynamics.AX.Metadata.MetaModel.AxSecurityPolicyConstrainedExpression { Name = "XvsParent" };
+            parent.ConstrainedTables.Add(child);
+            var root = new Microsoft.Dynamics.AX.Metadata.MetaModel.AxSecurityPolicy
+            {
+                Name = "XvsPolicy", PrimaryTable = "XvsPrimary", Query = "XvsQuery",
+                ContextType = Microsoft.Dynamics.AX.Metadata.Core.MetaModel.SecurityPolicyContextType.RoleName, ContextString = "XvsContext", RoleName = "XvsRole",
+                Operation = Microsoft.Dynamics.AX.Metadata.Core.MetaModel.SecurityPolicyApplicability.AllOperations,
+            };
+            root.ConstrainedTables.Add(parent);
             var policy = DataLineageService.ParseSecurityPolicy(root, "XvsPolicy");
             Assert.Equal(new[] { "XvsParent", "XvsChild" }, policy.ConstrainedTables);
             Assert.Equal("XvsContext", policy.ContextString);
             Assert.Equal("AllOperations", policy.Operation);
-            root.Add(new XElement("Enabled", "No"));
+            root.Enabled = Microsoft.Dynamics.AX.Metadata.Core.MetaModel.NoYes.No;
             Assert.Null(DataLineageService.ParseSecurityPolicy(root, "XvsPolicy"));
         }
 

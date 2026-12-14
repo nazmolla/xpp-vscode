@@ -253,7 +253,7 @@ namespace XppVsCode.Server.Tests
             Assert.Empty(missing);
 
             // Also verify Tools.json xpp_create_object.inputSchema.properties.objectType.enum lists all canonical authorable types.
-            var router = new XppVsCode.Server.Tools.ToolRouter(new XppVsCode.Server.Tools.BridgeClient(null));
+            var router = TestRouters.Create(new XppVsCode.Server.Tools.BridgeClient(null));
             router.VerifyCreateObjectEnumCoverage(registry);
         }
 

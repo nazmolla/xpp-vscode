@@ -17,12 +17,13 @@ namespace XppVsCode.Server
         private readonly string _version;
         private readonly string _instructions;
         private readonly DataQueryService _data;
-        private CodeIntel _codeIntel;
+        private readonly CodeIntel _codeIntel;
 
-        public McpStdioServer(ToolRouter router, BridgeClient bridge, string version, DataQueryService data = null, string rulesFile = null)
+        public McpStdioServer(ToolRouter router, BridgeClient bridge, CodeIntel codeIntel, string version, DataQueryService data = null, string rulesFile = null)
         {
             _router = router;
             _bridge = bridge;
+            _codeIntel = codeIntel ?? throw new ArgumentNullException(nameof(codeIntel));
             _version = version;
             _data = data;
             _instructions = LoadInstructions() + TeamRules(rulesFile);
@@ -122,7 +123,7 @@ namespace XppVsCode.Server
                 case "xpp/lang":
                     // Language features of the VS Code extension (its own server process): raw JSON results.
                     string langParams = JsonHelpers.ExtractNestedObject(json, "params") ?? "{}";
-                    _codeIntel = _codeIntel ?? new CodeIntel(_router.XRef, _bridge);
+
                     return JsonHelpers.BuildResult(idToken, _codeIntel.Handle(JsonHelpers.ExtractJsonString(langParams, "action"),
                         JsonHelpers.ExtractNestedObject(langParams, "body") ?? "{}"));
                 case "xpp/data":

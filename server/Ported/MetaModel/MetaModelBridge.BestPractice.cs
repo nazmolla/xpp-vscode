@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using XppVsCode.Server.Host;
 using System.Text.RegularExpressions;
 using Microsoft.Dynamics.AX.Metadata.MetaModel;
 using UiForms = XppVsCode.Server.ElementTypes.Handlers.UserInterface.FormAuthoringSupport;
@@ -356,26 +357,23 @@ namespace XppVsCode.Server.MetaModel
                 warnings.Add("Class " + cls.Name + " is a Chain of Command extension: declare it final.");
         }
 
-        /// <summary>Whether a privilege of the menu item's model has it as an entry point (scans that model's privilege files).</summary>
+        /// <summary>Whether a privilege of the menu item's model has it as an entry point (that model's privileges through the metadata API).</summary>
         private bool PrivilegeGrants(string objectType, string itemName)
         {
             try
             {
                 string model = ModelOf(objectType, itemName);
-                var config = DynamicsConfigurationReader.ReadActiveConfiguration();
-                foreach (string root in new[] { config.CustomMetadataFolder }.Concat(config.ReferenceMetadataFolders)
-                             .Where(r => !string.IsNullOrEmpty(r) && Directory.Exists(r)).Distinct(StringComparer.OrdinalIgnoreCase))
-                    foreach (string package in Directory.GetDirectories(root))
-                    {
-                        string dir = Path.Combine(package, model ?? "", "AxSecurityPrivilege");
-                        if (!Directory.Exists(dir)) continue;
-                        string needle = "<ObjectName>" + itemName + "</ObjectName>";
-                        if (Directory.EnumerateFiles(dir, "*.xml").Any(f => File.ReadAllText(f).IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0))
-                            return true;
-                    }
+                if (string.IsNullOrEmpty(model)) return false;
+                bool found = false;
+                _readers.ReadEach("AxSecurityPrivilege", _readers.NamesInModel("AxSecurityPrivilege", model), (name, privilege) =>
+                {
+                    if (MetadataValues.Items(privilege, "EntryPoints").Concat(MetadataValues.Items(privilege, "DirectAccessPermissions"))
+                            .Any(p => string.Equals(MetadataValues.Value(p, "ObjectName"), itemName, StringComparison.OrdinalIgnoreCase)))
+                        found = true;
+                }, () => found);
+                return found;
             }
             catch { return true; }
-            return false;
         }
     }
 }

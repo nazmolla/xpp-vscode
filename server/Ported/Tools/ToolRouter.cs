@@ -13,15 +13,17 @@ namespace XppVsCode.Server.Tools
     {
         private readonly BridgeClient _bridge;
         private readonly DocSearchHandler _docSearch;
-        private readonly ModelObjectLister _modelLister = new ModelObjectLister();
-        private readonly XRefQuery _xref = new XRefQuery();
+        private readonly ModelObjectLister _modelLister;
+        private readonly Host.IElementSnapshots _snapshots;
+        private readonly Host.IModelCatalog _catalog;
+        private readonly XRefQuery _xref;
         internal XRefQuery XRef => _xref;
-        private readonly CodeSearch _codeSearch = new CodeSearch();
-        private CodeExamples _examples;
-        private CodeExamples Examples => _examples ?? (_examples = new CodeExamples(_xref));
-        private readonly SecurityAnalysis _security = new SecurityAnalysis();
-        private MessageTrace _messageTrace;
-        private MessageTrace Messages => _messageTrace ?? (_messageTrace = new MessageTrace(_xref));
+        private readonly ICodeSearch _codeSearch;
+        private readonly CodeExamples _examples;
+        private CodeExamples Examples => _examples;
+        private readonly SecurityAnalysis _security;
+        private readonly MessageTrace _messageTrace;
+        private MessageTrace Messages => _messageTrace;
 
         /// <summary>The bridge actions served from the cross-reference database; they don't use the metadata API and run at once.</summary>
         public void AddXRefActions(MetaModel.BridgeActionRegistry actions)
@@ -74,13 +76,18 @@ namespace XppVsCode.Server.Tools
         private const int MaxInlineMethodSourceChars = 40000;
 
 
-        public ToolRouter(BridgeClient bridge) : this(bridge, new FullToolList())
-        {
-        }
-
-        public ToolRouter(BridgeClient bridge, IToolListFormat listFormat)
+        public ToolRouter(BridgeClient bridge, ModelObjectLister modelLister, XRefQuery xref, ICodeSearch codeSearch, CodeExamples examples,
+            SecurityAnalysis security, MessageTrace messages, Host.IElementSnapshots snapshots, Host.IModelCatalog catalog, IToolListFormat listFormat)
         {
             _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
+            _modelLister = modelLister ?? throw new ArgumentNullException(nameof(modelLister));
+            _xref = xref ?? throw new ArgumentNullException(nameof(xref));
+            _codeSearch = codeSearch ?? throw new ArgumentNullException(nameof(codeSearch));
+            _examples = examples ?? throw new ArgumentNullException(nameof(examples));
+            _security = security ?? throw new ArgumentNullException(nameof(security));
+            _messageTrace = messages ?? throw new ArgumentNullException(nameof(messages));
+            _snapshots = snapshots ?? throw new ArgumentNullException(nameof(snapshots));
+            _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
             _docSearch = new DocSearchHandler();
             RegisterTools();
             _tools.AttachDefinitions(McpToolRegistry.LoadDefinitions(), listFormat ?? throw new ArgumentNullException(nameof(listFormat)));
@@ -171,7 +178,7 @@ namespace XppVsCode.Server.Tools
             t.Add("xpp_check_best_practice", None, (id, json) => DelegateToBridge(id, json, "best_practice"));
             t.Add("xpp_package", None, (id, json) => DelegateToBridge(id, json, "create_package"));
             t.Add("xpp_diff_changes", None, (id, json) => JsonHelpers.BuildToolResult(id,
-                ChangedElementsReport.Report(JsonHelpers.ExtractArgString(JsonHelpers.ExtractToolArgumentsObject(json), "baseBranch"))));
+                ChangedElementsReport.Report(JsonHelpers.ExtractArgString(JsonHelpers.ExtractToolArgumentsObject(json), "baseBranch"), _catalog)));
             // Analysis
             t.Add("xpp_analyze_security", Read, HandleAnalyzeSecurity);
             t.Add("xpp_analyze_performance", Read, HandleAnalyzePerformance);
@@ -498,11 +505,12 @@ namespace XppVsCode.Server.Tools
             string objectType = JsonHelpers.ExtractJsonString(args ?? "{}", "objectType");
             string objectName = JsonHelpers.ExtractJsonString(args ?? "{}", "objectName");
             bool write = _tools.Find(toolName)?.Is(ToolTraits.WritesElement) == true;
-            string snapshot = write ? Host.ActivityLog.Snapshot(objectType, objectName) : null;
+            string snapshot = write ? _snapshots.Save(objectType, objectName) : null;
             var watch = System.Diagnostics.Stopwatch.StartNew();
             string response = DispatchTool(idToken, json, toolName);
             bool failed = response == null || response.Contains("\"isError\":true") || response.Contains("\"error\":{");
-            Host.ActivityLog.Write(toolName, args, watch.ElapsedMilliseconds, !failed, objectType, objectName, snapshot, write);
+            string after = write && !failed ? _snapshots.Save(objectType, objectName) : null;
+            Host.ActivityLog.Write(toolName, args, watch.ElapsedMilliseconds, !failed, objectType, objectName, snapshot, after, write);
             return response;
         }
 
@@ -1202,7 +1210,7 @@ namespace XppVsCode.Server.Tools
                 string name = r.TryGetValue("objectName", out object n) ? n as string : null;
                 var path = (r.TryGetValue("memberPath", out object mp) ? mp as object[] : null)?.Select(x => x as string == "DataFields" ? "Fields" : x as string).ToArray() ?? new string[0];
                 if (type == null || name == null || !seen.Add(type + "/" + name + "/" + string.Join("/", path))) continue;
-                if (!sourceCache.TryGetValue(type + "/" + name, out var sources)) sourceCache[type + "/" + name] = sources = CodeSearch.SourcesOf(type, name);
+                if (!sourceCache.TryGetValue(type + "/" + name, out var sources)) sourceCache[type + "/" + name] = sources = _codeSearch.SourcesOf(type, name);
                 var source = sources?.FirstOrDefault(sx => path.Length >= 2 && sx.Key.Length >= 2
                     && string.Equals(sx.Key[sx.Key.Length - 1], path[path.Length - 1], StringComparison.OrdinalIgnoreCase)
                     && (path.Length == 2 || sx.Key.Length < 3 || string.Equals(sx.Key[sx.Key.Length - 3], path[path.Length - 3], StringComparison.OrdinalIgnoreCase)));

@@ -17,14 +17,14 @@ namespace XppVsCode.Server.Tools
     {
         private static readonly Regex ElementPath = new Regex(@"^(Ax\w+)/([^/]+)\.xml$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-        public static string Report(string baseBranch)
+        /// <param name="models">The installed models (metadata API): Git runs in the folders of your models.</param>
+        public static string Report(string baseBranch, Host.IModelCatalog models)
         {
             string root = MetaModelBridge.CustomFolder;
             if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return "No custom metadata folder is configured.";
             var changes = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             int repos = 0;
-            foreach (string package in Directory.EnumerateDirectories(root))
-                foreach (string model in Directory.EnumerateDirectories(package))
+            foreach (string model in models.CustomModels.Select(m => m.Folder).Where(f => f != null && Directory.Exists(f)))
                 {
                     string prefix = Git(model, "rev-parse --show-prefix");
                     if (prefix == null) continue;

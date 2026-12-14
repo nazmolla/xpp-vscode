@@ -18,8 +18,13 @@ namespace XppVsCode.Server.MetaModel
     {
         private readonly IMetadataCore _core;
 
-        public BuildService(IMetadataCore core)
+        private readonly IMetadataReaders _readers;
+        private readonly IModelCatalog _catalog;
+
+        public BuildService(IMetadataCore core, IMetadataReaders readers, IModelCatalog catalog)
         {
+            _readers = readers ?? throw new ArgumentNullException(nameof(readers));
+            _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
             _core = core;
         }
 
@@ -186,7 +191,7 @@ namespace XppVsCode.Server.MetaModel
                     ["message"] = "BUILD FAILED: building or copying the projects and assemblies " + project.Caption + " references.\n" + Tail(log.ToString(), 3000),
                 });
 
-            var labelIds = LabelFileIds(Path.Combine(packageFolder, model.Name, "AxLabelFile"));
+            var labelIds = _readers.NamesInModel("AxLabelFile", model.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (labelIds.Count > 0)
             {
                 int labelExit = RunTool(Path.Combine(bin, "LabelC.exe"), new[]
@@ -241,8 +246,9 @@ namespace XppVsCode.Server.MetaModel
             if (success)
             {
                 var reportLog = new StringBuilder();
-                bool hasReports = Host.ReportCompiler.ReportNames(packageFolder).Count > 0;
-                int reportExit = Host.ReportCompiler.Compile(config, package, packageFolder, logDir, reportLog, out string reportXml);
+                var reportNames = ReportNames(package);
+                bool hasReports = reportNames.Count > 0;
+                int reportExit = Host.ReportCompiler.Compile(config, package, packageFolder, reportNames, PackageFolders(), logDir, reportLog, out string reportXml);
                 var reportDiagnostics = hasReports && File.Exists(reportXml) ? ParseBuildDiagnostics(reportXml).Where(d => !string.Equals(d.Severity, "Informational", StringComparison.OrdinalIgnoreCase)).ToList() : new List<BuildDiagnostic>();
                 foreach (var d in reportDiagnostics.Where(d => d.ObjectType == null)) { d.ObjectType = "AxReport"; d.ObjectName = ReportNameOf(d.Message); }
                 diagnostics.AddRange(reportDiagnostics);
@@ -353,13 +359,16 @@ namespace XppVsCode.Server.MetaModel
             return result;
         }
 
-        private static List<string> LabelFileIds(string labelFolder)
-        {
-            if (!Directory.Exists(labelFolder)) return new List<string>();
-            return Directory.GetFiles(labelFolder, "*.xml")
-                .Select(f => System.IO.Path.GetFileNameWithoutExtension(f))
-                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        }
+        /// <summary>The package's report names (AxReport elements of every model in the package), through the metadata API.</summary>
+        private List<string> ReportNames(string package) =>
+            _catalog.Models.Where(m => string.Equals(m.Package, package, StringComparison.OrdinalIgnoreCase))
+                .SelectMany(m => _readers.NamesInModel("AxReport", m.Name))
+                .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+
+        /// <summary>Every package's folder, your packages first (they win over a reference package of the same name).</summary>
+        private List<KeyValuePair<string, string>> PackageFolders() =>
+            _catalog.Models.Where(m => m.PackageFolder != null).OrderBy(m => m.IsCustom ? 0 : 1)
+                .Select(m => new KeyValuePair<string, string>(m.Package, m.PackageFolder)).ToList();
 
         internal static int RunTool(string exe, string[] args, StringBuilder log)
         {

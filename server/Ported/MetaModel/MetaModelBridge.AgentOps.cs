@@ -934,21 +934,7 @@ namespace XppVsCode.Server.MetaModel
 
         // ── Model descriptor ──
 
-        internal static long? DescriptorModelId(ModelInfo model)
-        {
-            var config = DynamicsConfigurationReader.ReadActiveConfiguration();
-            foreach (string root in config.MetadataRoots())
-            {
-                string descriptor = Path.Combine(root, model.Module ?? model.Name, "Descriptor", model.Name + ".xml");
-                if (!File.Exists(descriptor)) continue;
-                try
-                {
-                    var id = System.Xml.Linq.XDocument.Load(descriptor).Root?.Elements().FirstOrDefault(e => e.Name.LocalName == "Id");
-                    if (id != null && long.TryParse(id.Value, out long value)) return value;
-                }
-                catch (Exception ex) { LogIgnored("Reading model descriptor " + descriptor, ex); }
-            }
-            return null;
-        }
+        /// <summary>The Id the model's descriptor declares (the manifest's SequenceId; ModelInfo.Id is renumbered when it loads).</summary>
+        internal static long? DescriptorModelId(ModelInfo model) => model?.SequenceId;
     }
 }

@@ -12,26 +12,13 @@ namespace XppVsCode.Server.Host
     /// </summary>
     internal static class ReportCompiler
     {
-        /// <summary>The package's report names (AxReport elements of every model in the package folder).</summary>
-        public static List<string> ReportNames(string packageFolder)
-        {
-            var names = new List<string>();
-            if (!Directory.Exists(packageFolder)) return names;
-            foreach (string modelFolder in Directory.GetDirectories(packageFolder))
-            {
-                string reports = Path.Combine(modelFolder, "AxReport");
-                if (Directory.Exists(reports))
-                    names.AddRange(Directory.GetFiles(reports, "*.xml").Select(Path.GetFileNameWithoutExtension));
-            }
-            return names.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
-        }
-
         /// <summary>
         /// reportsc reads one metadata root, so the standard packages and the custom ones must sit side by side. A shared
         /// store (cloud-hosted and VHD environments) already is that root; otherwise a folder of junctions to every package
         /// is kept under %LOCALAPPDATA%\FOStudio\ReportMetadata.
         /// </summary>
-        public static string MetadataRoot(DynamicsMetadataConfig config, StringBuilder log)
+        /// <param name="packages">Package name and folder of every installed package (the metadata API's models), your packages first.</param>
+        public static string MetadataRoot(DynamicsMetadataConfig config, IEnumerable<KeyValuePair<string, string>> packages, StringBuilder log)
         {
             if (config.SharedStore) return config.CustomMetadataFolder;
             string name = string.Concat((config.ConfigurationName ?? "default").Select(c => char.IsLetterOrDigit(c) || c == '.' || c == '_' || c == '-' ? c : '_'));
@@ -40,13 +27,9 @@ namespace XppVsCode.Server.Host
 
             // The custom folder wins over a reference package of the same name.
             var wanted = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (string folder in new[] { config.CustomMetadataFolder }.Concat(config.ReferenceMetadataFolders))
-            {
-                if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder)) continue;
-                foreach (string package in Directory.GetDirectories(folder))
-                    if (Directory.Exists(Path.Combine(package, "Descriptor")) && !wanted.ContainsKey(Path.GetFileName(package)))
-                        wanted[Path.GetFileName(package)] = package;
-            }
+            foreach (var package in packages)
+                if (!wanted.ContainsKey(package.Key))
+                    wanted[package.Key] = package.Value;
 
             // Links are recorded in a manifest (name|target) so a build checks them without asking Windows for each target.
             string manifest = Path.Combine(root, "links.txt");
@@ -82,14 +65,15 @@ namespace XppVsCode.Server.Host
         }
 
         /// <summary>Runs reportsc for the package's reports; returns the exit code (0 when there is nothing to compile).</summary>
-        public static int Compile(DynamicsMetadataConfig config, string package, string packageFolder, string logDir, StringBuilder log, out string xmlLog)
+        /// <param name="names">The package's report names (through the metadata API).</param>
+        public static int Compile(DynamicsMetadataConfig config, string package, string packageFolder, List<string> names,
+            IEnumerable<KeyValuePair<string, string>> packages, string logDir, StringBuilder log, out string xmlLog)
         {
             xmlLog = Path.Combine(logDir, "Dynamics.AX." + package + ".reportsc.xml");
-            var names = ReportNames(packageFolder);
             RemoveStale(Path.Combine(packageFolder, "Reports"), names, log);
             if (names.Count == 0) return 0;
             if (File.Exists(xmlLog)) File.Delete(xmlLog);
-            string root = MetadataRoot(config, log);
+            string root = MetadataRoot(config, packages, log);
             string bin = Path.Combine(config.FrameworkDirectory, "bin");
             string output = Path.Combine(packageFolder, "Reports");
             Directory.CreateDirectory(output);
