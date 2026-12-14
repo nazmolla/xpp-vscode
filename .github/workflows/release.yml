@@ -300,6 +300,8 @@ jobs:
             "::warning::The secret OVSX_PAT is not set: Open VSX was not updated."
             exit 0
           }
+          # Claims the namespace on first use (fails harmlessly when it exists).
+          npx --yes ovsx@1 create-namespace MNazmi -p $env:OVSX_PAT 2>$null
           npx --yes ovsx@1 publish "xpp-vscode-$env:VERSION.vsix" -p $env:OVSX_PAT
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

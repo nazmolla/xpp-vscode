@@ -1,0 +1,25 @@
+﻿name: Publish to Open VSX
+# Publishes the VSIX of an existing GitHub release to Open VSX (VSCodium, Cursor, Windsurf...). Needs the secret OVSX_PAT.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, e.g. v0.23.2
+        required: true
+permissions:
+  contents: read
+jobs:
+  openvsx:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the release VSIX
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "${{ inputs.tag }}" --repo "${{ github.repository }}" --pattern '*.vsix'
+      - name: Publish
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [ -z "$OVSX_PAT" ]; then echo "::error::The secret OVSX_PAT is not set."; exit 1; fi
+          npx --yes ovsx@1 create-namespace MNazmi -p "$OVSX_PAT" || true
+          npx --yes ovsx@1 publish *.vsix -p "$OVSX_PAT"
