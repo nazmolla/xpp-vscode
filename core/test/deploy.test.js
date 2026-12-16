@@ -80,7 +80,13 @@ test('deploy packages: zip, row, upload, deploy action, job polling', async () =
         assert.equal(http.remaining(), 0);
 
         const row = JSON.parse(http.requests[3].body);
-        assert.deepEqual(row, { msprov_name: 'TestPkg_1_0_0_1_managed.zip', msprov_buildtype: 0, msprov_packagetype: 0, msprov_dbsyncoptions: 2, msprov_dbsyncvalue: '' });
+        assert.deepEqual(row, {
+            msprov_name: 'TestPkg_1_0_0_1_managed.zip',
+            msprov_buildtype: 0,
+            msprov_packagetype: 0,
+            msprov_dbsyncoptions: 2,
+            msprov_dbsyncvalue: '{"Modules":["TestPkg"]}',
+        });
 
         const upload = http.requests[4];
         assert.equal(upload.headers['x-ms-file-name'], 'TestPkg_1_0_0_1_managed.zip');
@@ -210,6 +216,8 @@ test('module definition and package version', () => {
     const definition = JSON.parse(core.moduleDefinition('TestPkg', 'Full', now));
     assert.equal(definition.TimestampUtc, '11/24/2016 18:30:05');
     assert.deepEqual(definition.DBSync, { SyncKind: 'Full', Arguments: '' });
+    const moduleDefinition = JSON.parse(core.moduleDefinition('TestPkg', 'Module', now, ['TestPkg', 'Other']));
+    assert.deepEqual(moduleDefinition.DBSync, { SyncKind: 'Module', Arguments: '{"Modules":["TestPkg","Other"]}' });
     assert.equal(definition.Versions.PackageVersion, '13440.1860.50000.0');
     assert.equal(core.asyncOperationId({ AsyncOperationId: 'x' }), 'x');
 });

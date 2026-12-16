@@ -16,6 +16,9 @@ Documentation for every feature, with end-to-end scenarios: [nazmolla.github.io/
 
 ## What's new in 0.23
 
+**0.23.4: Module database sync on package deployment.**
+- Deploying with `dbSync: "Module"` now includes the deployed module names in both the Dataverse package and package definition, so UDE database sync jobs receive the module list ([#23](https://github.com/nazmolla/xpp-vscode/issues/23)).
+
 **0.23.3: Agent checkpoints for the Claude plugin.**
 - The agent's MCP server now also serves checkpoint listing and revert, so the F&O Studio plugin for Claude can show and revert an agent session from the chat (after the user confirms). In VS Code nothing changes: Copilot agents still can't revert on their own; you revert from the Copilot Activity view.
 

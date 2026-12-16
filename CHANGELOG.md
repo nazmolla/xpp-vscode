@@ -4,6 +4,11 @@ Release notes of F&O Studio for VS Code. They are generated from the "What's new
 
 ## 0.23
 
+### 0.23.4
+
+**Module database sync on package deployment.**
+- Deploying with `dbSync: "Module"` now includes the deployed module names in both the Dataverse package and package definition, so UDE database sync jobs receive the module list ([#23](https://github.com/nazmolla/xpp-vscode/issues/23)).
+
 ### 0.23.3
 
 **Agent checkpoints for the Claude plugin.**

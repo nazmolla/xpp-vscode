@@ -48,8 +48,12 @@ export function zipName(pkg: string): string {
     return `${pkg}_1_0_0_1_managed.zip`;
 }
 
+function dbSyncArgument(dbSync: DbSync, modules: string[]): string {
+    return dbSync === 'Module' ? JSON.stringify({ Modules: modules }) : '';
+}
+
 /** fnomoduledefinition.json, which the environment's apply step reads to identify the package (same shape as pac and Visual Studio). */
-export function moduleDefinition(pkg: string, dbSync: DbSync, now = new Date()): string {
+export function moduleDefinition(pkg: string, dbSync: DbSync, now = new Date(), modules: string[] = [pkg]): string {
     const timestamp = new Date(now.getTime());
     timestamp.setUTCFullYear(timestamp.getUTCFullYear() - 10);
     const pad = (n: number) => String(n).padStart(2, '0');
@@ -63,7 +67,7 @@ export function moduleDefinition(pkg: string, dbSync: DbSync, now = new Date()):
         CorrelationID: randomUUID(),
         ClientID: os.hostname(),
         OrganizationID: '00000000-0000-0000-0000-000000000000',
-        DBSync: { SyncKind: dbSync, Arguments: '' },
+        DBSync: { SyncKind: dbSync, Arguments: dbSyncArgument(dbSync, modules) },
         Versions: { Platform: '0.0.0.0', Application: '0.0.0.0', Compiler: '0.0.0.0', PackageVersion: packageVersion(now) },
         AdditionalData: {},
     }, undefined, 2);
@@ -306,6 +310,7 @@ export async function deployPackages(dv: Dataverse, packages: DeployPackage[], d
     const { signal } = options;
     await ensureErpLinked(dv, signal);
     await ensureEnvironmentReady(dv, 'deployment', signal);
+    const modules = packages.map(pkg => pkg.name);
     const work = path.join(os.tmpdir(), 'xpp-vscode-deploy', String(Date.now()));
     await fs.mkdir(work, { recursive: true });
     try {
@@ -314,16 +319,14 @@ export async function deployPackages(dv: Dataverse, packages: DeployPackage[], d
             const fileName = zipName(pkg.name);
             const file = path.join(work, fileName);
             say(options, `Packaging ${pkg.name} from ${pkg.folder}…`);
-            await zipPackage(pkg, moduleDefinition(pkg.name, dbSync), file);
+            await zipPackage(pkg, moduleDefinition(pkg.name, dbSync, new Date(), modules), file);
             const size = (await fs.stat(file)).size;
             const created = await dv.send('POST', 'msprov_fnopackages', {
                 msprov_name: fileName,
                 msprov_buildtype: BuildTypeFull,
                 msprov_packagetype: PackageTypeDev,
                 msprov_dbsyncoptions: DbSyncValue[dbSync],
-                // Empty, as Visual Studio sends it: the environment syncs the modules of the package. A module list
-                // here reaches the environment's setup, which fails on it (see syncDatabase).
-                msprov_dbsyncvalue: '',
+                msprov_dbsyncvalue: dbSyncArgument(dbSync, modules),
             }, {}, signal);
             const rowId = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i.exec(created.headers.get('OData-EntityId') ?? '')?.[1];
             if (!rowId) {
