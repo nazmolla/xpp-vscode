@@ -27,6 +27,11 @@ Documentation for every feature, with end-to-end scenarios: [nazmolla.github.io/
 
 ### What's new in 0.23
 
+**0.23.5: Module sync on UDE deploys, agents create models, nested form control code.**
+- **Deploy with a module sync ([#23](https://github.com/nazmolla/xpp-vscode/issues/23)):** a UDE's setup (`Setup.exe -syncmode partiallist`) fails with a FormatException on any module list, so a deploy with `dbSync: "Module"` now runs a full database sync, like **Synchronize Database** already did. The log says so.
+- **Agents can create models:** the new `xpp_create_model` tool creates a custom model in its own package, with the Create Model wizard's defaults (layer USR; references ApplicationPlatform, ApplicationFoundation, ApplicationSuite).
+- **Code on nested form controls:** reading a form lists each data source, field and control method with its node (`Controls/Company: public boolean modified()`), and `methodNames` takes `Controls/<Control>.<method>` or a node alone. Methods can be added to controls at any depth, by name or by full path (`Controls/Tab/TabPage/MyButton`).
+
 **0.23.4: Module database sync on package deployment.**
 - Deploying with `dbSync: "Module"` now includes the deployed module names in both the Dataverse package and package definition, so UDE database sync jobs receive the module list ([#23](https://github.com/nazmolla/xpp-vscode/issues/23)).
 
@@ -406,7 +411,7 @@ Licensed under the [Apache License 2.0](https://github.com/nazmolla/xpp-vscode/b
 
 ## Agent tools (MCP server)
 
-The extension registers an MCP server (XppVsCode.Server.exe) in VS Code; the same server runs outside VS Code (see https://nazmolla.github.io/xpp-vscode/docs/MCP-Server-Outside-VS-Code/). Its 47 tools, one line each (agents load the full definition with `xpp_get_tool_schema`):
+The extension registers an MCP server (XppVsCode.Server.exe) in VS Code; the same server runs outside VS Code (see https://nazmolla.github.io/xpp-vscode/docs/MCP-Server-Outside-VS-Code/). Its 48 tools, one line each (agents load the full definition with `xpp_get_tool_schema`):
 
 - `xpp_create_object`: Creates a new D365FO X++ metadata object using the MetaModel API.
 - `xpp_read_object`: Reads a D365FO X++ object by type and name using the MetaModel API.
@@ -422,6 +427,7 @@ The extension registers an MCP server (XppVsCode.Server.exe) in VS Code; the sam
 - `xpp_search_code`: Searches the X++ source of every package (standard and custom): method code and declarations of classes, tables, forms, views, data entities, queries and maps.
 - `xpp_get_model_info`: Returns information about a D365FO model: name, publisher, version, layer, package, dependencies, and (for custom models) description, customization level, InternalsVisibleTo friend packages, dependent custom...
 - `xpp_list_models`: Lists all D365FO models in the current environment with their editability status.
+- `xpp_create_model`: Creates a new custom D365FO model in its own new package in the custom metadata folder (the recommended setup), as Visual Studio's Create Model wizard does.
 - `xpp_read_label`: Reads labels from a D365FO label file using the Label API.
 - `xpp_create_label`: Creates or updates labels in a label file of your own model: one label (labelId + text) or many at once (labels array; prefer this over repeated calls), each in the given language and optionally in more languages...
 - `xpp_add_to_project`: Adds a metadata object to the active D365FO project (.rnrproj) in the workspace.
