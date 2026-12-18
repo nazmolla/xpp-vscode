@@ -669,6 +669,34 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
             }
         }
 
+        /// <summary>
+        /// Control name of a form node path: 'Controls/&lt;Control&gt;', 'Design/Controls/&lt;Control&gt;' or a nested path such as
+        /// 'Controls/Tab/TabPage/Button' or 'Design/Controls/Tab/Controls/Button'. Control names are unique on a form, so the leaf names it.
+        /// </summary>
+        public static bool TryGetControlPathLeaf(IList<string> segments, out string controlName)
+        {
+            controlName = null;
+            if (segments == null || segments.Count < 2) return false;
+            int start;
+            if (IsControlsKeyword(segments[0])) start = 1;
+            else if (segments.Count >= 3 && string.Equals(segments[0], "Design", StringComparison.OrdinalIgnoreCase) && IsControlsKeyword(segments[1])) start = 2;
+            else return false;
+
+            // Exactly one name after the prefix is taken as is (a control may itself be named "Controls").
+            if (segments.Count - start == 1)
+            {
+                controlName = segments[start];
+                return !string.IsNullOrWhiteSpace(controlName);
+            }
+            string leaf = segments[segments.Count - 1];
+            if (string.IsNullOrWhiteSpace(leaf) || IsControlsKeyword(leaf)) return false;
+            controlName = leaf;
+            return true;
+
+            bool IsControlsKeyword(string s) =>
+                string.Equals(s, "Controls", StringComparison.OrdinalIgnoreCase) || string.Equals(s, "Control", StringComparison.OrdinalIgnoreCase);
+        }
+
         public static AxFormControl FindDesignControl(AxFormDesign design, string name, out IList<AxFormControl> parentSiblings)
         {
             parentSiblings = null;

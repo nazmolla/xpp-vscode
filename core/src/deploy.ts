@@ -52,6 +52,15 @@ function dbSyncArgument(dbSync: DbSync, modules: string[]): string {
     return dbSync === 'Module' ? JSON.stringify({ Modules: modules }) : '';
 }
 
+/**
+ * The sync the environment can run. A module sync is run as a full sync: the environment's setup
+ * (Microsoft.Dynamics.AX.Deployment.Setup.exe -syncmode partiallist -module "{Modules:[...]}") logs the module list
+ * through String.Format and fails with a FormatException on its braces, which the job reports as FailedDependency.
+ */
+export function runnableDbSync(dbSync: DbSync): DbSync {
+    return dbSync === 'Module' ? 'Full' : dbSync;
+}
+
 /** fnomoduledefinition.json, which the environment's apply step reads to identify the package (same shape as pac and Visual Studio). */
 export function moduleDefinition(pkg: string, dbSync: DbSync, now = new Date(), modules: string[] = [pkg]): string {
     const timestamp = new Date(now.getTime());
@@ -306,11 +315,15 @@ function say(options: OperationOptions, line: string): void {
 }
 
 /** Deploys built packages (see builtPackages) and waits for the environment to apply them. */
-export async function deployPackages(dv: Dataverse, packages: DeployPackage[], dbSync: DbSync, options: JobOptions = {}): Promise<void> {
+export async function deployPackages(dv: Dataverse, packages: DeployPackage[], requestedSync: DbSync, options: JobOptions = {}): Promise<void> {
     const { signal } = options;
     await ensureErpLinked(dv, signal);
     await ensureEnvironmentReady(dv, 'deployment', signal);
     const modules = packages.map(pkg => pkg.name);
+    const dbSync = runnableDbSync(requestedSync);
+    if (dbSync !== requestedSync) {
+        say(options, `A module sync of ${modules.join(', ')} fails on the environment's setup; the deployment runs a full database sync instead.`);
+    }
     const work = path.join(os.tmpdir(), 'xpp-vscode-deploy', String(Date.now()));
     await fs.mkdir(work, { recursive: true });
     try {
@@ -352,15 +365,11 @@ export async function deployPackages(dv: Dataverse, packages: DeployPackage[], d
     }
 }
 
-/**
- * Database sync of the environment, without a deploy. A module sync is run as a full sync: the environment's setup
- * (Microsoft.Dynamics.AX.Deployment.Setup.exe -syncmode partiallist) fails with a FormatException on any module list,
- * which the job reports as FailedDependency.
- */
+/** Database sync of the environment, without a deploy. A module sync runs as a full sync (see runnableDbSync). */
 export async function syncDatabase(dv: Dataverse, mode: 'Full' | 'Module', modules: string[], options: JobOptions = {}): Promise<void> {
     await ensureErpLinked(dv, options.signal);
     await ensureEnvironmentReady(dv, 'database sync', options.signal);
-    if (mode === 'Module') {
+    if (runnableDbSync(mode) !== mode) {
         say(options, `A module sync${modules.length ? ` of ${modules.join(', ')}` : ''} fails on the environment's setup; running a full sync instead.`);
     }
     const started = await dv.json('POST', 'msprov_dbsynctofinopsasync', {

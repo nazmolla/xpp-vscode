@@ -2,7 +2,7 @@
   "name": "xpp-vscode",
   "displayName": "F&O Studio for VS Code",
   "description": "Dynamics 365 Finance & Operations X++ development without Visual Studio: Application Explorer, designers, X++ code intelligence, build, deploy, debugging, data, performance and trace analysis, and Copilot agent tools on the real metadata API.",
-  "version": "0.23.4",
+  "version": "0.23.5",
   "publisher": "MNazmi",
   "icon": "media/icon.png",
   "galleryBanner": {
@@ -144,7 +144,7 @@
         "toolReferenceName": "xppDeploy",
         "canBeReferencedInPrompt": true,
         "icon": "$(cloud-upload)",
-        "modelDescription": "Deploys locally built custom D365FO package(s) and/or synchronizes the database on the connected unified developer environment (UDE) through Dataverse, the same way Visual Studio deploys (uploads the built package zip with portable PDBs and polls the deployment/sync job until completion). Build with xpp_build first! Asks the user to confirm before uploading or syncing, unless their tool approvals auto-approve it; never tell the user a confirmation will appear. Pass models (one or more custom model or package names, e.g. ['MyModel', 'MyModelTests']) or omit to deploy the active project's model; dbSync defaults to 'Module' ('None' when no tables/views/entities changed, 'Full' for a full DB sync); pass syncOnly=true to run database synchronization without uploading packages (always a full sync: the environment's setup fails on a module list). Requires: the environment READY (xpp_environment_status / xppEnvironmentStatus). If it answers BUSY, an operation runs on the environment: wait and check again, never start another deploy or sync meanwhile.",
+        "modelDescription": "Deploys locally built custom D365FO package(s) and/or synchronizes the database on the connected unified developer environment (UDE) through Dataverse, the same way Visual Studio deploys (uploads the built package zip with portable PDBs and polls the deployment/sync job until completion). Build with xpp_build first! Asks the user to confirm before uploading or syncing, unless their tool approvals auto-approve it; never tell the user a confirmation will appear. Pass models (one or more custom model or package names, e.g. ['MyModel', 'MyModelTests']) or omit to deploy the active project's model; dbSync defaults to 'Module' ('None' when no tables/views/entities changed, 'Full' for a full DB sync); pass syncOnly=true to run database synchronization without uploading packages. 'Module' runs as a full sync on UDEs (the environment's setup fails on a module list), so a deploy with a sync takes longer. Requires: the environment READY (xpp_environment_status / xppEnvironmentStatus). If it answers BUSY, an operation runs on the environment: wait and check again, never start another deploy or sync meanwhile.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -162,7 +162,7 @@
                 "None",
                 "Full"
               ],
-              "description": "Database synchronization mode: 'Module' (default, syncs the deployed packages' tables/views/entities), 'None' (code/report-only change), or 'Full'."
+              "description": "Database synchronization mode: 'Module' (default; on UDEs it runs as a full sync because the environment's setup fails on a module list), 'None' (code/report-only change), or 'Full'."
             },
             "syncOnly": {
               "type": "boolean",
@@ -558,7 +558,7 @@
               "Module",
               "Full"
             ],
-            "description": "deploy: database sync after the deploy (Module synchronizes the deployed package). Default None."
+            "description": "deploy: database sync after the deploy (Module runs as a full sync on UDEs for now). Default None."
           },
           "mode": {
             "type": "string",

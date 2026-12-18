@@ -205,6 +205,9 @@ const steps = [
     b('check_conformance', { modelName: M, objectTypes: ['AxEnum'], maxFindings: 5 }),
     b('fix_conformance', { modelName: 'Foundation', select: 'safe' }),
     t('xpp_check_conformance', { modelName: M, objectTypes: ['AxEnum'] }), t('xpp_check_conformance', { modelName: M, fix: true }),
+
+    // Models: refusals only (an invalid name, an existing model), so nothing is created
+    t('xpp_create_model', { modelName: '1Bad' }), t('xpp_create_model', { modelName: M }),
 ];
 
 const args = ['--config', config, '--project', project];

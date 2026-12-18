@@ -80,12 +80,13 @@ test('deploy packages: zip, row, upload, deploy action, job polling', async () =
         assert.equal(http.remaining(), 0);
 
         const row = JSON.parse(http.requests[3].body);
+        // A module sync crashes the environment's Setup.exe on the module list's braces (#23): it is deployed with a full sync.
         assert.deepEqual(row, {
             msprov_name: 'TestPkg_1_0_0_1_managed.zip',
             msprov_buildtype: 0,
             msprov_packagetype: 0,
-            msprov_dbsyncoptions: 2,
-            msprov_dbsyncvalue: '{"Modules":["TestPkg"]}',
+            msprov_dbsyncoptions: 1,
+            msprov_dbsyncvalue: '',
         });
 
         const upload = http.requests[4];
@@ -105,14 +106,15 @@ test('deploy packages: zip, row, upload, deploy action, job polling', async () =
         });
 
         assert.deepEqual(out.lines, [
+            "A module sync of TestPkg fails on the environment's setup; the deployment runs a full database sync instead.",
             `Packaging TestPkg from ${path.join(store, 'TestPkg')}…`,
-            out.lines[1],
+            out.lines[2],
             'Deployment started (system job 9c8b7a65-4d3e-2f1a-0b9c-8d7e6f5a4b3c). This usually takes several minutes, longer with the database sync.',
             '  deployment: Waiting',
             '  deployment: In Progress',
             '  deployment: Succeeded',
         ]);
-        assert.match(out.lines[1], /^Uploading TestPkg_1_0_0_1_managed\.zip \(\d+ KB\)…$/);
+        assert.match(out.lines[2], /^Uploading TestPkg_1_0_0_1_managed\.zip \(\d+ KB\)…$/);
         assert.deepEqual(out.progress, out.lines.map(l => l.trim()));
     } finally {
         fs.rmSync(store, { recursive: true, force: true });

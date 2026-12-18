@@ -850,7 +850,7 @@
               "properties": {
                 "path": {
                   "type": "string",
-                  "description": "Target form node path: 'DataSources/<DataSource>', 'DataSources/<DataSource>/Fields/<Field>', or 'Controls/<Control>'."
+                  "description": "Target form node path: 'DataSources/<DataSource>', 'DataSources/<DataSource>/Fields/<Field>', or 'Controls/<Control>' (any control, also nested ones, by its name; a full path such as 'Controls/Tab/TabPage/MyButton' works too)."
                 },
                 "methods": {
                   "type": "array",
@@ -2449,7 +2449,7 @@
               "properties": {
                 "path": {
                   "type": "string",
-                  "description": "Target form node path: 'DataSources/<DataSource>', 'DataSources/<DataSource>/Fields/<Field>', or 'Controls/<Control>'."
+                  "description": "Target form node path: 'DataSources/<DataSource>', 'DataSources/<DataSource>/Fields/<Field>', or 'Controls/<Control>' (any control, also nested ones, by its name; a full path such as 'Controls/Tab/TabPage/MyButton' works too)."
                 },
                 "methods": {
                   "type": "array",
@@ -2473,7 +2473,7 @@
               "properties": {
                 "path": {
                   "type": "string",
-                  "description": "Target form node path: 'DataSources/<DataSource>', 'DataSources/<DataSource>/Fields/<Field>', or 'Controls/<Control>'."
+                  "description": "Target form node path: 'DataSources/<DataSource>', 'DataSources/<DataSource>/Fields/<Field>', or 'Controls/<Control>' (any control, also nested ones, by its name; a full path such as 'Controls/Tab/TabPage/MyButton' works too)."
                 },
                 "methodNames": {
                   "type": "array",
@@ -3239,6 +3239,49 @@
         "type": "object",
         "properties": {},
         "required": []
+      }
+    },
+    {
+      "name": "xpp_create_model",
+      "description": "Creates a new custom D365FO model in its own new package in the custom metadata folder (the recommended setup), as Visual Studio's Create Model wizard does. Only when the user asked for a new model: first check with xpp_list_models that no fitting custom model exists. Afterwards create objects in it with xpp_create_object modelName=<model>; change its references later in the editor (F&O Studio: Update Model Parameters).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "modelName": {
+            "type": "string",
+            "description": "Model and package name: letters, digits and underscores, starting with a letter (e.g. 'ContosoSales')."
+          },
+          "displayName": {
+            "type": "string",
+            "description": "Display name. Default: modelName."
+          },
+          "publisher": {
+            "type": "string",
+            "description": "Publisher (company)."
+          },
+          "description": {
+            "type": "string",
+            "description": "What the model is for (its architectural role). Agents read it to decide where new objects belong: write one."
+          },
+          "layer": {
+            "type": "string",
+            "enum": ["USR", "CUS", "VAR", "ISV"],
+            "description": "Default USR."
+          },
+          "references": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Referenced packages (package names, e.g. 'ApplicationSuite'). Default ApplicationPlatform, ApplicationFoundation, ApplicationSuite."
+          },
+          "internalsVisibleTo": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Friend packages that may use this model's internal members."
+          }
+        },
+        "required": [
+          "modelName"
+        ]
       }
     },
     {

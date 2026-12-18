@@ -84,7 +84,7 @@ export class PacCommands {
         }
         const sync = normalizeDbSync(options?.dbSync) ?? (await vscode.window.showQuickPick([
             { label: 'None' as DbSync, description: 'No database sync' },
-            { label: 'Module' as DbSync, description: `Synchronize the tables of ${packages.map(p => p.name).join(', ')}` },
+            { label: 'Module' as DbSync, description: `Synchronize ${packages.map(p => p.name).join(', ')} (runs as a full sync on UDEs for now)` },
             { label: 'Full' as DbSync, description: 'Synchronize the whole database (slow)' },
         ], { title: 'Database sync after deploy' }))?.label;
         if (!sync) {

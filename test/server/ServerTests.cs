@@ -199,6 +199,21 @@ namespace XppVsCode.Server.Tests
 
     public class TypedFormMetadataTests
     {
+        [Theory]
+        [InlineData("Controls/MyButton", "MyButton")]
+        [InlineData("Design/Controls/MyButton", "MyButton")]
+        [InlineData("Controls/Tab/TabPage/ButtonGroup/MyButton", "MyButton")]
+        [InlineData("Design/Controls/Tab/Controls/TabPage/Controls/MyButton", "MyButton")]
+        [InlineData("Controls/Controls", "Controls")]
+        [InlineData("Controls/Tab/Controls", null)]
+        [InlineData("DataSources/CustTable", null)]
+        public void NestedControlPathsNameTheirLeafControl(string path, string expected)
+        {
+            bool ok = XppVsCode.Server.ElementTypes.Handlers.UserInterface.FormAuthoringSupport.TryGetControlPathLeaf(path.Split('/'), out string name);
+            Assert.Equal(expected != null, ok);
+            Assert.Equal(expected, name);
+        }
+
         [Fact]
         public void PolymorphicFormControlsAreAppliedFromTypedMetadata()
         {
@@ -800,7 +815,7 @@ namespace XppVsCode.Server.Tests
         {
             "xpp_create_object", "xpp_read_object", "xpp_update_object", "xpp_find_object", "xpp_list_objects", "xpp_list_model_objects",
             "xpp_find_references", "xpp_find_examples", "xpp_analyze_security", "xpp_get_guide", "xpp_find_message_source", "xpp_search_code",
-            "xpp_get_model_info", "xpp_list_models", "xpp_read_label", "xpp_create_label", "xpp_add_to_project", "xpp_list_project_items",
+            "xpp_get_model_info", "xpp_list_models", "xpp_create_model", "xpp_read_label", "xpp_create_label", "xpp_add_to_project", "xpp_list_project_items",
             "xpp_get_environment", "xpp_search_docs", "xpp_validate_object", "xpp_get_form_layout", "xpp_apply_form_pattern", "xpp_delete_object", "xpp_remove_from_project",
             "xpp_select_project", "xpp_build", "xpp_package", "xpp_diff_changes", "xpp_check_best_practice", "xpp_find_deprecations",
             "xpp_analyze_trace", "xpp_analyze_performance", "xpp_check_conformance", "xpp_get_object_type_schema", "xpp_get_tool_schema",
@@ -890,7 +905,7 @@ namespace XppVsCode.Server.Tests
 
         internal static readonly string[] ChangingTools =
         {
-            "xpp_add_to_project", "xpp_apply_form_pattern", "xpp_build", "xpp_create_label", "xpp_create_object", "xpp_delete_object",
+            "xpp_add_to_project", "xpp_apply_form_pattern", "xpp_build", "xpp_create_label", "xpp_create_model", "xpp_create_object", "xpp_delete_object",
             "xpp_package", "xpp_remove_from_project", "xpp_set_report_design", "xpp_update_current_object", "xpp_update_object",
         };
 

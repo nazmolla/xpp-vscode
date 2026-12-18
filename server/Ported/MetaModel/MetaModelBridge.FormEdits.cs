@@ -10,6 +10,7 @@ using Microsoft.Dynamics.AX.Metadata.Core.MetaModel;
 using Microsoft.Dynamics.AX.Metadata.Extensions;
 using Microsoft.Dynamics.AX.Metadata.MetaModel;
 using Microsoft.Dynamics.AX.Metadata.Storage;
+using UiForms = XppVsCode.Server.ElementTypes.Handlers.UserInterface.FormAuthoringSupport;
 
 namespace XppVsCode.Server.MetaModel
 {
@@ -340,20 +341,10 @@ namespace XppVsCode.Server.MetaModel
                 return true;
             }
 
-            if (segments.Count == 2 && (string.Equals(segments[0], "Controls", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(segments[0], "Control", StringComparison.OrdinalIgnoreCase)))
+            if (UiForms.TryGetControlPathLeaf(segments, out string controlName))
             {
                 kind = FormNodeKind.Control;
-                firstName = segments[1];
-                canonicalPath = "Controls/" + firstName;
-                return true;
-            }
-
-            if (segments.Count == 3 && string.Equals(segments[0], "Design", StringComparison.OrdinalIgnoreCase)
-                && (string.Equals(segments[1], "Controls", StringComparison.OrdinalIgnoreCase) || string.Equals(segments[1], "Control", StringComparison.OrdinalIgnoreCase)))
-            {
-                kind = FormNodeKind.Control;
-                firstName = segments[2];
+                firstName = controlName;
                 canonicalPath = "Controls/" + firstName;
                 return true;
             }

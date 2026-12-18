@@ -16,6 +16,11 @@ Documentation for every feature, with end-to-end scenarios: [nazmolla.github.io/
 
 ## What's new in 0.23
 
+**0.23.5: Module sync on UDE deploys, agents create models, nested form control code.**
+- **Deploy with a module sync ([#23](https://github.com/nazmolla/xpp-vscode/issues/23)):** a UDE's setup (`Setup.exe -syncmode partiallist`) fails with a FormatException on any module list, so a deploy with `dbSync: "Module"` now runs a full database sync, like **Synchronize Database** already did. The log says so.
+- **Agents can create models:** the new `xpp_create_model` tool creates a custom model in its own package, with the Create Model wizard's defaults (layer USR; references ApplicationPlatform, ApplicationFoundation, ApplicationSuite).
+- **Code on nested form controls:** reading a form lists each data source, field and control method with its node (`Controls/Company: public boolean modified()`), and `methodNames` takes `Controls/<Control>.<method>` or a node alone. Methods can be added to controls at any depth, by name or by full path (`Controls/Tab/TabPage/MyButton`).
+
 **0.23.4: Module database sync on package deployment.**
 - Deploying with `dbSync: "Module"` now includes the deployed module names in both the Dataverse package and package definition, so UDE database sync jobs receive the module list ([#23](https://github.com/nazmolla/xpp-vscode/issues/23)).
 

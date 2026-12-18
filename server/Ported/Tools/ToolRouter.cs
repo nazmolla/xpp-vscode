@@ -165,6 +165,7 @@ namespace XppVsCode.Server.Tools
             t.Add("xpp_find_message_source", Read, HandleFindMessageSource);
             t.Add("xpp_get_model_info", Read, HandleGetModelInfo);
             t.Add("xpp_list_models", Read, (id, json) => DelegateToBridge(id, json, "list_models"));
+            t.Add("xpp_create_model", Change, HandleCreateModel);
             t.Add("xpp_get_environment", Read, (id, json) => DelegateToBridge(id, json, "get_environment"));
             t.Add("xpp_search_docs", Read, _docSearch.Handle);
             t.Add("xpp_get_guide", Read, (id, json) => JsonHelpers.BuildToolResult(id,
@@ -207,6 +208,50 @@ namespace XppVsCode.Server.Tools
             t.Add("xpp_assess_bi_migration", Read, HandleAssessBiMigration);
             t.Add("xpp_generate_semantic_model", Read, HandleGenerateSemanticModel);
             t.Add("xpp_draft_bi_security", Read, HandleDraftBiSecurity);
+        }
+
+        // Same defaults as the Create Model wizard (d365Tools.ts createModel): nothing compiles without the platform packages.
+        private static readonly IReadOnlyList<string> DefaultModelReferences =
+            Array.AsReadOnly(new[] { "ApplicationPlatform", "ApplicationFoundation", "ApplicationSuite" });
+
+        /// <summary>Creates a custom model in its own new package, as Visual Studio's Create Model wizard does.</summary>
+        private string HandleCreateModel(string idToken, string json)
+        {
+            if (!_bridge.IsAvailable())
+                return JsonHelpers.BuildToolResult(idToken, "MetaModel bridge is not available.", isError: true);
+            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+            var args = serializer.DeserializeObject(JsonHelpers.ExtractToolArgumentsObject(json) ?? "{}") as Dictionary<string, object>
+                ?? new Dictionary<string, object>();
+            string Arg(string key) => args.TryGetValue(key, out object v) ? v as string : null;
+            string[] Strings(string key) => args.TryGetValue(key, out object v) && v is object[] a
+                ? a.OfType<string>().Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).ToArray() : null;
+
+            string name = Arg("modelName");
+            if (string.IsNullOrWhiteSpace(name))
+                return JsonHelpers.BuildToolResult(idToken, "Parameter 'modelName' is required.", isError: true);
+            var references = Strings("references");
+            if (references == null || references.Length == 0) references = DefaultModelReferences.ToArray();
+            var body = new Dictionary<string, object>
+            {
+                ["name"] = name.Trim(),
+                ["displayName"] = Arg("displayName"),
+                ["publisher"] = Arg("publisher"),
+                ["description"] = Arg("description"),
+                ["layer"] = string.IsNullOrWhiteSpace(Arg("layer")) ? "USR" : Arg("layer"),
+                ["references"] = references,
+            };
+            var friends = Strings("internalsVisibleTo");
+            if (friends != null) body["internalsVisibleTo"] = friends;
+
+            var result = serializer.DeserializeObject(_bridge.Call("create_model", serializer.Serialize(body))) as Dictionary<string, object>
+                ?? new Dictionary<string, object>();
+            bool success = result.TryGetValue("success", out object s) && s is bool ok && ok;
+            string message = result.TryGetValue("message", out object m) ? m as string : "No result.";
+            if (!success) return JsonHelpers.BuildToolResult(idToken, message, isError: true);
+            return JsonHelpers.BuildToolResult(idToken, message
+                + " References: " + string.Join(", ", references) + "."
+                + "\nCreate objects in it with xpp_create_object modelName='" + body["name"] + "'. A project for the model is created in the editor"
+                + " (F&O Studio: Create D365FO Project); until one is selected, new objects are not added to a project.");
         }
 
         /// <summary>Lists the form patterns, or applies one to a form: the required controls, property values and field bindings.</summary>
@@ -855,25 +900,33 @@ namespace XppVsCode.Server.Tools
             {
                 sb.AppendLine("\n=== Methods (" + methods.Count + ") ===");
                 foreach (var m in methods)
-                    sb.AppendLine("  " + (MethodSignature(Str(m, "source")) ?? Str(m, "name")));
+                {
+                    // Form node methods are named '<node path>.<method>'; without the path, 20 modified() methods can't be told apart.
+                    string node = NodePathOf(Str(m, "name"));
+                    sb.AppendLine("  " + (node != null ? node + ": " : "") + (MethodSignature(Str(m, "source")) ?? Str(m, "name")));
+                }
             }
             else
                 sb.AppendLine("\n=== Methods (requested " + wanted.Count + " of " + methods.Count + ") ===");
-            var selected = wanted == null ? methods : methods.FindAll(m => wanted.Contains(Str(m, "name") ?? ""));
+            var selected = wanted == null ? methods : methods.FindAll(m => MatchesRequested(Str(m, "name"), wanted));
             int totalChars = 0;
             foreach (var m in selected) totalChars += (Str(m, "source") ?? "").Length;
 
-            if (wanted != null && selected.Count < wanted.Count)
+            if (wanted != null)
             {
-                var found = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var m in selected) found.Add(Str(m, "name") ?? "");
-                sb.AppendLine("\nNot found on this object: " + string.Join(", ", System.Linq.Enumerable.Where(methodNames, n => !found.Contains(n))));
+                var missing = System.Linq.Enumerable.ToList(System.Linq.Enumerable.Where(methodNames,
+                    n => !selected.Exists(m => MatchesRequested(Str(m, "name"), new System.Collections.Generic.HashSet<string>(new[] { n }, StringComparer.OrdinalIgnoreCase)))));
+                if (missing.Count > 0)
+                    sb.AppendLine("\nNot found on this object: " + string.Join(", ", missing));
             }
 
             if (wanted == null && totalChars > MaxInlineMethodSourceChars)
             {
                 sb.AppendLine("\nMethod source omitted: " + totalChars + " characters in total. "
-                    + "Call xpp_read_object again with methodNames=[...] (from the list above) to get the full source of the methods you need.");
+                    + "Call xpp_read_object again with methodNames=[...] (from the list above) to get the full source of the methods you need"
+                    + (methods.Exists(m => NodePathOf(Str(m, "name")) != null)
+                        ? "; for a data source, field or control method pass '<node path>.<method>' (e.g. 'Controls/MyButton.clicked'), or the node path alone for all its methods."
+                        : "."));
                 return;
             }
 
@@ -882,6 +935,23 @@ namespace XppVsCode.Server.Tools
                 sb.AppendLine("\n--- " + Str(m, "name") + " ---");
                 sb.AppendLine(Str(m, "source"));
             }
+        }
+
+        // 'Controls/MyButton.clicked' -> 'Controls/MyButton'; top-level methods have no node path.
+        private static string NodePathOf(string methodName)
+        {
+            if (string.IsNullOrEmpty(methodName) || methodName.IndexOf('/') < 0) return null;
+            int dot = methodName.LastIndexOf('.');
+            return dot > 0 ? methodName.Substring(0, dot) : null;
+        }
+
+        // A requested name matches the method's full name, or its node path (all methods of that data source, field or control).
+        private static bool MatchesRequested(string methodName, System.Collections.Generic.HashSet<string> wanted)
+        {
+            if (string.IsNullOrEmpty(methodName)) return false;
+            if (wanted.Contains(methodName)) return true;
+            string node = NodePathOf(methodName);
+            return node != null && wanted.Contains(node);
         }
 
         // First declaration line(s) of a method, without doc comments and attributes, so access modifiers are visible.

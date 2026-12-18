@@ -655,21 +655,14 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
                 second = parts[3];
                 return true;
             }
-            if (parts.Count == 2 && (parts[0].Equals("Controls", StringComparison.OrdinalIgnoreCase) || parts[0].Equals("Control", StringComparison.OrdinalIgnoreCase)))
+            if (FormAuthoringSupport.TryGetControlPathLeaf(parts, out string controlName))
             {
                 kind = NodeKind.Control;
-                first = parts[1];
-                return true;
-            }
-            if (parts.Count == 3 && parts[0].Equals("Design", StringComparison.OrdinalIgnoreCase)
-                && (parts[1].Equals("Controls", StringComparison.OrdinalIgnoreCase) || parts[1].Equals("Control", StringComparison.OrdinalIgnoreCase)))
-            {
-                kind = NodeKind.Control;
-                first = parts[2];
+                first = controlName;
                 return true;
             }
 
-            error = "Invalid node path '" + rawPath + "'. Expected 'DataSources/<Ds>', 'DataSources/<Ds>/Fields/<Field>', or 'Controls/<Control>'.";
+            error = "Invalid node path '" + rawPath + "'. Expected 'DataSources/<Ds>', 'DataSources/<Ds>/Fields/<Field>', or 'Controls/<Control>' (nested controls too, by name).";
             return false;
         }
 
