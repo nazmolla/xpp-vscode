@@ -25,34 +25,13 @@ Documentation for every feature, with end-to-end scenarios: [nazmolla.github.io/
 - **Agents for the whole team:** [25 Copilot agents](https://github.com/nazmolla/xpp-vscode/blob/main/docs/agents.md) for developers and functional consultants on 47 agent tools, with security and license analysis, performance, upgrade readiness, BI and Fabric planning, and reports built from a scanned form.
 - **Open source and free** (Apache-2.0), no telemetry.
 
-### What's new in 0.23
+### What's new in 0.24
 
-**0.23.5: Module sync on UDE deploys, agents create models, nested form control code.**
-- **Deploy with a module sync ([#23](https://github.com/nazmolla/xpp-vscode/issues/23)):** a UDE's setup (`Setup.exe -syncmode partiallist`) fails with a FormatException on any module list, so a deploy with `dbSync: "Module"` now runs a full database sync, like **Synchronize Database** already did. The log says so.
-- **Agents can create models:** the new `xpp_create_model` tool creates a custom model in its own package, with the Create Model wizard's defaults (layer USR; references ApplicationPlatform, ApplicationFoundation, ApplicationSuite).
-- **Code on nested form controls:** reading a form lists each data source, field and control method with its node (`Controls/Company: public boolean modified()`), and `methodNames` takes `Controls/<Control>.<method>` or a node alone. Methods can be added to controls at any depth, by name or by full path (`Controls/Tab/TabPage/MyButton`).
-
-**0.23.4: Module database sync on package deployment.**
-- Deploying with `dbSync: "Module"` now includes the deployed module names in both the Dataverse package and package definition, so UDE database sync jobs receive the module list ([#23](https://github.com/nazmolla/xpp-vscode/issues/23)).
-
-**0.23.3: Agent checkpoints for the Claude plugin.**
-- The agent's MCP server now also serves checkpoint listing and revert, so the F&O Studio plugin for Claude can show and revert an agent session from the chat (after the user confirms). In VS Code nothing changes: Copilot agents still can't revert on their own; you revert from the Copilot Activity view.
-
-
-**0.23.2: Read-only server mode (for the Claude plugin).**
-- `XppVsCode.Server.exe --read-only` hides and refuses every tool and action that changes metadata, labels, the project or build output (37 of 47 tools stay). The VS Code extension doesn't use it; the F&O Studio plugin for Claude starts in it by default.
-- Connect to Environment's shared setup code takes an option to leave Visual Studio's active configuration unchanged (used by the Claude plugin, which keeps its own).
-
-**0.23.1: Smaller agent instructions, faster first code search.**
-- **Agent instructions cut from 13k to 1.6k tokens:** the instructions F&O Studio sends with every Copilot request now hold only the core rules and an index of guide topics; the rest moved into the guide, which agents load by topic (`xpp_get_guide`). Together with tool search this leaves more context for your work and keeps models with a 200K context window working alongside other MCP servers.
-- **Code search pre-index:** after the metadata loads, the server fills the code search cache of Microsoft's models in the background (one server at a time, a few minutes once per version). The first searches no longer stop at the time limit; a search that finds its matches answers in well under a second, a full scan of a large model in seconds.
-
-**0.23.0: Computed columns and virtual fields, tool search, and metadata read only through the API.**
-- **Computed columns and virtual fields:** views and data entities get the same checks as Microsoft's objects (6,122 standard computed-column methods surveyed). A computed column's method must exist, be static and return the SQL expression as a string; extensions reference it as `Class::method`. A virtual field without `postLoad` gets a warning. Reading a view or entity shows each field's kind and method, and saving a read entity back no longer turns virtual fields into computed columns. A new guide topic (`xpp_get_guide('computed columns')`) explains when to use which and how to write them, and **Performance Analysis** flags virtual fields on public and data management entities that could be computed columns.
-- **Field groups with display methods ([#22](https://github.com/nazmolla/xpp-vscode/issues/22)):** a table field group may list display and edit methods (on the table, its base tables or a Chain of Command class), as standard field groups do. Members already stored in a group no longer block unrelated changes such as adding an index.
-- **Tool search:** the agent's tool list now carries each tool's name and summary (16 KB instead of 132 KB of context); the agent loads the rules and inputs of the tools it uses with the new `xpp_get_tool_schema`. Set `xpp.mcp.toolList` to `full` for the old list.
-- **Metadata read only through the API:** the last places that read AOT XML files (model listing, code search, extension index, security analysis, BI planning, project export and import) now use the metadata API. Code search across all models is much faster once its source cache is filled.
-- **Model conformance:** **Check Model Conformance** and **Fix Safe Issues** check and fix the whole model in time-limited steps. A precision design's style template may be a table or list style template, and assembly reference identities are a warning, as in standard references.
+**0.24.0: Import Task Recording, platform change checks, cleaner builds.**
+- **Import Task Recording:** like Visual Studio's Dynamics 365 > Import Task Recording, a Task Recorder developer recording (`.xml`) or an RSAT/LCS package (`.axtr`) becomes a SysTest class that replays the process through the FormAdaptors. F&O Studio runs Microsoft's own generator from your installation (no Visual Studio needed), offers Merge or Rename when the class exists, lists the FormAdaptor packages your model doesn't reference yet and adds them on request. Agents use `xpp_import_task_recording`.
+- **Platform changes in upgrade readiness:** Find Deprecations and Check Conformance also report code hit by breaking platform changes from Microsoft's update notes (for example `client`/`server` method modifiers, aggregates in `update_recordset`), with the fix; the safe ones are fixed by Fix Safe Issues.
+- **Index fields without a column:** Check Conformance flags indexes on table fields with no database column (the build fails with IndexCannotContainVirtualField).
+- **TODO comments in builds:** new setting `xpp.build.todoComments` leaves TODO comments out of the build messages (compilers 10.0.48 and later).
 
 ### Features
 
@@ -172,6 +151,10 @@ Turn each feature on or off with **Configure Code Intelligence…**, or with the
   - runs SysTest classes on the environment, like Visual Studio's Test Explorer;
   - the project's test classes also appear in VS Code's **Test Explorer**;
   - tests run the deployed code, and you get a warning when your build is newer than the last deploy.
+- **Import Task Recording…** (Dynamics 365 view, Model and project): generates a SysTest class from a Task Recorder developer recording (`.xml`) or an RSAT/LCS package (`.axtr`) with Microsoft's own generator, as Visual Studio does:
+  - pick the recording, the model (your project's by default) and the company the test runs in (USMF by default);
+  - when the class exists, **Merge** (only a class generated from a recording: the generated methods are replaced, the ones you added kept), **Rename**, or cancel;
+  - the class opens in the code view, and the FormAdaptor packages it uses that your model doesn't reference yet are listed, with **Add References**; then build, deploy and run it from the Test Explorer.
 - **Deploy:**
   - **Create Deployment Package…** (the same script Visual Studio runs);
   - **Deploy Models to Environment** deploys your packages as built on this machine, as Visual Studio does, and **Synchronize Database** runs a Full or Module sync (both through the environment's Dataverse);
@@ -288,7 +271,7 @@ The tools are registered automatically. Copilot can:
   - `xpp_build`, `xpp_check_best_practice` and `xpp_analyze_performance` check the result.
 - **Analyze:** security and licenses (`xpp_analyze_security`), messages (`xpp_find_message_source`), traces (`xpp_analyze_trace`), and upgrades and collisions (`xpp_find_deprecations`).
 - **Design reports:** read a report's designs, datasets and item positions in mm (`xpp_get_report_design`), save a precision design, generate one from an auto design or copy a standard report into your model (`xpp_set_report_design`), render it with Microsoft's report engine and see the pages (`xpp_render_report`), measure a scanned form (`xpp_measure_image`: scale, deskew, boxes, rules, text positions with Windows' local OCR, a mm grid picture) and compare a rendered page with the scan (`xpp_compare_layout`: overlay and offset per field).
-- **Test and release:** run tests on the environment (`xpp_run_tests`), list branch changes (`xpp_diff_changes`) and create a deployment package (`xpp_package`).
+- **Test and release:** run tests on the environment (`xpp_run_tests`), generate a SysTest class from a task recording (`xpp_import_task_recording`, with the model references it still needs), list branch changes (`xpp_diff_changes`) and create a deployment package (`xpp_package`).
 - **Read data:** `xpp_query_data` runs one read-only, row-limited SELECT after your confirmation. The agent never sees credentials. On a unified environment without credentials, the agent requests them with `xpp_request_database_credentials` (reason and role, which you confirm; this machine's public address only).
 - **Read documentation:** search Microsoft Learn, and load the full development guide on demand (`xpp_get_guide`), including Acceptance Test Library tests.
 
@@ -316,6 +299,7 @@ The tools are registered automatically. Copilot can:
 | Launch debugger | Launch Debugger (DebuggerProxy with vsdbg on UDE; the C# extension's debugger on the local AOS) | Same debugger proxy on UDE |
 | Infolog | Infolog in the F&O Studio panel | Same messages |
 | Test Explorer (SysTest) | Test Explorer and Run Tests | Same runner on the environment |
+| Import Task Recording | Import Task Recording… (`.xml` and `.axtr`) | Same generator; missing model references are listed and added on request |
 | DGML diagrams | Hierarchy, references, dependencies and entity relationship diagrams, exportable as Mermaid | Different |
 | Trace Parser | Analyze Trace… (own `.etl` reader, no import database) | Different |
 | Open in browser, table browser | Open in Browser, Open Table Browser, Browse Table Data, SQL queries | More |
@@ -355,6 +339,7 @@ The tools are registered automatically. Copilot can:
 | `xpp.auth.clientId` | Optional Microsoft Entra app ID for sign-in |
 | `xpp.build.crossReference` | Update cross references while building |
 | `xpp.build.runAppCheckerRules` | Run AppChecker rules during the build |
+| `xpp.build.todoComments` | List TODO comments as build messages (off: left out, on compilers that support it) |
 | `xpp.build.saveBeforeBuild` | Save unsaved X++ code views before a build |
 | `xpp.build.restartLocalAos` | Cloud-hosted and VHD: restart the running AOS hosts (IIS Express or IIS application pool, batch service) after a successful build |
 | `xpp.build.msbuildPath` | MSBuild.exe for the C# projects and assemblies your project references; empty: Visual Studio's or the Build Tools', else the .NET SDK's |
@@ -411,7 +396,7 @@ Licensed under the [Apache License 2.0](https://github.com/nazmolla/xpp-vscode/b
 
 ## Agent tools (MCP server)
 
-The extension registers an MCP server (XppVsCode.Server.exe) in VS Code; the same server runs outside VS Code (see https://nazmolla.github.io/xpp-vscode/docs/MCP-Server-Outside-VS-Code/). Its 48 tools, one line each (agents load the full definition with `xpp_get_tool_schema`):
+The extension registers an MCP server (XppVsCode.Server.exe) in VS Code; the same server runs outside VS Code (see https://nazmolla.github.io/xpp-vscode/docs/MCP-Server-Outside-VS-Code/). Its 49 tools, one line each (agents load the full definition with `xpp_get_tool_schema`):
 
 - `xpp_create_object`: Creates a new D365FO X++ metadata object using the MetaModel API.
 - `xpp_read_object`: Reads a D365FO X++ object by type and name using the MetaModel API.
@@ -455,6 +440,7 @@ The extension registers an MCP server (XppVsCode.Server.exe) in VS Code; the sam
 - `xpp_render_report`: Renders a precision design with Microsoft's SSRS report engine (the engine behind the Report Viewer; same hard page layout as PDF and print) using sample or given data, and returns the pages as images, the item...
 - `xpp_measure_image`: Measures a scanned or photographed form (PNG, JPEG, TIFF, BMP) for a precision report design: calibrates the scale (whole sheet of a paper size, scan dpi, or two reference points), straightens it, finds ruled lines...
 - `xpp_compare_layout`: Compares a rendered report page with a scanned sample of the form: places the calibrated scan on the report's page, renders the design with Microsoft's report engine, and returns an overlay (scan ink red, report ink...
+- `xpp_import_task_recording`: Generates an X++ SysTest class from a Task Recorder recording, like Visual Studio's Dynamics 365 > Import Task Recording: Microsoft's generator turns each recorded step into form adaptor calls (FormAdaptor classes,...
 - `xpp_describe_data_model`: Describes a D365FO table, view or data entity for BI, analytics and Fabric/Synapse Link lineage in one bounded call: resolved business labels and HelpText in the chosen language, TableGroup, SaveDataPerCompany,...
 - `xpp_generate_data_dictionary`: Generates a client-ready reporting data dictionary (Markdown or CSV) for one or more F&O tables, data entities, or a model: business names (resolved labels in the chosen language), HelpText descriptions, technical...
 - `xpp_plan_fabric_link`: Plans table-first Link to Microsoft Fabric (Delta Parquet / OneLake) or Azure Synapse Link for Dataverse sync: resolves physical F&O tables from tables, data entities, forms, Entity Store aggregate measurements, or...
