@@ -216,6 +216,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
 
             if (removingSet.Count > 0)
             {
+                FormAuthoringSupport.ValidateReferencesToRemovedControls(effective, removingSet, "removeControls", errors);
                 foreach (var top in current.Controls.Where(t => t.FormControl != null && !removingSet.Contains(t.FormControl.Name) && !movedOut.Contains(t.FormControl.Name)))
                 {
                     if (removingSet.Contains(top.Parent ?? "") || removingSet.Contains(top.PreviousSibling ?? ""))

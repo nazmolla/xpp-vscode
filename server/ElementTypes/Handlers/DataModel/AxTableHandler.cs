@@ -23,6 +23,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             IMetadataGraphMapper graphMapper,
             IPlatformValidatorRunner validatorRunner,
             ITableMethodMembers tableMethods,
+            IIndexFieldRules indexFields,
             IRemovedFieldsStore removedFieldsStore = null,
             TableIncrementalPatcher patcher = null,
             IElementTemplate<AxTable> template = null)
@@ -41,10 +42,12 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
         {
             _providerAccessor = providerAccessor;
             _tableMethods = tableMethods ?? throw new ArgumentNullException(nameof(tableMethods));
+            _indexFields = indexFields ?? throw new ArgumentNullException(nameof(indexFields));
             _removedFieldsStore = removedFieldsStore ?? new LocalAppDataRemovedFieldsStore();
         }
 
         private readonly ITableMethodMembers _tableMethods;
+        private readonly IIndexFieldRules _indexFields;
 
         private readonly System.Threading.AsyncLocal<ElementWriteInput> _activeInput = new System.Threading.AsyncLocal<ElementWriteInput>();
         private readonly System.Threading.AsyncLocal<AxTable> _existingBeforeUpdate = new System.Threading.AsyncLocal<AxTable>();
@@ -245,6 +248,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             CheckIndexReference(candidate.PrimaryIndex, "PrimaryIndex", knownIndexes, candidate.Name, issues);
             CheckIndexReference(candidate.ClusteredIndex, "ClusteredIndex", knownIndexes, candidate.Name, issues);
             CheckIndexReference(candidate.ReplacementKey, "ReplacementKey", knownIndexes, candidate.Name, issues);
+            issues.AddRange(_indexFields.Check(candidate.Indexes, effectiveFields, storedSelf?.Indexes,
+                storedSelf == null ? null : DataModelReferenceLookup.GetEffectiveTableFields(provider, storedSelf.Name, unsavedTable: storedSelf)));
 
             // 4. FieldGroups: members are fields or display/edit methods of the table. Members already stored in the group
             // were accepted before and are not re-checked, so an unrelated update (e.g. a new index) is never blocked by them.

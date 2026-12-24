@@ -10,7 +10,7 @@ const prefix = 'XvsCfChk';
 const p = name => `${prefix}${name}`;
 const create = (objectType, name, body) => ({ name: 'xpp_create_object', arguments: { objectType, objectName: p(name), modelName: 'testcust', ...body } });
 const Label = '@XvsDemoLabels:Post';
-const names = ['Act', 'Disp', 'Maintain', 'Empty', 'Enum', 'Sub', 'Group', 'Approval', 'Ref'].map(p);
+const names = ['Act', 'Disp', 'Maintain', 'Empty', 'Enum', 'Sub', 'Group', 'Approval', 'Ref', 'Tbl', 'Srv', 'Agg'].map(p);
 
 /** Findings of this area's objects, by "objectName rule". */
 async function findings(ctx) {
@@ -31,6 +31,7 @@ const seeds = [
     ['AxReference', 'Ref', [], 'Version', '1.0.0.0'],
     ['AxReference', 'Ref', [], 'PublicKeyToken', 'null'],
     ['AxReference', 'Ref', [], 'AssemblyDisplayName', 'Newtonsoft.Json, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null'],
+    ['AxTable', 'Tbl', ['Fields', 'Code'], 'SaveContents', 'No'],
 ];
 
 // Expected findings: [name, rule, severity, safe fix].
@@ -44,6 +45,9 @@ const expected = [
     ['Group', 'service-group-autodeploy', 'warning', false],
     ['Approval', 'workflow-outcome-menu-item', 'error', true],
     ['Ref', 'reference-identity', 'warning', true],
+    ['Tbl', 'index-virtual-field', 'error', false],
+    ['Srv', 'platform-change', 'error', true],
+    ['Agg', 'platform-change', 'error', false],
 ];
 
 module.exports = {
@@ -70,6 +74,9 @@ module.exports = {
                 create('AxWorkflowApproval', 'Approval', { properties: { Label, Document: p('Document'), DocumentPreviewFieldGroup: 'Overview',
                     DocumentMenuItem: 'XvsDemoGroup', ResubmitMenuItem: p('Resubmit'), DelegateMenuItem: p('Delegate') }, outcomes: [{ name: 'Approve', actionMenuItem: p('Approve') }, { name: 'Reject', enabled: 'No' }, { name: 'RequestChange', enabled: 'No' }] }),
                 create('AxReference', 'Ref', { properties: { AssemblyName: 'Newtonsoft.Json' } }),
+                create('AxTable', 'Tbl', { properties: { Label }, fields: [{ name: 'Code', fieldType: 'String' }], indexes: [{ name: 'CodeIdx', fields: ['Code'] }] }),
+                create('AxClass', 'Srv', { declaration: `class ${p('Srv')}\n{\n}`, methods: ['public server static void main(Args _args)\n{\n}'] }),
+                create('AxClass', 'Agg', { declaration: `class ${p('Agg')}\n{\n}`, methods: ['public void run()\n{\n    XvsDemoGroup g;\n    ttsbegin;\n    update_recordset g\n        setting Description = maxof(g.Description);\n    ttscommit;\n}'] }),
             ],
             check(results) {
                 const bad = results.map((r, i) => (r.isError ? `[${i}] ${r.text.slice(0, 250)}` : '')).filter(Boolean);
@@ -110,6 +117,18 @@ module.exports = {
                 const extra = list.filter(f => !expected.some(([n, r]) => f.objectName === p(n) && f.rule === r));
                 if (extra.length) problems.push(`unexpected: ${extra.map(f => `${f.objectName} ${f.rule}: ${f.message.slice(0, 150)}`).join('; ')}`);
                 return problems.length ? problems.join(' | ') : undefined;
+            },
+        },
+        {
+            name: 'the upgrade report lists platform changes in the model\'s code',
+            standard: 'Microsoft\'s platform update notes (Resources/PlatformChanges.json)',
+            async run(call) {
+                const r = await call('xpp_find_deprecations', { modelName: 'testcust' });
+                if (r.isError) return `report failed: ${r.text.slice(0, 300)}`;
+                const section = r.text.slice(r.text.indexOf('Platform changes'));
+                if (!/client-server-modifiers/.test(section) || !section.includes(p('Srv'))) return `no client/server finding: ${section.slice(0, 500)}`;
+                if (!/update-recordset-aggregate/.test(section) || !section.includes(p('Agg'))) return `no update_recordset finding: ${section.slice(0, 800)}`;
+                return undefined;
             },
         },
         {

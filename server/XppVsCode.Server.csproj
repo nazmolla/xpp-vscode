@@ -42,6 +42,7 @@
     <EmbeddedResource Include="Resources\XppCopilotSystemPrompt.txt" LogicalName="XppVsCode.Server.SystemPrompt.txt" />
     <EmbeddedResource Include="Resources\XppCopilotGuide.txt" LogicalName="XppVsCode.Server.Guide.txt" />
     <EmbeddedResource Include="Resources\Tools.json" LogicalName="XppVsCode.Server.Tools.json" />
+    <EmbeddedResource Include="Resources\PlatformChanges.json" LogicalName="XppVsCode.Server.PlatformChanges.json" />
     <EmbeddedResource Include="Resources\ReportFonts.txt" LogicalName="XppVsCode.Server.ReportFonts.txt" />
     <EmbeddedResource Include="Resources\ReportDesignerProperties.txt" LogicalName="XppVsCode.Server.ReportDesignerProperties.txt" />
   </ItemGroup>

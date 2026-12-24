@@ -2,6 +2,16 @@
 
 Release notes of F&O Studio for VS Code. They are generated from the "What's new" sections of [docs/FEATURES.md](https://github.com/nazmolla/xpp-vscode/blob/HEAD/docs/FEATURES.md); edit them there.
 
+## 0.24
+
+### 0.24.0
+
+**Import Task Recording, platform change checks, cleaner builds.**
+- **Import Task Recording:** like Visual Studio's Dynamics 365 > Import Task Recording, a Task Recorder developer recording (`.xml`) or an RSAT/LCS package (`.axtr`) becomes a SysTest class that replays the process through the FormAdaptors. F&O Studio runs Microsoft's own generator from your installation (no Visual Studio needed), offers Merge or Rename when the class exists, lists the FormAdaptor packages your model doesn't reference yet and adds them on request. Agents use `xpp_import_task_recording`.
+- **Platform changes in upgrade readiness:** Find Deprecations and Check Conformance also report code hit by breaking platform changes from Microsoft's update notes (for example `client`/`server` method modifiers, aggregates in `update_recordset`), with the fix; the safe ones are fixed by Fix Safe Issues.
+- **Index fields without a column:** Check Conformance flags indexes on table fields with no database column (the build fails with IndexCannotContainVirtualField).
+- **TODO comments in builds:** new setting `xpp.build.todoComments` leaves TODO comments out of the build messages (compilers 10.0.48 and later).
+
 ## 0.23
 
 ### 0.23.5

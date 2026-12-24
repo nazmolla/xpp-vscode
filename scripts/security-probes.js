@@ -159,6 +159,21 @@ const markup = '<?xml version="1.0"?>';
     r = await bridge('render_report', { reportName: 'Cheque_US', pdfPath: '\\\\127.0.0.1\\c$\\xvs.pdf' });
     verdict('D47', 'render_report refuses a network PDF path', !ok(r) && /network path/i.test(msgOf(r)), msgOf(r));
 
+    // Import Task Recording: standard models, recordings from the network, packages whose entry points outside.
+    r = await bridge('import_task_recording', { objectType: 'AxClass', objectName: 'XvsDastRec', modelName: 'Foundation', recordingPath: 'C:\\no\\such\\XvsDast.xml' });
+    verdict('D48', 'import_task_recording refuses a standard model', guarded(r), msgOf(r));
+    r = await bridge('inspect_task_recording', { modelName: model, recordingPath: '\\\\127.0.0.1\\c$\\XvsDast.xml' });
+    verdict('D49', 'inspect_task_recording refuses a network recording path', !ok(r) && /absolute local path/i.test(msgOf(r)), msgOf(r));
+    const recFolder = fs.mkdtempSync(path.join(require('os').tmpdir(), 'xvs-dast-'));
+    const slipPackage = path.join(recFolder, 'XvsDast.axtr');
+    require('child_process').execFileSync('powershell', ['-NoProfile', '-Command',
+        `Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem; $z = [IO.Compression.ZipFile]::Open('${slipPackage}', 'Create'); `
+        + `$w = New-Object IO.StreamWriter($z.CreateEntry('../Recording.xml').Open()); $w.Write('<Recording/>'); $w.Dispose(); $z.Dispose()`]);
+    r = await bridge('inspect_task_recording', { modelName: model, recordingPath: slipPackage });
+    verdict('D50', 'a recording package entry outside the package root is not read', !ok(r) && /has no Recording\.xml/i.test(msgOf(r))
+        && !fs.existsSync(path.join(path.dirname(recFolder), 'Recording.xml')), msgOf(r));
+    fs.rmSync(recFolder, { recursive: true, force: true });
+
     // Agent tools: SQL injection, regex time-outs, URL allow-list.
     t = await tool('xpp_find_references', { objectType: 'AxTable', objectName: "CustTable' OR 1=1 --" });
     verdict('D25', 'xpp_find_references treats SQL as data', !/syntax|SqlException|incorrect/i.test(t.text), t.text);

@@ -183,6 +183,29 @@ module.exports = {
             },
         },
         {
+            name: 'F10b: a grid a quick filter targets cannot be removed alone (FormControlNotFound)',
+            standard: 'the compiler refuses a Target Control that names no control of the form (10.0.50)',
+            calls: [
+                createForm(`${prefix}QFRm`, {
+                    properties: { Caption: L }, dataSources: [{ name: DS, table: DS }],
+                    controls: [
+                        { name: 'QF', controlType: 'Custom', parent: 'Design', extension: 'QuickFilterControl', extensionProperties: { targetControlName: 'Grid' } },
+                        { name: 'Grid', controlType: 'Grid', parent: 'Design', dataSource: DS },
+                    ],
+                }),
+                updateForm(`${prefix}QFRm`, { removeControls: ['Grid'] }),
+                updateForm(`${prefix}QFRm`, { removeControls: ['Grid', 'QF'] }),
+            ],
+            async check(results, { element }) {
+                if (!saved(results, 0)) return `setup refused: ${short(results[0].text)}`;
+                if (!results[1].isError || !/FormControlNotFound/.test(results[1].text)) return `grid removed alone: ${short(results[1].text)}`;
+                if (!saved(results, 2)) return `removing grid and filter together refused: ${short(results[2].text)}`;
+                const form = await element('AxForm', `${prefix}QFRm`);
+                if (control(form, 'Grid') || control(form, 'QF')) return 'controls still on the form';
+                return undefined;
+            },
+        },
+        {
             name: 'F11: a part referencing an ordinary form is reported',
             standard: '0 of 711 standard part references open a form that is not a part form (FormPart* / Custom pattern)',
             calls: [createForm(`${prefix}Part`, { properties: { Caption: L }, dataSources: [{ name: DS, table: DS }], parts: [{ name: `${prefix}PartRef`, menuItemName: 'XvsDemoGroup', dataSource: DS }] })],

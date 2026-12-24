@@ -233,6 +233,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
             IMetadataGraphMapper graphMapper,
             IPlatformValidatorRunner validatorRunner,
             ITableMethodMembers tableMethods,
+            IIndexFieldRules indexFields,
             ExtensionModificationCatalog extensionCatalog = null,
             IRemovedFieldsStore removedFieldsStore = null,
             TableIncrementalPatcher patcher = null,
@@ -255,10 +256,12 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
         {
             _localProviderRef = providerAccessor;
             _tableMethods = tableMethods ?? throw new ArgumentNullException(nameof(tableMethods));
+            _indexFields = indexFields ?? throw new ArgumentNullException(nameof(indexFields));
             _removedFieldsStore = removedFieldsStore ?? new LocalAppDataRemovedFieldsStore();
         }
 
         private readonly ITableMethodMembers _tableMethods;
+        private readonly IIndexFieldRules _indexFields;
 
         public override MetaModelResult Update(ElementWriteInput input)
         {
@@ -335,6 +338,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers.DataModel
                         issues.Add(new ValidationIssue("Indexes[" + idx.Name + "].Fields", "Index field '" + df + "' not found on '" + baseTable + "' or its extensions."));
                 }
             }
+            issues.AddRange(_indexFields.Check(candidate.Indexes, effectiveFields, storedExtension?.Indexes,
+                storedExtension == null ? null : DataModelReferenceLookup.GetEffectiveTableFields(provider, baseTable, unsavedExtension: storedExtension)));
 
             foreach (var fg in candidate.FieldGroups ?? Enumerable.Empty<AxTableFieldGroup>())
             {

@@ -28,7 +28,8 @@ namespace XppVsCode.Server.Tests
             var codeSearch = new CodeSearch(new SourceStore(catalog, readers));
             return new ToolRouter(bridge, new ModelObjectLister(catalog, readers), xref, codeSearch,
                 new CodeExamples(xref, codeSearch, readers, catalog), new SecurityAnalysis(readers, catalog),
-                new MessageTrace(xref, codeSearch, readers, catalog), new ElementSnapshots(readers, catalog), catalog, listFormat ?? new FullToolList(), changes ?? new ChangesAllowed());
+                new MessageTrace(xref, codeSearch, readers, catalog), new ElementSnapshots(readers, catalog), catalog, listFormat ?? new FullToolList(), changes ?? new ChangesAllowed(),
+                new PlatformChangeReport(new PlatformChangeCatalog(), xref, codeSearch));
         }
 
         public static SecurityAnalysis Security()
@@ -199,6 +200,46 @@ namespace XppVsCode.Server.Tests
 
     public class TypedFormMetadataTests
     {
+        [Theory]
+        [InlineData("public server static void main(Args _args)", "public static void main(Args _args)")]
+        [InlineData("    client server static Name find(Id _id)", "    static Name find(Id _id)")]
+        [InlineData("server void run()", "void run()")]
+        [InlineData("display client Name name()", "display Name name()")]
+        [InlineData("    server.send(x);", "    server.send(x);")]
+        [InlineData("    client = new Foo(bar);", "    client = new Foo(bar);")]
+        [InlineData("// public server void old()", "// public server void old()")]
+        public void ClientServerModifiersAreRemovedFromDeclarationsOnly(string line, string expected)
+        {
+            var change = new XppVsCode.Server.Analysis.PlatformChangeCatalog().Changes.Single(c => c.Id == "client-server-modifiers");
+            string source = "/// <summary>Doc</summary>\r\n[Hookable]\r\n" + line + "\r\n{\r\n    server = 1;\r\n}";
+            Assert.Equal(source.Replace(line, expected), change.ApplyFix(source));
+            Assert.Equal(line != expected, change.Pattern.IsMatch(source));
+        }
+
+        [Theory]
+        [InlineData("update_recordset tmp\r\n    setting Total = sum(trans.Amount)\r\n    join trans where trans.Id == tmp.Id;", true)]
+        [InlineData("update_recordset tmp setting Total = trans.Amount join trans where trans.Id == tmp.Id;", false)]
+        [InlineData("select sum(Amount) from trans;\r\nupdate_recordset tmp setting Total = 1;", false)]
+        public void UpdateRecordsetAggregatesAreFoundAcrossLines(string source, bool expected)
+        {
+            var change = new XppVsCode.Server.Analysis.PlatformChangeCatalog().Changes.Single(c => c.Id == "update-recordset-aggregate");
+            Assert.Equal(expected, change.Pattern.IsMatch(source));
+            Assert.False(change.HasAutomaticFix);
+        }
+
+        [Fact]
+        public void PlatformChangesAreReadFromTheEmbeddedResource()
+        {
+            var changes = new XppVsCode.Server.Analysis.PlatformChangeCatalog().Changes;
+            Assert.NotEmpty(changes);
+            Assert.All(changes, c =>
+            {
+                Assert.False(string.IsNullOrWhiteSpace(c.Id));
+                Assert.False(string.IsNullOrWhiteSpace(c.Message));
+                Assert.True(c.Pattern != null || !string.IsNullOrWhiteSpace(c.Target), c.Id + " has no detector");
+            });
+        }
+
         [Theory]
         [InlineData("Controls/MyButton", "MyButton")]
         [InlineData("Design/Controls/MyButton", "MyButton")]
@@ -427,6 +468,7 @@ namespace XppVsCode.Server.Tests
                 Models = FailingService.Of<IModelService>(),
                 Labels = FailingService.Of<ILabelService>(),
                 Packages = FailingService.Of<IProjectPackageService>(),
+                TaskRecordings = FailingService.Of<ITaskRecordingImport>(),
                 Relations = FailingService.Of<ITableRelations>(),
                 DataShape = FailingService.Of<ITableDataShape>(),
                 DataLineage = FailingService.Of<IDataLineage>(),
@@ -535,6 +577,7 @@ namespace XppVsCode.Server.Tests
             Models = FailingService.Of<IModelService>(),
             Labels = FailingService.Of<ILabelService>(),
             Packages = FailingService.Of<IProjectPackageService>(),
+            TaskRecordings = FailingService.Of<ITaskRecordingImport>(),
             Relations = FailingService.Of<ITableRelations>(),
             DataShape = FailingService.Of<ITableDataShape>(),
             DataLineage = FailingService.Of<IDataLineage>(),
@@ -574,7 +617,7 @@ namespace XppVsCode.Server.Tests
             "duplicate_element_node", "move_element_node", "drop_on_node", "drop_on_property", "set_element_method", "replace_references",
             "set_report_design", "create_precision_design", "add_report_data_region", "set_report_dataset_query", "apply_form_pattern",
         };
-        internal static readonly string[] CreateActions = { "create_object", "duplicate_object", "add_reference", "remove_reference", "fix_conformance" };
+        internal static readonly string[] CreateActions = { "create_object", "duplicate_object", "add_reference", "remove_reference", "fix_conformance", "import_task_recording" };
 
         private const string Body = "{\"objectType\":\"AxClass\",\"objectName\":\"Mine\",\"modelName\":\"testcust\",\"name\":\"testcust\",\"id\":\"1\"}";
 
@@ -631,7 +674,7 @@ namespace XppVsCode.Server.Tests
                 if (session.Calls.SequenceEqual(new[] { "scope", "checkpoint" })) scoped.Add(action);
                 else Assert.Empty(session.Calls);
             }
-            Assert.Equal(EditActions.Concat(new[] { "create_object", "add_reference", "remove_reference", "fix_conformance" }).OrderBy(a => a), scoped.OrderBy(a => a));
+            Assert.Equal(EditActions.Concat(new[] { "create_object", "add_reference", "remove_reference", "fix_conformance", "import_task_recording" }).OrderBy(a => a), scoped.OrderBy(a => a));
         }
 
         [Fact]
@@ -730,7 +773,7 @@ namespace XppVsCode.Server.Tests
         {
             var all = CreateWithXRef().Actions.All;
             Assert.Equal(BridgeDispatchTests.EditActions.OrderBy(a => a), all.Where(a => a.Write == WriteKind.Edit).Select(a => a.Name).OrderBy(a => a));
-            Assert.Equal(new[] { "add_reference", "create_object", "fix_conformance", "remove_reference" }, all.Where(a => a.Write == WriteKind.Create).Select(a => a.Name).OrderBy(a => a, StringComparer.Ordinal));
+            Assert.Equal(new[] { "add_reference", "create_object", "fix_conformance", "import_task_recording", "remove_reference" }, all.Where(a => a.Write == WriteKind.Create).Select(a => a.Name).OrderBy(a => a, StringComparer.Ordinal));
             Assert.Equal(new[] { "duplicate_object" }, all.Where(a => a.Write == WriteKind.Copy).Select(a => a.Name));
         }
 
@@ -819,7 +862,7 @@ namespace XppVsCode.Server.Tests
             "xpp_get_environment", "xpp_search_docs", "xpp_validate_object", "xpp_get_form_layout", "xpp_apply_form_pattern", "xpp_delete_object", "xpp_remove_from_project",
             "xpp_select_project", "xpp_build", "xpp_package", "xpp_diff_changes", "xpp_check_best_practice", "xpp_find_deprecations",
             "xpp_analyze_trace", "xpp_analyze_performance", "xpp_check_conformance", "xpp_get_object_type_schema", "xpp_get_tool_schema",
-            "xpp_get_report_design", "xpp_set_report_design", "xpp_render_report", "xpp_measure_image", "xpp_compare_layout",
+            "xpp_get_report_design", "xpp_set_report_design", "xpp_render_report", "xpp_measure_image", "xpp_compare_layout", "xpp_import_task_recording",
             "xpp_describe_data_model", "xpp_generate_data_dictionary", "xpp_plan_fabric_link", "xpp_assess_bi_migration", "xpp_generate_semantic_model", "xpp_draft_bi_security",
         };
 
@@ -906,7 +949,7 @@ namespace XppVsCode.Server.Tests
         internal static readonly string[] ChangingTools =
         {
             "xpp_add_to_project", "xpp_apply_form_pattern", "xpp_build", "xpp_create_label", "xpp_create_model", "xpp_create_object", "xpp_delete_object",
-            "xpp_package", "xpp_remove_from_project", "xpp_set_report_design", "xpp_update_current_object", "xpp_update_object",
+            "xpp_import_task_recording", "xpp_package", "xpp_remove_from_project", "xpp_set_report_design", "xpp_update_current_object", "xpp_update_object",
         };
 
         [Fact]
@@ -1562,5 +1605,95 @@ namespace XppVsCode.Server.Tests
         [InlineData("acme", 1.8, 9.8)]
         public void FontSizeIsEstimatedFromInkHeight(string text, double heightMm, double points) =>
             Assert.Equal(points, ReportTools.EstimatedPoints(text, heightMm), 1);
+    }
+
+    public class TaskRecordingImportTests
+    {
+        private const string RecordingXml = "<Recording xmlns=\"http://schemas.datacontract.org/2004/07/Microsoft.Dynamics.Client.ServerForm.TaskRecording\"><Name>Xvs</Name></Recording>";
+
+        private static string TempFolder()
+        {
+            string folder = Path.Combine(Path.GetTempPath(), "xpp-taskrec-test-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            return folder;
+        }
+
+        private static string Package(string folder, string entryName, string content)
+        {
+            string file = Path.Combine(folder, "Recording.axtr");
+            using (var zip = System.IO.Compression.ZipFile.Open(file, System.IO.Compression.ZipArchiveMode.Create))
+            using (var writer = new StreamWriter(zip.CreateEntry(entryName).Open()))
+                writer.Write(content);
+            return file;
+        }
+
+        [Fact]
+        public void ReadsDeveloperRecordingsAndRecordingPackages()
+        {
+            string folder = TempFolder();
+            try
+            {
+                string xml = Path.Combine(folder, "Recording.xml");
+                File.WriteAllText(xml, RecordingXml);
+                var reader = new XppVsCode.Server.Host.TaskRecording.TaskRecordingFileReader();
+                Assert.Equal(RecordingXml, System.Text.Encoding.UTF8.GetString(reader.ReadRecordingXml(xml)));
+                Assert.Equal(RecordingXml, System.Text.Encoding.UTF8.GetString(reader.ReadRecordingXml(Package(folder, "Recording.xml", RecordingXml))));
+            }
+            finally { Directory.Delete(folder, true); }
+        }
+
+        [Fact]
+        public void RefusesWhatIsNotARecordingOrTooLarge()
+        {
+            string folder = TempFolder();
+            try
+            {
+                var reader = new XppVsCode.Server.Host.TaskRecording.TaskRecordingFileReader(maxBytes: 64);
+                string other = Path.Combine(folder, "Recording.txt");
+                File.WriteAllText(other, RecordingXml);
+                Assert.Throws<InvalidDataException>(() => reader.ReadRecordingXml(other));
+                Assert.Throws<InvalidDataException>(() => reader.ReadRecordingXml("Recording.xml"));
+                Assert.Throws<InvalidDataException>(() => reader.ReadRecordingXml(Path.Combine(folder, "Missing.xml")));
+                string large = Path.Combine(folder, "Large.xml");
+                File.WriteAllText(large, RecordingXml);
+                Assert.Throws<InvalidDataException>(() => reader.ReadRecordingXml(large));
+                // Only the package's root Recording.xml is read, never an entry in a folder.
+                Assert.Throws<InvalidDataException>(() => reader.ReadRecordingXml(Package(folder, "../Recording.xml", "<Recording/>")));
+                File.Delete(Path.Combine(folder, "Recording.axtr"));
+                Assert.Throws<InvalidDataException>(() => reader.ReadRecordingXml(Package(folder, "Recording.xml", RecordingXml)));
+            }
+            finally { Directory.Delete(folder, true); }
+        }
+
+        [Fact]
+        public void FindsTheTypesAGeneratedClassUses()
+        {
+            var cls = new Microsoft.Dynamics.AX.Metadata.MetaModel.AxClass { Name = "XvsRecording", Extends = "SysTestCase" };
+            cls.AddAttribute(new Microsoft.Dynamics.AX.Metadata.MetaModel.AxAttribute { Name = "SysCodeGenAttribute" });
+            cls.AddMember(new Microsoft.Dynamics.AX.Metadata.MetaModel.AxClassMemberVariable { Name = "purchTable", TypeName = "PurchTableFormAdaptor" });
+            cls.AddMethod(new Microsoft.Dynamics.AX.Metadata.MetaModel.AxMethod
+            {
+                Name = "testMethod",
+                Source = "    public void testMethod()\n    {\n        ClientContext clientContext = ClientContext::create();\n        var x = new FormAdaptorTypeHelper();\n        str s = XvsRecording::name();\n        return;\n    }\n",
+            });
+            var names = PackageReferenceCheck.TypeNames(new[] { cls });
+            Assert.Equal(new[] { "ClientContext", "FormAdaptorTypeHelper", "PurchTableFormAdaptor", "SysCodeGenAttribute", "SysTestCase" }, names);
+        }
+
+        [Fact]
+        public void ReferencesReachPackagesTransitively()
+        {
+            var references = new Dictionary<string, IEnumerable<string>>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Mine"] = new[] { "ApplicationSuite", "TestEssentials" },
+                ["ApplicationSuite"] = new[] { "ApplicationFoundation" },
+                ["ApplicationFoundation"] = new[] { "ApplicationPlatform" },
+                ["ApplicationSuiteFormAdaptor"] = new[] { "ApplicationSuite" },
+            };
+            var reachable = PackageReferenceCheck.Reachable("Mine", references);
+            Assert.Contains("ApplicationPlatform", reachable);
+            Assert.Contains("Mine", reachable);
+            Assert.DoesNotContain("ApplicationSuiteFormAdaptor", reachable);
+        }
     }
 }

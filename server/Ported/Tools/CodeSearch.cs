@@ -11,6 +11,9 @@ namespace XppVsCode.Server.Tools
     internal interface ICodeSearch
     {
         CodeSearch.Result Search(string pattern, bool regex, bool caseSensitive, IEnumerable<string> objectTypes, string model, int maxResults, int timeoutMs = 90000);
+        /// <summary>Methods (and declarations) whose whole source matches: one hit per match, at the line where it starts
+        /// (for patterns that span lines, such as a statement over several lines).</summary>
+        CodeSearch.Result SearchMethods(System.Text.RegularExpressions.Regex pattern, IEnumerable<string> objectTypes, string model, int maxResults, int timeoutMs = 90000);
         /// <summary>The declaration and method sources of one object (member path, source), or null if it is not found.</summary>
         List<KeyValuePair<string[], string>> SourcesOf(string objectType, string objectName);
     }
@@ -70,7 +73,20 @@ namespace XppVsCode.Server.Tools
                 result.Error = "Invalid regular expression: " + ex.Message;
                 return result;
             }
+            return Scan(rx, objectTypes, model, maxResults, timeoutMs, HitsIn, result, watch);
+        }
 
+        public Result SearchMethods(Regex pattern, IEnumerable<string> objectTypes, string model, int maxResults, int timeoutMs = 90000)
+        {
+            var result = new Result();
+            if (pattern == null) { result.Error = "pattern is required."; return result; }
+            maxResults = Math.Max(1, Math.Min(maxResults <= 0 ? 100 : maxResults, 500));
+            return Scan(pattern, objectTypes, model, maxResults, timeoutMs, MatchesIn, result, System.Diagnostics.Stopwatch.StartNew());
+        }
+
+        private Result Scan(Regex rx, IEnumerable<string> objectTypes, string model, int maxResults, int timeoutMs,
+            Func<SourceRecord, Regex, IEnumerable<Hit>> hitsOf, Result result, System.Diagnostics.Stopwatch watch)
+        {
             var hits = new ConcurrentBag<Hit>();
             int scanned = 0, count = 0;
             bool truncated = false, timedOut = false;
@@ -92,7 +108,7 @@ namespace XppVsCode.Server.Tools
                     bool any;
                     try { any = record.Sources.Any(s => rx.IsMatch(s.Value)); } catch (RegexMatchTimeoutException) { return; }
                     if (!any) return;
-                    foreach (var hit in HitsIn(record, rx))
+                    foreach (var hit in hitsOf(record, rx))
                     {
                         if (System.Threading.Interlocked.Increment(ref count) > maxResults) { truncated = true; state.Stop(); return; }
                         hits.Add(hit);
@@ -106,6 +122,30 @@ namespace XppVsCode.Server.Tools
             result.Ms = watch.ElapsedMilliseconds;
             if (timedOut) result.Error = "Stopped after " + timeoutMs / 1000 + " s; narrow the search (objectTypes, model, a more specific pattern).";
             return result;
+        }
+
+        /// <summary>Every match in an element's sources, at the line where it starts.</summary>
+        private static IEnumerable<Hit> MatchesIn(SourceRecord record, Regex rx)
+        {
+            foreach (var source in record.Sources)
+            {
+                string text = source.Value.Replace("\r\n", "\n");
+                MatchCollection matches;
+                try { matches = rx.Matches(text); } catch (RegexMatchTimeoutException) { continue; }
+                foreach (Match m in matches)
+                {
+                    int lineStart = m.Index == 0 ? 0 : text.LastIndexOf('\n', m.Index - 1) + 1;
+                    int lineEnd = text.IndexOf('\n', m.Index);
+                    string line = text.Substring(lineStart, (lineEnd < 0 ? text.Length : lineEnd) - lineStart).Trim();
+                    yield return new Hit
+                    {
+                        ObjectType = record.ObjectType, ObjectName = record.ObjectName, Model = record.Model,
+                        MemberPath = source.Key, Member = source.Key[source.Key.Length - 1],
+                        Line = text.Take(m.Index).Count(c => c == '\n') + 1, Column = m.Index - lineStart,
+                        Text = line.Length > 300 ? line.Substring(0, 300) : line,
+                    };
+                }
+            }
         }
 
         /// <summary>The matching lines of an element's sources, per method (path in the element designer's terms).</summary>

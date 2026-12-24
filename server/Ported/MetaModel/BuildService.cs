@@ -21,12 +21,15 @@ namespace XppVsCode.Server.MetaModel
         private readonly IMetadataReaders _readers;
         private readonly IModelCatalog _catalog;
 
-        public BuildService(IMetadataCore core, IMetadataReaders readers, IModelCatalog catalog)
+        public BuildService(IMetadataCore core, IMetadataReaders readers, IModelCatalog catalog, ICompilerOptions compilerOptions)
         {
             _readers = readers ?? throw new ArgumentNullException(nameof(readers));
             _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
+            _compilerOptions = compilerOptions ?? throw new ArgumentNullException(nameof(compilerOptions));
             _core = core;
         }
+
+        private readonly ICompilerOptions _compilerOptions;
 
         private IMetaModelService MetaService => _core.MetaService;
         private bool IsCustomModel(string modelName) => _core.IsCustomModel(modelName);
@@ -157,7 +160,7 @@ namespace XppVsCode.Server.MetaModel
             });
         }
 
-        public string BuildJson(string modelName, bool projectOnly, bool syncDatabase)
+        public string BuildJson(string modelName, bool projectOnly, bool syncDatabase, bool todos = true)
         {
             var json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
             var config = DynamicsConfigurationReader.ReadActiveConfiguration();
@@ -233,6 +236,14 @@ namespace XppVsCode.Server.MetaModel
                 args.Add("-xrefSqlServer=" + config.CrossReferencesDbServerName);
                 args.Add("-xrefDbName=" + config.CrossReferencesDatabaseName);
             }
+            string todoNote = null;
+            if (!todos)
+            {
+                // The option's name comes from the installed compiler's help (10.0.48 and later list one).
+                string noTodos = _compilerOptions.Find(Path.Combine(bin, "xppc.exe"), "todo");
+                if (noTodos != null) args.Add(noTodos);
+                else todoNote = "This compiler version has no option to leave out TODO comments; they are listed as before.";
+            }
 
             int exit = RunTool(Path.Combine(bin, "xppc.exe"), args.ToArray(), log);
             var diagnostics = File.Exists(xmlLog) ? ParseBuildDiagnostics(xmlLog) : new List<BuildDiagnostic>();
@@ -290,6 +301,8 @@ namespace XppVsCode.Server.MetaModel
                 text.AppendLine(Tail(log.ToString(), 2000));
             if (reportNote != null)
                 text.AppendLine(reportNote);
+            if (todoNote != null)
+                text.AppendLine(todoNote);
 
             if (syncDatabase)
                 text.AppendLine(success ? SyncDatabase(config, package, log) : "Database sync skipped because the build failed.");

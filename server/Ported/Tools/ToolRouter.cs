@@ -78,9 +78,10 @@ namespace XppVsCode.Server.Tools
 
         public ToolRouter(BridgeClient bridge, ModelObjectLister modelLister, XRefQuery xref, ICodeSearch codeSearch, CodeExamples examples,
             SecurityAnalysis security, MessageTrace messages, Host.IElementSnapshots snapshots, Host.IModelCatalog catalog, IToolListFormat listFormat,
-            Host.IChangePolicy changes)
+            Host.IChangePolicy changes, IPlatformChangeReport platformChanges)
         {
             _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
+            _platformChanges = platformChanges ?? throw new ArgumentNullException(nameof(platformChanges));
             _modelLister = modelLister ?? throw new ArgumentNullException(nameof(modelLister));
             _xref = xref ?? throw new ArgumentNullException(nameof(xref));
             _codeSearch = codeSearch ?? throw new ArgumentNullException(nameof(codeSearch));
@@ -98,6 +99,7 @@ namespace XppVsCode.Server.Tools
 
         private readonly McpToolRegistry _tools = new McpToolRegistry();
         private readonly Host.IChangePolicy _changes;
+        private readonly IPlatformChangeReport _platformChanges;
 
         /// <summary>The agent tools: handlers, traits and definitions.</summary>
         internal McpToolRegistry Tools => _tools;
@@ -201,6 +203,8 @@ namespace XppVsCode.Server.Tools
             t.Add("xpp_compare_layout", Read, reports.HandleCompare);
             // Form patterns as templates; the bridge's apply_form_pattern is an Edit action (custom models, scope, checkpoint).
             t.Add("xpp_apply_form_pattern", Write, HandleApplyFormPattern);
+            // Visual Studio's Import Task Recording; the bridge's import_task_recording is a Create action (custom models, scope, checkpoint).
+            t.Add("xpp_import_task_recording", Change, HandleImportTaskRecording);
             // BI / Fabric data lineage, reporting data dictionaries, Fabric Link planner and BYOD/Entity Store assessor (read-only metadata + XRef).
             t.Add("xpp_describe_data_model", Read, HandleDescribeDataModel);
             t.Add("xpp_generate_data_dictionary", Read, HandleGenerateDataDictionary);
@@ -314,6 +318,69 @@ namespace XppVsCode.Server.Tools
                         + (((object[])slot["bound"]).Length > 0 ? "; has " + string.Join(", ", ((object[])slot["bound"]).Cast<string>().Take(10)) : ""));
             }
             Lines("remaining", "The build's pattern check still reports:", 30);
+            return JsonHelpers.BuildToolResult(idToken, sb.ToString());
+        }
+
+        /// <summary>Generates a SysTest class from a Task Recorder recording (.xml or .axtr), as Visual Studio's Import Task Recording does.</summary>
+        private string HandleImportTaskRecording(string idToken, string json)
+        {
+            if (!_bridge.IsAvailable())
+                return JsonHelpers.BuildToolResult(idToken, "MetaModel bridge is not available.", isError: true);
+            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+            var args = serializer.DeserializeObject(JsonHelpers.ExtractToolArgumentsObject(json) ?? "{}") as Dictionary<string, object>
+                ?? new Dictionary<string, object>();
+            string Arg(string key) => args.TryGetValue(key, out object v) ? (v as string)?.Trim() : null;
+            Dictionary<string, object> Call(string action, Dictionary<string, object> body) =>
+                serializer.DeserializeObject(_bridge.Call(action, serializer.Serialize(body))) as Dictionary<string, object> ?? new Dictionary<string, object>();
+            string Text(Dictionary<string, object> d, string key) => d.TryGetValue(key, out object v) ? v as string : null;
+            bool Ok(Dictionary<string, object> d) => d.TryGetValue("success", out object s) && s is bool b && b;
+            List<string> Strings(Dictionary<string, object> d, string key) =>
+                ((d.TryGetValue(key, out object v) ? v as object[] : null) ?? new object[0]).OfType<string>().ToList();
+
+            string onConflict = string.IsNullOrEmpty(Arg("onConflict")) ? "cancel" : Arg("onConflict").ToLowerInvariant();
+            if (onConflict != "cancel" && onConflict != "merge" && onConflict != "rename")
+                return JsonHelpers.BuildToolResult(idToken, "onConflict must be cancel, merge or rename.", isError: true);
+            var request = new Dictionary<string, object>
+            {
+                ["recordingPath"] = Arg("recordingPath"),
+                ["modelName"] = Arg("model") ?? Arg("modelName"),
+                ["company"] = string.IsNullOrEmpty(Arg("company")) ? "USMF" : Arg("company"),
+                ["className"] = Arg("className"),
+            };
+            // The class name comes from the recording: learn it first, so the write is checked (scope, checkpoint) on that class.
+            var inspected = Call("inspect_task_recording", request);
+            if (!Ok(inspected))
+                return JsonHelpers.BuildToolResult(idToken, Text(inspected, "message") ?? "No result.", isError: true);
+            string name = Text(inspected, "className");
+            bool exists = inspected.TryGetValue("exists", out object e) && e is bool x && x;
+            if ((exists || !string.IsNullOrEmpty(Text(inspected, "nameTakenBy"))) && onConflict == "rename" && !string.IsNullOrEmpty(Text(inspected, "suggestedName")))
+                name = Text(inspected, "suggestedName");
+            request["modelName"] = Text(inspected, "modelName");
+            request["className"] = name;
+            request["onConflict"] = onConflict;
+            request["objectType"] = "AxClass";
+            request["objectName"] = name;
+
+            var result = Call("import_task_recording", request);
+            var sb = new StringBuilder();
+            sb.AppendLine(Text(result, "message") ?? "No result.");
+            if (!Ok(result))
+                return JsonHelpers.BuildToolResult(idToken, sb.ToString(), isError: true);
+            foreach (var cls in ((result.TryGetValue("classes", out object c) ? c as object[] : null) ?? new object[0]).OfType<Dictionary<string, object>>().Take(10))
+            {
+                var methods = Strings(cls, "methods");
+                sb.AppendLine("AxClass " + Text(cls, "name") + " (" + Text(cls, "action") + "): " + methods.Count + " method(s): " + string.Join(", ", methods.Take(30))
+                    + (methods.Count > 30 ? ", ..." : ""));
+            }
+            if (!string.IsNullOrWhiteSpace(Text(result, "project"))) sb.AppendLine(Text(result, "project"));
+            var required = Strings(result, "requiredPackages");
+            var missing = Strings(result, "missingReferences");
+            if (required.Count > 0) sb.AppendLine("Packages the class uses: " + string.Join(", ", required) + ".");
+            sb.AppendLine(missing.Count > 0
+                ? "MISSING model references: " + string.Join(", ", missing) + ". The class doesn't compile until model " + Text(result, "modelName")
+                    + " references them: ask the user to add them (F&O Studio: Update Model Parameters), then build."
+                : "The model references every package the class uses.");
+            sb.AppendLine("Read the class with xpp_read_object; build with xpp_build. The test runs against the deployed code (deploy, then xpp_run_tests).");
             return JsonHelpers.BuildToolResult(idToken, sb.ToString());
         }
 
@@ -599,7 +666,8 @@ namespace XppVsCode.Server.Tools
             string body = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new Dictionary<string, string> { ["modelName"] = model });
             string info = _bridge.IsAvailable() ? _bridge.Call("get_model_info", body) : null;
             string package = (info == null ? null : JsonHelpers.ExtractJsonString(info, "package") ?? JsonHelpers.ExtractJsonString(info, "Package")) ?? model;
-            string report = new DeprecationReport(_xref, Examples).Report(package);
+            string report = new DeprecationReport(_xref, Examples).Report(package)
+                + "\n\n" + _platformChanges.Report(model, package);
             if (_bridge.IsAvailable())
                 report += "\n\n" + CompatibilityText(_bridge.Call("extension_compatibility", body))
                     + "\n\n" + CollisionsText(_bridge.Call("extension_collisions", body));

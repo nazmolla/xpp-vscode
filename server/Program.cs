@@ -128,6 +128,7 @@ namespace XppVsCode.Server
 
             var relations = new TableRelationsService(bridge, readers, catalog);
             var ruleServices = elementSystem.Rules;
+            var platformChanges = new Analysis.PlatformChangeCatalog();
             var conformance = new ModelConformanceChecker(
                 elementSystem.Registry,
                 new IConformanceRule[]
@@ -141,6 +142,8 @@ namespace XppVsCode.Server
                     new AssemblyReferenceConformanceRule(),
                     new DataEntityStagingConformanceRule(ruleServices.StagingTableBuilder),
                     new ServiceGroupConformanceRule(),
+                    new IndexFieldConformanceRule(ruleServices.IndexFields),
+                    new PlatformChangeConformanceRule(platformChanges),
                 },
                 bridge,
                 bridge,
@@ -159,11 +162,14 @@ namespace XppVsCode.Server
                 Discovery = bridge,
                 Designer = bridge,
                 Projects = bridge,
-                Builds = new BuildService(bridge, readers, catalog),
+                Builds = new BuildService(bridge, readers, catalog, new CompilerOptions()),
                 Policy = bridge,
                 Models = new ModelService(bridge, modelProfiles),
                 Labels = new LabelService(bridge, labels),
                 Packages = new ProjectPackageService(bridge, readers),
+                TaskRecordings = new TaskRecordingImportService(bridge, bridge, bridge, new Host.TaskRecording.TaskRecordingFileReader(),
+                    new Host.TaskRecording.TaskRecorderCodeGenerator(() => string.IsNullOrWhiteSpace(config.FrameworkDirectory) ? null : Path.Combine(config.FrameworkDirectory, "bin")),
+                    new PackageReferenceCheck(bridge)),
                 Relations = relations,
                 DataShape = new TableDataShapeService(bridge),
                 DataLineage = new DataLineageService(bridge, labels, relations, security, readers, catalog),
@@ -187,7 +193,8 @@ namespace XppVsCode.Server
             var client = new BridgeClient(bridgeServer);
             // Tool search by default: tools/list has names and summaries, xpp_get_tool_schema the full definitions.
             var router = new ToolRouter(client, new ModelObjectLister(catalog, readers), xref, codeSearch, examples, security, messages,
-                new ElementSnapshots(readers, catalog), catalog, fullToolList ? (IToolListFormat)new FullToolList() : new CompactToolList(), changes);
+                new ElementSnapshots(readers, catalog), catalog, fullToolList ? (IToolListFormat)new FullToolList() : new CompactToolList(), changes,
+                new PlatformChangeReport(platformChanges, xref, codeSearch));
             var codeIntel = new CodeIntel(xref, client, new ExtensionIndex(xref, sources, catalog), examples, messages, codeSearch, security, catalog);
             router.VerifyCreateObjectEnumCoverage(elementSystem.Registry);
             router.AddXRefActions(bridgeServer.Actions);

@@ -28,6 +28,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers
             IFormFieldRules formFields,
             ITableMethodMembers tableMethods,
             IComputedFieldRules computedFields,
+            IIndexFieldRules indexFields,
             IFormPatternApplier formPatternApplier = null)
         {
             ClassHierarchy = classHierarchy ?? throw new ArgumentNullException(nameof(classHierarchy));
@@ -45,6 +46,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers
             FormFields = formFields ?? throw new ArgumentNullException(nameof(formFields));
             TableMethods = tableMethods ?? throw new ArgumentNullException(nameof(tableMethods));
             ComputedFields = computedFields ?? throw new ArgumentNullException(nameof(computedFields));
+            IndexFields = indexFields ?? throw new ArgumentNullException(nameof(indexFields));
             FormPatternApplier = formPatternApplier;
         }
 
@@ -67,5 +69,6 @@ namespace XppVsCode.Server.ElementTypes.Handlers
         public IFormFieldRules FormFields { get; }
         public ITableMethodMembers TableMethods { get; }
         public IComputedFieldRules ComputedFields { get; }
+        public IIndexFieldRules IndexFields { get; }
     }
 }

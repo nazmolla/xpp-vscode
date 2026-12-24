@@ -10,6 +10,7 @@ import { renameElementEverywhere } from './refactor';
 import { readActiveEnvironment, selectedEnvironmentUrl } from './environment';
 import { findActiveProject, readProject } from './project';
 import { XppServerClient } from './serverClient';
+import { importTaskRecording } from './taskRecording';
 import { compilerLineToDocumentLine } from './xppSource';
 
 /** An Application Explorer element, a project item, or a model node passed by a tree context menu. */
@@ -149,6 +150,7 @@ const ToolsMenu: ToolNode[] = [
             { label: 'Show Changed Elements', icon: 'git-compare', command: 'xpp.showChangedElements' },
             { label: 'Export Project…', icon: 'export', command: 'xpp.tools.exportProject' },
             { label: 'Import Project…', icon: 'cloud-download', command: 'xpp.tools.importProject' },
+            { label: 'Import Task Recording…', icon: 'record', command: 'xpp.tools.importTaskRecording', description: 'SysTest class' },
             { label: 'Update Model Parameters…', icon: 'settings', command: 'xpp.tools.updateModel' },
             { label: 'View Model Dependencies…', icon: 'type-hierarchy', command: 'xpp.tools.modelDependencies' },
             { label: 'Refresh Models', icon: 'refresh', command: 'xpp.refreshAot' },
@@ -260,6 +262,7 @@ export function registerTools(
     command('xpp.openTableBrowser', (arg?: TreeArg) => openInBrowser(arg ?? { objectType: 'AxTable' }, true, server));
     command('xpp.tools.exportProject', () => exportProject(server));
     command('xpp.tools.importProject', () => importProject(server, refreshTrees));
+    command('xpp.tools.importTaskRecording', () => importTaskRecording(server, refreshTrees));
     command('xpp.tools.findTagReferences', () => findTagReferences(server));
     command('xpp.compare', (arg?: TreeArg) => compareElements(server, arg, false));
     command('xpp.compareMetadata', (arg?: TreeArg) => compareElements(server, arg, true));

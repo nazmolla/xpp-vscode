@@ -28,6 +28,13 @@ const loose = { loose: true };
 const repo = path.resolve(__dirname, '..');
 const referenceRoot = JSON.parse(fs.readFileSync(config, 'utf8').replace(/^\uFEFF/, '')).ReferencePackagesPaths[0];
 const G = { objectType: 'AxClass', objectName: 'XvsGmToolClass' };
+// A task recording without steps: Import Task Recording generates the test class skeleton from it.
+const R = { objectType: 'AxClass', objectName: 'XvsGmTaskRecording' };
+const recording = path.join(temp, 'XvsGm recording.xml');
+fs.writeFileSync(recording, '<?xml version="1.0" encoding="utf-8"?><Recording xmlns:i="http://www.w3.org/2001/XMLSchema-instance" '
+    + 'xmlns="http://schemas.datacontract.org/2004/07/Microsoft.Dynamics.Client.ServerForm.TaskRecording">'
+    + '<FormContexts xmlns:a="http://schemas.microsoft.com/2003/10/Serialization/Arrays"/><Name>XvsGm recording</Name>'
+    + '<RootScope><Id>root</Id><Sequence>0</Sequence><Children/></RootScope><UserActions/></Recording>');
 const steps = [
     // MCP methods (discovery: what an agent sees before calling anything)
     m('initialize', { protocolVersion: '2025-06-18' }), m('ping', {}), m('tools/list', {}), m('no/such/method', {}),
@@ -208,6 +215,18 @@ const steps = [
 
     // Models: refusals only (an invalid name, an existing model), so nothing is created
     t('xpp_create_model', { modelName: '1Bad' }), t('xpp_create_model', { modelName: M }),
+
+    // Import Task Recording: refusals, create, conflict, merge, rename (tool), then the classes are removed again
+    b('inspect_task_recording', { recordingPath: path.join(temp, 'missing.xml'), modelName: M }),
+    b('inspect_task_recording', { recordingPath: recording, modelName: M }),
+    b('import_task_recording', { ...R, recordingPath: recording, modelName: 'Foundation' }),
+    b('import_task_recording', { ...R, recordingPath: recording, modelName: M, className: R.objectName }),
+    b('import_task_recording', { ...R, recordingPath: recording, modelName: M, className: R.objectName }),
+    b('import_task_recording', { ...R, recordingPath: recording, modelName: M, className: R.objectName, onConflict: 'merge' }),
+    t('xpp_import_task_recording', { recordingPath: recording, model: M, className: R.objectName, onConflict: 'rename' }),
+    t('xpp_import_task_recording', { recordingPath: path.join(temp, 'recording.txt'), model: M }),
+    b('remove_from_project', R), b('remove_from_project', { ...R, objectName: R.objectName + '2' }),
+    b('delete_object', R), b('delete_object', { ...R, objectName: R.objectName + '2' }),
 ];
 
 const args = ['--config', config, '--project', project];
@@ -278,10 +297,12 @@ function normalize(value) {
     console.log(`\n${results.length} responses written to ${outFile}`);
     if (flag === '--compare') {
         const baseline = JSON.parse(fs.readFileSync(baselineFile, 'utf8'));
+        // Each run has its own temp folder (xpp-golden-XXXXXX), in the steps and in the server's long-path messages.
+        const stable = text => String(text).replace(/xpp-golden-[A-Za-z0-9]+/g, 'xpp-golden-*');
         let differences = 0;
         results.forEach((r, i) => {
             const before = JSON.stringify(baseline[i]?.result), after = JSON.stringify(r.result);
-            if (baseline[i]?.step !== r.step || before !== after) {
+            if (stable(baseline[i]?.step) !== stable(r.step) || stable(before) !== stable(after)) {
                 differences++;
                 console.log(`DIFF ${i}: ${r.step}\n  before: ${String(before).slice(0, 400)}\n  after:  ${String(after).slice(0, 400)}`);
             }

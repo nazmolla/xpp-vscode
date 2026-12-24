@@ -986,6 +986,7 @@ ESSENTIALS:
   }
 
   Method Modifiers: public, protected, private, internal, static, final, abstract, display, edit
+  Never client or server: every method runs on the server; they are a compiler error from 10.0.50.
 
 --- Select Statements (X++ SQL syntax — NOT standard SQL) ---
 
@@ -1133,6 +1134,10 @@ ESSENTIALS:
         setting CreditMax = 0
         where custTable.CustGroup == "10";
     ttscommit;
+    The setting clause takes fields, constants and expressions of the joined records, never an
+    aggregate (sum, count, avg, minof, maxof): best practice BPErrorAggregateFieldInUpdateRecordsetSetting
+    (10.0.50). To store a total, compute it first (select sum(...) ... group by, or a view with the
+    aggregate joined in update_recordset), then set the result.
 
   delete_from:
     ttsbegin;

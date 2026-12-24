@@ -15,6 +15,7 @@ export const BridgeActions = [
     'list_form_patterns', 'apply_form_pattern',
     'check_conformance', 'fix_conformance',
     'classify_ownership', 'get_model_profile',
+    'inspect_task_recording', 'import_task_recording',
 ] as const;
 
 export type BridgeAction = typeof BridgeActions[number];

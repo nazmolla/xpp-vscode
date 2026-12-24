@@ -77,7 +77,7 @@ namespace XppVsCode.Server.MetaModel
     /// <summary>Builds a model or the project's elements.</summary>
     public interface IBuildService
     {
-        string BuildJson(string modelName, bool projectOnly, bool syncDatabase);
+        string BuildJson(string modelName, bool projectOnly, bool syncDatabase, bool todos = true);
         string BestPracticeJson(string modelName, bool projectOnly);
         string PackageJson(string[] modelNames, string version);
         string SyncTablesJson(string[] tables);
@@ -111,6 +111,15 @@ namespace XppVsCode.Server.MetaModel
         string ExportProjectJson(string projectFile, string outputFile);
         string InspectProjectPackageJson(string file);
         string ImportProjectJson(string file, string targetFolder, bool overwrite);
+    }
+
+    /// <summary>Import Task Recording: a SysTest class generated from a Task Recorder recording (.xml or .axtr).</summary>
+    public interface ITaskRecordingImport
+    {
+        /// <summary>The class the recording generates and whether a class of that name exists (nothing is saved).</summary>
+        string InspectJson(string recordingPath, string modelName, string company, string className);
+        /// <summary>Generates and saves the class; onConflict cancel (default), merge or rename when the class exists.</summary>
+        string ImportJson(string recordingPath, string modelName, string company, string className, string onConflict);
     }
 
     /// <summary>Tables with their relations, and the tables that relate to a table.</summary>
@@ -189,6 +198,7 @@ namespace XppVsCode.Server.MetaModel
         public IModelService Models { get; set; }
         public ILabelService Labels { get; set; }
         public IProjectPackageService Packages { get; set; }
+        public ITaskRecordingImport TaskRecordings { get; set; }
         public ITableRelations Relations { get; set; }
         public ITableDataShape DataShape { get; set; }
         public IDataLineage DataLineage { get; set; }

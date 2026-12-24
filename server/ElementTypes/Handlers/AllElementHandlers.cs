@@ -98,6 +98,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers
                 formFields ?? new FormFieldRules(),
                 tableMethods,
                 new ComputedFieldRules(extensionClasses),
+                new IndexFieldRules(),
                 formPatternApplier);
 
             var catalog = new ExtensionModificationCatalog();

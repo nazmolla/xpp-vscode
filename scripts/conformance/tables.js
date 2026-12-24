@@ -26,6 +26,27 @@ const groupRelation = { name: 'XvsDemoGroup', relatedTable: 'XvsDemoGroup', cons
 module.exports = {
     prefix,
     cases: [
+        // ── Indexes ──
+        {
+            name: 'an index cannot contain a field with SaveContents No (IndexCannotContainVirtualField)',
+            standard: 'the compiler refuses an index field without a database column (10.0.50)',
+            calls: [
+                create('AxTable', `${prefix}VirtIdx`, { fields: [{ name: 'Code', fieldType: 'String', properties: { SaveContents: 'No' } }],
+                    indexes: [{ name: 'CodeIdx', fields: ['Code'] }] }),
+                create('AxTable', `${prefix}VirtUpd`, { fields: [{ name: 'Code', fieldType: 'String' }], indexes: [{ name: 'CodeIdx', fields: ['Code'] }] }),
+                update('AxTable', `${prefix}VirtUpd`, { updateFields: [{ name: 'Code', properties: { SaveContents: 'No' } }] }),
+            ],
+            async check(results, { exists, element }) {
+                const created = await rejected(results, 0, exists, 'AxTable', `${prefix}VirtIdx`);
+                if (created) return `create: ${created}`;
+                if (!/IndexCannotContainVirtualField/.test(results[0].text)) return `create refused for another reason: ${short(results[0])}`;
+                if (results[1].isError) return `valid table refused: ${short(results[1])}`;
+                if (!results[2].isError || !/IndexCannotContainVirtualField/.test(results[2].text)) return `update accepted: ${short(results[2])}`;
+                const saved = await element('AxTable', `${prefix}VirtUpd`);
+                if (saved?.named('Code')?.prop('SaveContents') === 'No') return 'refused update was saved';
+                return undefined;
+            },
+        },
         // ── Enums ──
         {
             name: 'extensible enum keeps distinct values 0..n on create (E1)',

@@ -21,6 +21,7 @@ namespace XppVsCode.Server.MetaModel
         private readonly IModelService _models;
         private readonly ILabelService _labels;
         private readonly IProjectPackageService _packages;
+        private readonly ITaskRecordingImport _taskRecordings;
         private readonly ITableRelations _relations;
         private readonly ITableDataShape _dataShape;
         private readonly IDataLineage _dataLineage;
@@ -54,6 +55,7 @@ namespace XppVsCode.Server.MetaModel
             _models = services.Models ?? throw new ArgumentNullException(nameof(services.Models));
             _labels = services.Labels ?? throw new ArgumentNullException(nameof(services.Labels));
             _packages = services.Packages ?? throw new ArgumentNullException(nameof(services.Packages));
+            _taskRecordings = services.TaskRecordings ?? throw new ArgumentNullException(nameof(services.TaskRecordings));
             _relations = services.Relations ?? throw new ArgumentNullException(nameof(services.Relations));
             _dataShape = services.DataShape ?? throw new ArgumentNullException(nameof(services.DataShape));
             _dataLineage = services.DataLineage ?? throw new ArgumentNullException(nameof(services.DataLineage));
@@ -315,7 +317,8 @@ namespace XppVsCode.Server.MetaModel
                 Strings(b, "roles"), Strings(b, "tables"), Strings(b, "entities"), Str(b, "target"), Str(b, "language"), Str(b, "mode")));
 
             // Build, best practice, packages
-            a.AddChange("build", b => _builds.BuildJson(Str(b, "modelName"), IsProjectScope(b), Flag(b, "syncDatabase")));
+            a.AddChange("build", b => _builds.BuildJson(Str(b, "modelName"), IsProjectScope(b), Flag(b, "syncDatabase"),
+                FindTopLevelKey(b, "todos") < 0 || Flag(b, "todos")));
             a.Add("best_practice", b => _builds.BestPracticeJson(Str(b, "modelName"), IsProjectScope(b)));
             a.AddChange("create_package", b => _builds.PackageJson(XppVsCode.Server.Tools.JsonHelpers.ExtractJsonStringArray(b, "modelNames"), Str(b, "version")));
             a.AddChange("sync_tables", b => _builds.SyncTablesJson(XppVsCode.Server.Tools.JsonHelpers.ExtractJsonStringArray(b, "tables")));
@@ -405,6 +408,11 @@ namespace XppVsCode.Server.MetaModel
             a.Add("export_project", b => _packages.ExportProjectJson(Str(b, "projectFile"), Str(b, "outputFile")));
             a.Add("inspect_project_package", b => _packages.InspectProjectPackageJson(Str(b, "file")));
             a.AddChange("import_project", b => _packages.ImportProjectJson(Str(b, "file"), Str(b, "targetFolder"), Flag(b, "overwrite")));
+
+            // Import Task Recording: a SysTest class from a Task Recorder recording, created in modelName (a custom model).
+            a.Add("inspect_task_recording", b => _taskRecordings.InspectJson(Str(b, "recordingPath"), Str(b, "modelName"), Str(b, "company"), Str(b, "className")));
+            a.Add("import_task_recording", WriteKind.Create, b => _taskRecordings.ImportJson(Str(b, "recordingPath"), Str(b, "modelName"), Str(b, "company"),
+                Str(b, "className"), Str(b, "onConflict")));
         }
 
         // ── Action handlers ──

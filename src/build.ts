@@ -3,6 +3,7 @@ import { existsSync, promises as fs } from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { objectUri } from './codeView';
+import { CompilerOptions } from './compilerOptions';
 import { CompilerDiagnostic, diagnosticTarget, parseDiagnostics } from './diagnostics';
 import { prepareProjectReferences } from './dotnetReferences';
 import { readActiveEnvironment, XppEnvironment } from './environment';
@@ -42,6 +43,7 @@ export class XppBuilder {
     private readonly finished = new vscode.EventEmitter<BuildResult>();
     readonly onDidFinish = this.finished.event;
     lastResult: BuildResult | undefined;
+    private readonly compilerOptions = new CompilerOptions();
     /** Detaches the debugger from the local AOS before the build restarts it; returns the number of sessions detached. */
     detachLocalDebugger: (() => Promise<number>) | undefined;
 
@@ -144,6 +146,15 @@ export class XppBuilder {
         }
         if (config.get<boolean>('build.runAppCheckerRules', false)) {
             args.push('-RunAppcheckerRules');
+        }
+        if (!config.get<boolean>('build.todoComments', true)) {
+            // The option's name comes from the installed compiler's help (10.0.48 and later list one).
+            const noTodos = await this.compilerOptions.find(path.join(bin, 'xppc.exe'), 'todo');
+            if (noTodos) {
+                args.push(noTodos);
+            } else {
+                this.output.appendLine('This compiler version has no option to leave out TODO comments; they are listed as before.');
+            }
         }
 
         await fs.rm(xmlLog, { force: true });

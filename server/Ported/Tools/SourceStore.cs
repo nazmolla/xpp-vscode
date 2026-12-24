@@ -181,13 +181,26 @@ namespace XppVsCode.Server.Tools
             var result = new List<KeyValuePair<string[], string>>();
             string declaration = Property(element, "Declaration") as string;
             if (!string.IsNullOrEmpty(declaration)) result.Add(new KeyValuePair<string[], string>(new[] { "Methods", "classDeclaration" }, declaration));
+            foreach (var method in MethodsOf(element))
+            {
+                string source = Property(method.Value, "Source") as string;
+                if (source != null) result.Add(new KeyValuePair<string[], string>(method.Key, source));
+            }
+            return result;
+        }
+
+        /// <summary>(member path, method object) of every method of an element, nested form methods included, in the paths of
+        /// <see cref="ExtractSources"/>: the objects themselves, so a fix can change their Source.</summary>
+        internal static List<KeyValuePair<string[], object>> MethodsOf(object element)
+        {
+            var result = new List<KeyValuePair<string[], object>>();
             AddMethods(result, element, new string[0]);
             AddDataSources(result, Items(Property(element, "DataSources")));
             AddControls(result, Items(Property(Property(element, "Design"), "Controls")));
             return result;
         }
 
-        private static void AddDataSources(List<KeyValuePair<string[], string>> result, IEnumerable<object> dataSources)
+        private static void AddDataSources(List<KeyValuePair<string[], object>> result, IEnumerable<object> dataSources)
         {
             foreach (object ds in dataSources)
             {
@@ -199,7 +212,7 @@ namespace XppVsCode.Server.Tools
             }
         }
 
-        private static void AddControls(List<KeyValuePair<string[], string>> result, IEnumerable<object> controls)
+        private static void AddControls(List<KeyValuePair<string[], object>> result, IEnumerable<object> controls)
         {
             foreach (object control in controls)
             {
@@ -207,14 +220,13 @@ namespace XppVsCode.Server.Tools
                 AddControls(result, Items(Property(control, "Controls")));
             }
         }
-        private static void AddMethods(List<KeyValuePair<string[], string>> result, object owner, string[] prefix)
+        private static void AddMethods(List<KeyValuePair<string[], object>> result, object owner, string[] prefix)
         {
             foreach (object method in Items(Property(owner, "Methods")))
             {
                 string name = Property(method, "Name") as string;
-                string source = Property(method, "Source") as string;
-                if (string.IsNullOrEmpty(name) || source == null) continue;
-                result.Add(new KeyValuePair<string[], string>(prefix.Concat(new[] { "Methods", name }).ToArray(), source));
+                if (string.IsNullOrEmpty(name)) continue;
+                result.Add(new KeyValuePair<string[], object>(prefix.Concat(new[] { "Methods", name }).ToArray(), method));
             }
         }
 

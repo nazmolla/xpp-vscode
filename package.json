@@ -2,7 +2,7 @@
   "name": "xpp-vscode",
   "displayName": "F&O Studio for VS Code",
   "description": "Dynamics 365 Finance & Operations X++ development without Visual Studio: Application Explorer, designers, X++ code intelligence, build, deploy, debugging, data, performance and trace analysis, and Copilot agent tools on the real metadata API.",
-  "version": "0.23.5",
+  "version": "0.24.0",
   "publisher": "MNazmi",
   "icon": "media/icon.png",
   "galleryBanner": {
@@ -1018,6 +1018,11 @@
       {
         "command": "xpp.tools.importProject",
         "title": "Import Project…",
+        "category": "F&O Studio"
+      },
+      {
+        "command": "xpp.tools.importTaskRecording",
+        "title": "Import Task Recording…",
         "category": "F&O Studio"
       },
       {
@@ -2852,6 +2857,11 @@
           "type": "boolean",
           "default": false,
           "description": "Run AppChecker rules during the build."
+        },
+        "xpp.build.todoComments": {
+          "type": "boolean",
+          "default": true,
+          "description": "List TODO comments as build messages. Turn off to leave them out (needs a compiler that supports it: 10.0.48 and later)."
         },
         "xpp.build.saveBeforeBuild": {
           "type": "boolean",

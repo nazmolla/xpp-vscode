@@ -14,6 +14,14 @@ Documentation for every feature, with end-to-end scenarios: [nazmolla.github.io/
 
 ![Application Explorer filtered on CustGroup](images/aot.png)
 
+## What's new in 0.24
+
+**0.24.0: Import Task Recording, platform change checks, cleaner builds.**
+- **Import Task Recording:** like Visual Studio's Dynamics 365 > Import Task Recording, a Task Recorder developer recording (`.xml`) or an RSAT/LCS package (`.axtr`) becomes a SysTest class that replays the process through the FormAdaptors. F&O Studio runs Microsoft's own generator from your installation (no Visual Studio needed), offers Merge or Rename when the class exists, lists the FormAdaptor packages your model doesn't reference yet and adds them on request. Agents use `xpp_import_task_recording`.
+- **Platform changes in upgrade readiness:** Find Deprecations and Check Conformance also report code hit by breaking platform changes from Microsoft's update notes (for example `client`/`server` method modifiers, aggregates in `update_recordset`), with the fix; the safe ones are fixed by Fix Safe Issues.
+- **Index fields without a column:** Check Conformance flags indexes on table fields with no database column (the build fails with IndexCannotContainVirtualField).
+- **TODO comments in builds:** new setting `xpp.build.todoComments` leaves TODO comments out of the build messages (compilers 10.0.48 and later).
+
 ## What's new in 0.23
 
 **0.23.5: Module sync on UDE deploys, agents create models, nested form control code.**
@@ -465,6 +473,10 @@ Turn each feature on or off with **Configure Code Intelligence…**, or with the
   - runs SysTest classes on the environment, like Visual Studio's Test Explorer;
   - the project's test classes also appear in VS Code's **Test Explorer**;
   - tests run the deployed code, and you get a warning when your build is newer than the last deploy.
+- **Import Task Recording…** (Dynamics 365 view, Model and project): generates a SysTest class from a Task Recorder developer recording (`.xml`) or an RSAT/LCS package (`.axtr`) with Microsoft's own generator, as Visual Studio does:
+  - pick the recording, the model (your project's by default) and the company the test runs in (USMF by default);
+  - when the class exists, **Merge** (only a class generated from a recording: the generated methods are replaced, the ones you added kept), **Rename**, or cancel;
+  - the class opens in the code view, and the FormAdaptor packages it uses that your model doesn't reference yet are listed, with **Add References**; then build, deploy and run it from the Test Explorer.
 - **Deploy:**
   - **Create Deployment Package…** (the same script Visual Studio runs);
   - **Deploy Models to Environment** deploys your packages as built on this machine, as Visual Studio does, and **Synchronize Database** runs a Full or Module sync (both through the environment's Dataverse);
@@ -583,7 +595,7 @@ The tools are registered automatically. Copilot can:
   - `xpp_build`, `xpp_check_best_practice` and `xpp_analyze_performance` check the result.
 - **Analyze:** security and licenses (`xpp_analyze_security`), messages (`xpp_find_message_source`), traces (`xpp_analyze_trace`), and upgrades and collisions (`xpp_find_deprecations`).
 - **Design reports:** read a report's designs, datasets and item positions in mm (`xpp_get_report_design`), save a precision design, generate one from an auto design or copy a standard report into your model (`xpp_set_report_design`), render it with Microsoft's report engine and see the pages (`xpp_render_report`), measure a scanned form (`xpp_measure_image`: scale, deskew, boxes, rules, text positions with Windows' local OCR, a mm grid picture) and compare a rendered page with the scan (`xpp_compare_layout`: overlay and offset per field).
-- **Test and release:** run tests on the environment (`xpp_run_tests`), list branch changes (`xpp_diff_changes`) and create a deployment package (`xpp_package`).
+- **Test and release:** run tests on the environment (`xpp_run_tests`), generate a SysTest class from a task recording (`xpp_import_task_recording`, with the model references it still needs), list branch changes (`xpp_diff_changes`) and create a deployment package (`xpp_package`).
 - **Read data:** `xpp_query_data` runs one read-only, row-limited SELECT after your confirmation. The agent never sees credentials. On a unified environment without credentials, the agent requests them with `xpp_request_database_credentials` (reason and role, which you confirm; this machine's public address only).
 - **Read documentation:** search Microsoft Learn, and load the full development guide on demand (`xpp_get_guide`), including Acceptance Test Library tests.
 
@@ -611,6 +623,7 @@ The tools are registered automatically. Copilot can:
 | Launch debugger | Launch Debugger (DebuggerProxy with vsdbg on UDE; the C# extension's debugger on the local AOS) | Same debugger proxy on UDE |
 | Infolog | Infolog in the F&O Studio panel | Same messages |
 | Test Explorer (SysTest) | Test Explorer and Run Tests | Same runner on the environment |
+| Import Task Recording | Import Task Recording… (`.xml` and `.axtr`) | Same generator; missing model references are listed and added on request |
 | DGML diagrams | Hierarchy, references, dependencies and entity relationship diagrams, exportable as Mermaid | Different |
 | Trace Parser | Analyze Trace… (own `.etl` reader, no import database) | Different |
 | Open in browser, table browser | Open in Browser, Open Table Browser, Browse Table Data, SQL queries | More |
@@ -650,6 +663,7 @@ The tools are registered automatically. Copilot can:
 | `xpp.auth.clientId` | Optional Microsoft Entra app ID for sign-in |
 | `xpp.build.crossReference` | Update cross references while building |
 | `xpp.build.runAppCheckerRules` | Run AppChecker rules during the build |
+| `xpp.build.todoComments` | List TODO comments as build messages (off: left out, on compilers that support it) |
 | `xpp.build.saveBeforeBuild` | Save unsaved X++ code views before a build |
 | `xpp.build.restartLocalAos` | Cloud-hosted and VHD: restart the running AOS hosts (IIS Express or IIS application pool, batch service) after a successful build |
 | `xpp.build.msbuildPath` | MSBuild.exe for the C# projects and assemblies your project references; empty: Visual Studio's or the Build Tools', else the .NET SDK's |

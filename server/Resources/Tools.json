@@ -3865,6 +3865,10 @@
           "syncDatabase": {
             "type": "boolean",
             "description": "Synchronize the database after a successful build. Default false."
+          },
+          "todos": {
+            "type": "boolean",
+            "description": "List TODO comments (TaskListItem) in the result. Default true; false leaves them out when the installed compiler supports it."
           }
         },
         "required": []
@@ -4501,6 +4505,43 @@
         "required": [
           "imagePath",
           "reportName"
+        ]
+      }
+    },
+    {
+      "name": "xpp_import_task_recording",
+      "description": "Generates an X++ SysTest class from a Task Recorder recording, like Visual Studio's Dynamics 365 > Import Task Recording: Microsoft's generator turns each recorded step into form adaptor calls (FormAdaptor classes, TestEssentials) and validations, and the class is created in a custom model and added to the project. Accepts a developer recording (.xml, Task Recorder > Save as developer recording) or an RSAT/LCS recording package (.axtr). The class is named after the recording unless className is given. When a class of that name exists: onConflict cancel (default) reports it and changes nothing; merge replaces the generated methods of a class that was itself generated from a recording (SysCodeGenAttribute) and keeps the methods added by hand; rename picks a free name (Name2, Name3...). The result lists the packages the class uses and the model references still MISSING (the class compiles only once the model references them). Then build (xpp_build), deploy and run it (xpp_run_tests).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "recordingPath": {
+            "type": "string",
+            "description": "Absolute path of the recording: a developer recording (.xml) or a recording package (.axtr)."
+          },
+          "model": {
+            "type": "string",
+            "description": "Custom model for the test class. Default: the active project's model."
+          },
+          "company": {
+            "type": "string",
+            "description": "Company the test runs in (SysTestCaseDataDependency). Default USMF."
+          },
+          "className": {
+            "type": "string",
+            "description": "Class name. Default: the recording's name, made a valid X++ name."
+          },
+          "onConflict": {
+            "type": "string",
+            "enum": [
+              "cancel",
+              "merge",
+              "rename"
+            ],
+            "description": "When the class exists: cancel (default, nothing changes), merge (only classes generated from a recording) or rename."
+          }
+        },
+        "required": [
+          "recordingPath"
         ]
       }
     },

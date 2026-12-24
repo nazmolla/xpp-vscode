@@ -272,6 +272,7 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
 
             if (removingControls.Count > 0)
             {
+                FormAuthoringSupport.ValidateReferencesToRemovedControls(before, removingControls, "removeControls", errors);
                 foreach (string extName in before.ExtensionNames)
                 {
                     var ext = provider.FormExtensions.Read(extName);

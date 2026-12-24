@@ -1099,6 +1099,30 @@ namespace XppVsCode.Server.ElementTypes.Handlers.UserInterface
 
         // ── Standard binding rules ──
 
+        /// <summary>
+        /// Controls that name a control being removed in one of their control extension properties (a quick filter's
+        /// targetControlName, shown as Target Control): the compiler reports FormControlNotFound once it is gone.
+        /// </summary>
+        internal static void ValidateReferencesToRemovedControls(EffectiveFormView view, ISet<string> removing, string path, List<ValidationIssue> issues)
+        {
+            if (view == null || removing == null || removing.Count == 0) return;
+            foreach (var node in view.ByName.Values)
+            {
+                if (node == null || removing.Contains(node.Name ?? "")) continue;
+                var properties = (node.Control as AxFormControl)?.FormControlExtension?.ExtensionProperties;
+                if (properties == null) continue;
+                foreach (var property in properties.Cast<AxFormControlExtensionProperty>())
+                {
+                    string value = property?.Value?.Trim();
+                    if (string.IsNullOrEmpty(value) || !removing.Contains(value)) continue;
+                    issues.Add(new ValidationIssue(path,
+                        "Control '" + node.Name + "'" + (node.AddedByExtension != null ? " (extension '" + node.AddedByExtension + "')" : "")
+                        + " names control '" + value + "' in " + property.Name + "; removing it fails the build (FormControlNotFound). "
+                        + "Point " + property.Name + " at another control or remove '" + node.Name + "' in the same change."));
+                }
+            }
+        }
+
         /// <summary>A quick filter filters a list (standard: always a grid of the form): targetControlName must name one, and
         /// defaultColumnName one of its columns. Checked after all added controls are in the view (the grid may follow the filter).</summary>
         internal static void ValidateQuickFilterTargets(

@@ -1,0 +1,42 @@
+{
+  "_comment": "Platform changes that break or change existing X++ code, from Microsoft's platform update notes. Each entry: id, version (where the change was announced), severity (error = stops the build, change = behaviour change), diagnostic (Microsoft's message id, when it has one), message, fix, source, and a detector: references (cross-reference target path: every use from the model's package) or code (a .NET regular expression, case-insensitive, matched against each method's whole source and reported at the line where the match starts: start it with (?m) when it uses ^ or $ per line). A code detector with a 'remove' group is fixed automatically by removing that group's text (Fix Safe Issues); repeat: true applies it until nothing matches. Add new changes here, not in code.",
+  "changes": [
+    {
+      "id": "client-server-modifiers",
+      "version": "10.0.48 (warning), 10.0.50 (error)",
+      "severity": "error",
+      "message": "Method declared with the client or server keyword. Every method runs on the server, so the keywords do nothing; they are a compiler warning since 10.0.48 and an error since 10.0.50.",
+      "fix": "Remove client and server from the method declaration (behaviour doesn't change).",
+      "source": "https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/fin-ops/get-started/whats-new-platform-updates-10-0-50",
+      "detector": {
+        "kind": "code",
+        "pattern": "(?m)^[ \\t]*(?:(?:public|private|protected|internal|static|final|abstract|display|edit|client|server)[ \\t]+)*?(?<remove>(?:client|server)[ \\t]+)(?:(?:public|private|protected|internal|static|final|abstract|display|edit|client|server)[ \\t]+)*[\\w.\\[\\]]+[ \\t]+\\w+[ \\t]*\\(",
+        "repeat": true
+      }
+    },
+    {
+      "id": "update-recordset-aggregate",
+      "version": "10.0.50",
+      "severity": "error",
+      "message": "update_recordset assigns an aggregate (sum, count, avg, minof, maxof) in its setting clause, which the statement doesn't support: best practice error BPErrorAggregateFieldInUpdateRecordsetSetting since 10.0.50.",
+      "fix": "Compute the aggregate first (select sum(...) ... group by, or a view holding the aggregate joined in the update_recordset), then set the result.",
+      "source": "https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/fin-ops/get-started/whats-new-platform-updates-10-0-50",
+      "detector": {
+        "kind": "code",
+        "pattern": "\\bupdate_recordset\\b[^;]*?\\bsetting\\b[^;]*?=\\s*(?:sum|count|avg|minof|maxof)\\s*\\("
+      }
+    },
+    {
+      "id": "struct-remove",
+      "version": "10.0.48",
+      "severity": "change",
+      "message": "Struct.remove now removes the value as well as the field name. Before 10.0.48 the value stayed in the struct.",
+      "fix": "Check that the code doesn't rely on the value staying after remove (for example reading it by index or through value() afterwards).",
+      "source": "https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/fin-ops/get-started/whats-new-platform-updates-10-0-48",
+      "detector": {
+        "kind": "references",
+        "target": "/Classes/Struct/Methods/remove"
+      }
+    }
+  ]
+}

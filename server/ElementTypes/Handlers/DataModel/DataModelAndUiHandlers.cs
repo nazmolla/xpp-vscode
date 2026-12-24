@@ -91,8 +91,8 @@ namespace XppVsCode.Server.ElementTypes.Handlers
             return new ReadOnlyCollection<IElementHandler>(new IElementHandler[]
             {
                 // 1-2. Tables & TableExtensions
-                new AxTableHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, rules.TableMethods, removedStore),
-                new AxTableExtensionHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, rules.TableMethods, catalog, removedStore),
+                new AxTableHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, rules.TableMethods, rules.IndexFields, removedStore),
+                new AxTableExtensionHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, rules.TableMethods, rules.IndexFields, catalog, removedStore),
 
                 // 3-4. EDTs (all 10 concrete subtypes) & EdtExtensions
                 new AxEdtHandler(providerAccessor, schemaValidator, graphMapper, validatorRunner, rules.ReadOutput),
